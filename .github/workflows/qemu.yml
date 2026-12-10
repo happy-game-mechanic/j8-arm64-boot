@@ -13,10 +13,13 @@ jobs:
   qemu-hello:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: trunk
+      - name: Download source archive
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/happy-game-mechanic/j8-arm64-boot/archive/refs/heads/trunk.tar.gz \
+            --output /tmp/j8-arm64-boot.tar.gz
+          tar -xzf /tmp/j8-arm64-boot.tar.gz --strip-components=1 -C "$GITHUB_WORKSPACE"
 
       - name: Install toolchain and QEMU
         run: |

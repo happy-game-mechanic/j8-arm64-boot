@@ -1,0 +1,47 @@
+name: AArch64 Hello World
+
+on:
+  push:
+    paths:
+      - "Makefile"
+      - "linker.ld"
+      - "src/**"
+      - ".github/workflows/qemu.yml"
+  workflow_dispatch:
+
+jobs:
+  qemu-hello:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld qemu-system-arm
+
+      - name: Build AArch64 ELF
+        run: make
+
+      - name: Run in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 5s qemu-system-aarch64 \
+            -M virt \
+            -cpu cortex-a53 \
+            -nographic \
+            -kernel build/j8-hello.elf > qemu-output.txt 2>&1
+          qemu_status=$?
+          set -e
+          cat qemu-output.txt
+          if ! grep -Fq "Hello World!" qemu-output.txt; then
+            echo "Expected Hello World output was not found."
+            exit 1
+          fi
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "QEMU exited unexpectedly with status $qemu_status."
+            exit "$qemu_status"
+          fi
+          echo "QEMU produced the expected Hello World output."

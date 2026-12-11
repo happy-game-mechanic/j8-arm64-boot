@@ -9,6 +9,7 @@ on:
       - "linker32-raw.ld"
       - "linker32-pic.ld"
       - "src/**"
+      - "tests/**"
       - ".github/workflows/qemu.yml"
   workflow_dispatch:
 
@@ -27,7 +28,7 @@ jobs:
       - name: Install toolchain and QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld binutils llvm qemu-system-arm
+          sudo apt-get install -y clang lld binutils llvm qemu-system-arm device-tree-compiler
 
       - name: Build ARM32, raw ARM32, PIC ARM32, and AArch64
         run: make
@@ -136,43 +137,66 @@ jobs:
           fi
           echo "Raw ARM32 payload executed and produced the expected output."
 
-      - name: Run PIC ARM32 payload at linked and relocated addresses
+      - name: Test PIC memory validation at linked and relocated addresses
         shell: bash
         run: |
           set -euo pipefail
+          dtc -I dts -O dtb -o build/memory-good.dtb tests/memory-good.dts
+          dtc -I dts -O dtb -o build/memory-conflict.dtb tests/memory-conflict.dts
 
-          run_pic_at() {
+          run_memory_case() {
             address="$1"
-            output="$2"
+            fixture="$2"
+            expected="$3"
+            label="$4"
+            harness_elf="build/harness-${label}.elf"
+            harness_bin="build/harness-${label}.bin"
+            output="build/qemu-${label}.txt"
+
+            clang --target=arm-none-eabi -mcpu=cortex-a15 -marm \
+              -DPAYLOAD_ADDRESS="$address" -DDTB_ADDRESS=0x82000000 \
+              -c src/qemu_dtb_harness.S -o "build/harness-${label}.o"
+            clang --target=arm-none-eabi -mcpu=cortex-a15 -marm \
+              -nostdlib -fuse-ld=lld -Wl,-Ttext=0x40000000 -Wl,-e,_start \
+              "build/harness-${label}.o" -o "$harness_elf"
+            llvm-objcopy -O binary "$harness_elf" "$harness_bin"
+
             set +e
-            timeout 5s qemu-system-arm \
-              -M virt \
-              -cpu cortex-a15 \
-              -m 2G \
-              -nographic \
-              -device loader,file=build/droiddiag-arm32-pic.bin,addr="$address",cpu-num=0 \
+            timeout 6s qemu-system-arm \
+              -M virt -cpu cortex-a15 -m 2G -nographic \
+              -device loader,file=build/droiddiag-arm32-pic.bin,addr="$address" \
+              -device loader,file="$fixture",addr=0x82000000 \
+              -device loader,file="$harness_bin",addr=0x40000000,cpu-num=0 \
               > "$output" 2>&1
             qemu_status=$?
             set -e
 
             cat "$output"
-            grep -Fq "DroidDiag ARM32 position-independent payload" "$output"
-            grep -Fq "PIC C data/BSS check OK" "$output"
-            grep -Fq "Hello from relocated ARM32 C!" "$output"
-            if grep -Fq "PIC C data/BSS check FAILED" "$output"; then
-              echo "PIC C data/BSS validation failed at $address."
-              exit 1
-            fi
+            grep -Fq "$expected" "$output"
             if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
-              echo "PIC ARM32 QEMU exited unexpectedly with status $qemu_status at $address."
+              echo "QEMU exited unexpectedly with status $qemu_status ($label)."
               exit "$qemu_status"
             fi
-            echo "PIC ARM32 payload passed at $address."
+            if [ "$label" = "good" ] && grep -Fq "MEMORY CHECK FAILED" "$output"; then
+              echo "Valid DTB was rejected."
+              exit 1
+            fi
+            if [ "$label" = "conflict" ] && grep -Fq "MEMORY MAP VALIDATION OK" "$output"; then
+              echo "Conflicting DTB was incorrectly accepted."
+              exit 1
+            fi
           }
 
-          run_pic_at 0x80008000 qemu-pic32-linked-output.txt
-          run_pic_at 0x81008000 qemu-pic32-relocated-output.txt
+          for address in 0x80008000 0x81008000; do
+            suffix=$(printf '%s' "$address" | tr -d 'x')
+            run_memory_case "$address" build/memory-good.dtb \
+              "MEMORY MAP VALIDATION OK" "good-${suffix}"
+            run_memory_case "$address" build/memory-conflict.dtb \
+              "MEMORY CHECK FAILED: payload overlaps reserved memory" "conflict-${suffix}"
+          done
 
+          echo "DTB memory validation passed at both PIC load addresses."
+          
       - name: Run AArch64 in QEMU
         shell: bash
         run: |

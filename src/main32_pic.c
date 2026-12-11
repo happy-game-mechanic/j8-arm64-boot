@@ -10,7 +10,12 @@ static const char banner[] =
     "DroidDiag ARM32 position-independent payload\n";
 static volatile uint32_t data_probe = 0x13579BDFU;
 static volatile uint32_t bss_probe;
-struct runtime_layout runtime_layout;
+
+/* Nonzero initializer keeps the descriptor in the file-backed data segment. */
+struct runtime_layout runtime_layout = {
+    0x11111111U, 0x22222222U, 0x33333333U,
+    0x44444444U, 0x55555555U, 0x66666666U
+};
 
 static void uart_putc(char c)
 {
@@ -27,7 +32,7 @@ static void uart_puts(const char *s)
     }
 }
 
-static void report_memory_error(enum memory_check result)
+void kernel_memory_failure(enum memory_check result)
 {
     switch (result) {
     case MEMORY_CHECK_BAD_DTB:
@@ -49,13 +54,13 @@ static void report_memory_error(enum memory_check result)
         uart_puts("MEMORY CHECK FAILED: DTB parse error\n");
         break;
     }
+    for (;;) __asm__ volatile("wfi");
 }
 
-void kernel_main(uint32_t machine_type, uintptr_t dtb_address,
-                 const struct runtime_layout *layout)
+void kernel_main(uint32_t machine_type, uintptr_t dtb_address)
 {
-    enum memory_check result;
     (void)machine_type;
+    (void)dtb_address;
 
     if (data_probe != 0x13579BDFU || bss_probe != 0U) {
         uart_puts("PIC C data/BSS check FAILED\n");
@@ -68,14 +73,8 @@ void kernel_main(uint32_t machine_type, uintptr_t dtb_address,
         uart_puts("PIC C data/BSS check FAILED\n");
         for (;;) __asm__ volatile("wfi");
     }
+
     uart_puts("PIC C data/BSS check OK\n");
-
-    result = validate_dtb_memory((uint32_t)dtb_address, layout);
-    if (result != MEMORY_CHECK_OK) {
-        report_memory_error(result);
-        for (;;) __asm__ volatile("wfi");
-    }
-
     uart_puts("MEMORY MAP VALIDATION OK\n");
     uart_puts("Hello from relocated ARM32 C!\n");
     for (;;) __asm__ volatile("wfi");

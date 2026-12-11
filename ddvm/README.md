@@ -1,33 +1,14 @@
-# DroidDiag Virtual Machine (DDVM)
+CC ?= cc
+CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
 
-DDVM is a project-owned virtual machine. Its guest architecture is **ARM32 / AArch32**. The initial implementation is a portable C11 instruction interpreter; it does not depend on QEMU.
+.PHONY: all test clean
+all: test_arm32
 
-## Milestone 1: ARM32 CPU interpreter
+test_arm32: arm32.c test_arm32.c arm32.h
+	$(CC) $(CFLAGS) arm32.c test_arm32.c -o $@
 
-The first core supports a deliberately small A32 subset:
+test: test_arm32
+	./test_arm32
 
-- ARM condition-code evaluation.
-- Data-processing operations: AND, EOR, SUB, ADD, TST, TEQ, CMP, ORR, MOV, BIC and MVN.
-- Immediate operands and common immediate/register barrel shifts.
-- B and BL branches.
-- Single byte/word loads and stores with immediate or shifted-register offsets.
-- SWI/SVC exception entry at vector `0x08`, saving CPSR and banked return state.
-- User/System, FIQ, IRQ, Supervisor, Abort and Undefined register banking.
-- MRS/MSR CPSR/SPSR field access with basic privilege checks.
-- `MOVS PC,LR` exception return for a valid saved mode.
-- Undefined Instruction, IRQ, Prefetch Abort and Data Abort entry helpers with A32 vectors, banked LR/SPSR state and IRQ masking semantics.
-- IRQ injection is gated by CPSR.I; exception helpers preserve the FIQ mask bit.
-- Bounds/alignment checks for guest instruction and data memory.
-
-Unsupported instructions return `false`; they are not silently treated as NOPs. The interpreter currently has one flat RAM array, little-endian accesses, User-mode reset and partial privileged-mode/SVC support; no MMU, coprocessors, or hardware devices. IRQ, Abort and Undefined exceptions can be entered through explicit injection APIs; unrecognized instruction encodings enter Undefined mode. Automatic bus-fault-to-Abort conversion, FIQ injection, precise asynchronous timing and full architectural corner cases remain future work. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
-
-## Build and test
-
-On Termux or a Linux host with a C11 compiler:
-
-```sh
-cd ddvm
-make test
-```
-
-The core is portable C and is intended to be reused by the Android NDK/JNI layer. Android packaging will be integrated separately using the existing WebGL Audacity Gradle/NDK setup as a reference; that repository is not modified.
+clean:
+	rm -f test_arm32

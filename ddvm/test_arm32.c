@@ -144,6 +144,75 @@ static void test_exception_vectors_and_irq_masking(void) {
     assert(cpu.spsr[4] == (DDVM_ARM32_MODE_SYS | DDVM_ARM32_N));
 }
 
+
+typedef struct { uint32_t value; unsigned reads; unsigned writes; } test_mmio;
+static bool test_mmio_read(void *context, uint32_t offset, unsigned width,
+                           uint32_t *value) {
+    test_mmio *device = (test_mmio *)context;
+    (void)offset;
+    (void)width;
+    device->reads++;
+    *value = device->value;
+    return true;
+}
+static bool test_mmio_write(void *context, uint32_t offset, unsigned width,
+                            uint32_t value) {
+    test_mmio *device = (test_mmio *)context;
+    (void)offset;
+    (void)width;
+    device->writes++;
+    device->value = value;
+    return true;
+}
+
+static void test_memory_bus_regions_and_faults(void) {
+    uint8_t ram[256] = {0};
+    test_mmio device = {0};
+    ddvm_memory_bus bus;
+    uint32_t value = 0;
+    assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus, 0x1000u, ram, sizeof(ram),
+                            DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC));
+    assert(ddvm_bus_map_mmio(&bus, 0x2000u, 0x100u,
+                             DDVM_MEM_READ | DDVM_MEM_WRITE,
+                             &device, test_mmio_read, test_mmio_write));
+    assert(!ddvm_bus_map_ram(&bus, 0x1080u, ram, 16u, DDVM_MEM_READ));
+    assert(ddvm_bus_write(&bus, 0x1004u, 4u, 0x12345678u));
+    assert(ddvm_bus_read(&bus, 0x1004u, 4u, DDVM_ACCESS_READ, &value));
+    assert(value == 0x12345678u);
+    assert(!ddvm_bus_read(&bus, 0x1004u, 4u, DDVM_ACCESS_FETCH, &value));
+    assert(bus.fault.kind == DDVM_FAULT_PERMISSION);
+    assert(ddvm_bus_write(&bus, 0x2000u, 4u, 0xaabbccddu));
+    assert(ddvm_bus_read(&bus, 0x2000u, 4u, DDVM_ACCESS_READ, &value));
+    assert(value == 0xaabbccddu && device.reads == 1u && device.writes == 1u);
+    assert(!ddvm_bus_read(&bus, 0x3000u, 4u, DDVM_ACCESS_READ, &value));
+    assert(bus.fault.kind == DDVM_FAULT_UNMAPPED);
+    assert(!ddvm_bus_write(&bus, 0x1001u, 4u, 0u));
+    assert(bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(ddvm_bus_write(&bus, 0x2000u, 4u, 1u));
+}
+
+static void test_cpu_bus_faults_enter_abort(void) {
+    uint8_t ram[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, ram, sizeof(ram)));
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(ram, 0u, 0xe5901000u); /* LDR r1,[r0] */
+    cpu.r[0] = 0x1000u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.r[14] == 8u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_UNMAPPED);
+    assert(cpu.bus.fault.access == DDVM_ACCESS_READ);
+
+    ddvm_arm32_reset(&cpu, 0x1000u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x0cu);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.bus.fault.access == DDVM_ACCESS_FETCH);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -201,6 +270,8 @@ int main(void) {
     test_block_addressing();
     test_rejects_wrapped_block_range();
     test_exception_vectors_and_irq_masking();
+    test_memory_bus_regions_and_faults();
+    test_cpu_bus_faults_enter_abort();
 
     puts("DDVM ARM32 core tests: PASS");
     return 0;

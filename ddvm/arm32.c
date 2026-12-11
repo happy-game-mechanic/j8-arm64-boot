@@ -2,22 +2,150 @@
 
 #include <string.h>
 
-static bool range_ok(const ddvm_arm32 *c, uint32_t address, size_t size) {
-    return (uint64_t)address + size <= c->memory_size;
+static ddvm_memory_region *find_region(ddvm_memory_bus *bus,
+                                       uint32_t address, unsigned width,
+                                       ddvm_access access) {
+    const uint8_t needed = access == DDVM_ACCESS_FETCH ? DDVM_MEM_EXEC :
+                          access == DDVM_ACCESS_WRITE ? DDVM_MEM_WRITE :
+                          DDVM_MEM_READ;
+    for (size_t i = 0; i < bus->region_count; ++i) {
+        ddvm_memory_region *region = &bus->regions[i];
+        const uint64_t end = (uint64_t)address + width;
+        const uint64_t region_end = (uint64_t)region->base + region->size;
+        if (address >= region->base && end <= region_end) {
+            if ((region->permissions & needed) != needed) {
+                bus->fault = (ddvm_bus_fault){DDVM_FAULT_PERMISSION,
+                    access, address, width};
+                return NULL;
+            }
+            return region;
+        }
+    }
+    bus->fault = (ddvm_bus_fault){DDVM_FAULT_UNMAPPED, access, address, width};
+    return NULL;
 }
 
-static uint32_t read32(const ddvm_arm32 *c, uint32_t a) {
-    return (uint32_t)c->memory[a] |
-           ((uint32_t)c->memory[a + 1] << 8) |
-           ((uint32_t)c->memory[a + 2] << 16) |
-           ((uint32_t)c->memory[a + 3] << 24);
+bool ddvm_bus_init(ddvm_memory_bus *bus) {
+    if (!bus) return false;
+    memset(bus, 0, sizeof(*bus));
+    return true;
 }
 
-static void write32(ddvm_arm32 *c, uint32_t a, uint32_t v) {
-    c->memory[a] = (uint8_t)v;
-    c->memory[a + 1] = (uint8_t)(v >> 8);
-    c->memory[a + 2] = (uint8_t)(v >> 16);
-    c->memory[a + 3] = (uint8_t)(v >> 24);
+static bool map_region(ddvm_memory_bus *bus, uint32_t base, uint32_t size,
+                       uint8_t permissions, ddvm_memory_region region) {
+    if (!bus || size == 0 || bus->region_count >= DDVM_BUS_MAX_REGIONS ||
+        (uint64_t)base + size > UINT64_C(0x100000000) ||
+        (permissions & ~(DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)))
+        return false;
+    const uint64_t end = (uint64_t)base + size;
+    for (size_t i = 0; i < bus->region_count; ++i) {
+        const uint64_t other_start = bus->regions[i].base;
+        const uint64_t other_end = other_start + bus->regions[i].size;
+        if ((uint64_t)base < other_end && other_start < end) return false;
+    }
+    region.base = base;
+    region.size = size;
+    region.permissions = permissions;
+    bus->regions[bus->region_count++] = region;
+    return true;
+}
+
+bool ddvm_bus_map_ram(ddvm_memory_bus *bus, uint32_t base, void *memory,
+                      uint32_t size, uint8_t permissions) {
+    if (!memory) return false;
+    ddvm_memory_region region = {0};
+    region.ram = (uint8_t *)memory;
+    return map_region(bus, base, size, permissions, region);
+}
+
+bool ddvm_bus_map_mmio(ddvm_memory_bus *bus, uint32_t base, uint32_t size,
+                       uint8_t permissions, void *context,
+                       ddvm_mmio_read_fn read_fn,
+                       ddvm_mmio_write_fn write_fn) {
+    if (!read_fn && !write_fn) return false;
+    ddvm_memory_region region = {0};
+    region.device_context = context;
+    region.device_read = read_fn;
+    region.device_write = write_fn;
+    return map_region(bus, base, size, permissions, region);
+}
+
+bool ddvm_bus_read(ddvm_memory_bus *bus, uint32_t address, unsigned width,
+                   ddvm_access access, uint32_t *value) {
+    if (!bus || !value || (width != 1u && width != 2u && width != 4u))
+        return false;
+    if (width > 1u && (address & (width - 1u))) {
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, access,
+                                      address, width};
+        return false;
+    }
+    ddvm_memory_region *region = find_region(bus, address, width, access);
+    if (!region) return false;
+    const uint32_t offset = address - region->base;
+    if (region->ram) {
+        *value = region->ram[offset];
+        if (width >= 2u) *value |= (uint32_t)region->ram[offset + 1u] << 8;
+        if (width == 4u) {
+            *value |= (uint32_t)region->ram[offset + 2u] << 16;
+            *value |= (uint32_t)region->ram[offset + 3u] << 24;
+        }
+        return true;
+    }
+    if (!region->device_read ||
+        !region->device_read(region->device_context, offset, width, value)) {
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_DEVICE, access, address, width};
+        return false;
+    }
+    return true;
+}
+
+bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
+                    uint32_t value) {
+    if (!bus || (width != 1u && width != 2u && width != 4u)) return false;
+    if (width > 1u && (address & (width - 1u))) {
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, DDVM_ACCESS_WRITE,
+                                      address, width};
+        return false;
+    }
+    ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_WRITE);
+    if (!region) return false;
+    const uint32_t offset = address - region->base;
+    if (region->ram) {
+        region->ram[offset] = (uint8_t)value;
+        if (width >= 2u) region->ram[offset + 1u] = (uint8_t)(value >> 8);
+        if (width == 4u) {
+            region->ram[offset + 2u] = (uint8_t)(value >> 16);
+            region->ram[offset + 3u] = (uint8_t)(value >> 24);
+        }
+        return true;
+    }
+    if (!region->device_write ||
+        !region->device_write(region->device_context, offset, width, value)) {
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_DEVICE, DDVM_ACCESS_WRITE,
+                                      address, width};
+        return false;
+    }
+    return true;
+}
+
+static bool range_mapped(ddvm_memory_bus *bus, uint32_t address, size_t size,
+                         ddvm_access access) {
+    if (size == 0 || size > UINT32_MAX) return false;
+    for (size_t done = 0; done < size;) {
+        ddvm_memory_region *region = find_region(bus, address + (uint32_t)done,
+                                                 1u, access);
+        if (!region) return false;
+        size_t available = (size_t)((uint64_t)region->base + region->size -
+                                    (address + done));
+        size_t chunk = size - done < available ? size - done : available;
+        done += chunk;
+    }
+    return true;
+}
+
+static bool read32(ddvm_arm32 *c, uint32_t address, uint32_t *value,
+                   ddvm_access access) {
+    return ddvm_bus_read(&c->bus, address, 4u, access, value);
 }
 
 static bool condition_passed(uint32_t cpsr, unsigned cond) {
@@ -177,8 +305,10 @@ bool ddvm_arm32_raise_data_abort(ddvm_arm32 *c, uint32_t faulting_address) {
 bool ddvm_arm32_init(ddvm_arm32 *c, void *memory, size_t memory_size) {
     if (!c || !memory || memory_size < 4) return false;
     memset(c, 0, sizeof(*c));
-    c->memory = (uint8_t *)memory;
-    c->memory_size = memory_size;
+    if (memory_size > UINT32_MAX || !ddvm_bus_init(&c->bus) ||
+        !ddvm_bus_map_ram(&c->bus, 0u, memory, (uint32_t)memory_size,
+                          DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC))
+        return false;
     return true;
 }
 
@@ -197,8 +327,17 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     if (!c || c->halted) return false;
 
     const uint32_t pc = c->r[15];
-    if ((pc & 3u) || !range_ok(c, pc, 4)) return false;
-    const uint32_t insn = read32(c, pc);
+    if (pc & 3u) {
+        (void)ddvm_arm32_raise_prefetch_abort(c, pc);
+        c->bus.fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT,
+                                        DDVM_ACCESS_FETCH, pc, 4u};
+        return true;
+    }
+    uint32_t insn;
+    if (!read32(c, pc, &insn, DDVM_ACCESS_FETCH)) {
+        (void)ddvm_arm32_raise_prefetch_abort(c, pc);
+        return true;
+    }
     c->r[15] = pc + 4u;
     c->instructions++;
 
@@ -276,18 +415,30 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             : (int64_t)base - (int64_t)bytes + (pre ? 0 : 4);
         if (start_wide < 0 || start_wide > UINT32_MAX) return false;
         const uint32_t start = (uint32_t)start_wide;
-        if ((start & 3u) || !range_ok(c, start, bytes)) return false;
+        if ((start & 3u) ||
+            !range_mapped(&c->bus, start, bytes,
+                          load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE)) {
+            (void)ddvm_arm32_raise_data_abort(c, pc);
+            return true;
+        }
 
         uint32_t address = start;
         for (unsigned reg = 0; reg < 16u; ++reg) {
             if (!(list & (1u << reg))) continue;
             if (load) {
-                const uint32_t value = read32(c, address);
+                uint32_t value;
+                if (!read32(c, address, &value, DDVM_ACCESS_READ)) {
+                    (void)ddvm_arm32_raise_data_abort(c, pc);
+                    return true;
+                }
                 if (reg == 15u) c->r[15] = value & ~3u;
                 else c->r[reg] = value;
             } else {
                 const uint32_t value = reg == 15u ? pc + 8u : c->r[reg];
-                write32(c, address, value);
+                if (!ddvm_bus_write(&c->bus, address, 4u, value)) {
+                    (void)ddvm_arm32_raise_data_abort(c, pc);
+                    return true;
+                }
             }
             address += 4u;
         }
@@ -428,14 +579,18 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         const uint32_t base = c->r[rn];
         const uint32_t adjusted = up ? base + offset : base - offset;
         const uint32_t address = pre ? adjusted : base;
-        const size_t width = byte ? 1u : 4u;
-        if (!range_ok(c, address, width) || (!byte && (address & 3u))) return false;
+        const unsigned width = byte ? 1u : 4u;
         if (load) {
-            c->r[rd] = byte ? c->memory[address] : read32(c, address);
-        } else if (byte) {
-            c->memory[address] = (uint8_t)c->r[rd];
-        } else {
-            write32(c, address, c->r[rd]);
+            uint32_t value;
+            if (!ddvm_bus_read(&c->bus, address, width, DDVM_ACCESS_READ,
+                               &value)) {
+                (void)ddvm_arm32_raise_data_abort(c, pc);
+                return true;
+            }
+            c->r[rd] = value;
+        } else if (!ddvm_bus_write(&c->bus, address, width, c->r[rd])) {
+            (void)ddvm_arm32_raise_data_abort(c, pc);
+            return true;
         }
         if (!pre || writeback) c->r[rn] = adjusted;
         return true;

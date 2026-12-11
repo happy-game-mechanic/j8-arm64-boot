@@ -5,13 +5,71 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define DDVM_BUS_MAX_REGIONS 16u
+#define DDVM_MEM_READ  UINT8_C(0x01)
+#define DDVM_MEM_WRITE UINT8_C(0x02)
+#define DDVM_MEM_EXEC  UINT8_C(0x04)
+
+typedef enum {
+    DDVM_ACCESS_FETCH = 0,
+    DDVM_ACCESS_READ,
+    DDVM_ACCESS_WRITE
+} ddvm_access;
+
+typedef enum {
+    DDVM_FAULT_NONE = 0,
+    DDVM_FAULT_UNMAPPED,
+    DDVM_FAULT_PERMISSION,
+    DDVM_FAULT_ALIGNMENT,
+    DDVM_FAULT_DEVICE
+} ddvm_fault_kind;
+
+typedef struct {
+    ddvm_fault_kind kind;
+    ddvm_access access;
+    uint32_t address;
+    size_t size;
+} ddvm_bus_fault;
+
+typedef bool (*ddvm_mmio_read_fn)(void *context, uint32_t offset,
+                                  unsigned width, uint32_t *value);
+typedef bool (*ddvm_mmio_write_fn)(void *context, uint32_t offset,
+                                   unsigned width, uint32_t value);
+
+typedef struct {
+    uint32_t base;
+    uint32_t size;
+    uint8_t permissions;
+    uint8_t *ram;
+    void *device_context;
+    ddvm_mmio_read_fn device_read;
+    ddvm_mmio_write_fn device_write;
+} ddvm_memory_region;
+
+typedef struct {
+    ddvm_memory_region regions[DDVM_BUS_MAX_REGIONS];
+    size_t region_count;
+    ddvm_bus_fault fault;
+} ddvm_memory_bus;
+
+bool ddvm_bus_init(ddvm_memory_bus *bus);
+bool ddvm_bus_map_ram(ddvm_memory_bus *bus, uint32_t base, void *memory,
+                      uint32_t size, uint8_t permissions);
+bool ddvm_bus_map_mmio(ddvm_memory_bus *bus, uint32_t base, uint32_t size,
+                       uint8_t permissions, void *context,
+                       ddvm_mmio_read_fn read_fn,
+                       ddvm_mmio_write_fn write_fn);
+bool ddvm_bus_read(ddvm_memory_bus *bus, uint32_t address, unsigned width,
+                   ddvm_access access, uint32_t *value);
+bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
+                    uint32_t value);
+
 typedef struct {
     uint32_t r[16];
     uint32_t cpsr;
     uint32_t spsr[6];
     uint32_t banked[6][7];
-    uint8_t *memory;
-    size_t memory_size;
+    ddvm_memory_bus bus;
     bool halted;
     uint64_t instructions;
 } ddvm_arm32;

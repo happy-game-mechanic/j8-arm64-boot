@@ -68,7 +68,7 @@ jobs:
 
           # The relocatable object files may contain only PC-relative calls
           # and PC-relative data references. Reject absolute/GOT relocations.
-          readelf -r build/start32-pic.o build/main32-pic.o > build/pic-object-relocations.txt
+          readelf -r build/start32-pic.o build/main32-pic.o build/memory-validate.o > build/pic-object-relocations.txt
           cat build/pic-object-relocations.txt
           relocation_types=$(grep -oE 'R_ARM_[A-Z0-9_]+' build/pic-object-relocations.txt | sort -u || true)
           for relocation in $relocation_types; do
@@ -177,11 +177,11 @@ jobs:
               echo "QEMU exited unexpectedly with status $qemu_status ($label)."
               exit "$qemu_status"
             fi
-            if [ "$label" = "good" ] && grep -Fq "MEMORY CHECK FAILED" "$output"; then
+            if [[ "$label" == good-* ]] && grep -Fq "MEMORY CHECK FAILED" "$output"; then
               echo "Valid DTB was rejected."
               exit 1
             fi
-            if [ "$label" = "conflict" ] && grep -Fq "MEMORY MAP VALIDATION OK" "$output"; then
+            if [[ "$label" == conflict-* ]] && grep -Fq "MEMORY MAP VALIDATION OK" "$output"; then
               echo "Conflicting DTB was incorrectly accepted."
               exit 1
             fi
@@ -236,4 +236,6 @@ jobs:
             build/droiddiag-arm32-pic.bin
             build/droiddiag-arm32-pic.disasm
             build/pic-object-relocations.txt
+            build/memory-good.dtb
+            build/memory-conflict.dtb
           if-no-files-found: error

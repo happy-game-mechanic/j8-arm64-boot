@@ -118,11 +118,18 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             } else if (type == 2u) {
                 const unsigned amount = shift ? shift : 32u;
                 shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0;
-                op2 = (uint32_t)((int32_t)op2 >> amount);
+                op2 = amount == 32u
+                    ? ((op2 & 0x80000000u) ? 0xffffffffu : 0u)
+                    : (uint32_t)((int32_t)op2 >> amount);
             } else {
-                const unsigned amount = shift ? shift : 1u;
-                op2 = ror32(op2, amount);
-                shifter_carry = (op2 >> 31) != 0;
+                if (shift == 0u) {
+                    const bool old_carry = (c->cpsr & DDVM_ARM32_C) != 0;
+                    shifter_carry = (op2 & 1u) != 0;
+                    op2 = (op2 >> 1) | (old_carry ? 0x80000000u : 0u);
+                } else {
+                    op2 = ror32(op2, shift);
+                    shifter_carry = (op2 >> 31) != 0;
+                }
             }
         }
 
@@ -170,7 +177,9 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
 
     /* B / BL. */
     if (((insn >> 25) & 7u) == 5u) {
-        int32_t displacement = (int32_t)(insn << 8) >> 6;
+        int32_t immediate24 = (int32_t)(insn & 0x00ffffffu);
+        if (immediate24 & 0x00800000) immediate24 -= 0x01000000;
+        const int32_t displacement = immediate24 * 4;
         if (insn & (1u << 24)) c->r[14] = c->r[15];
         c->r[15] = c->r[15] + 4u + (uint32_t)displacement;
         return true;

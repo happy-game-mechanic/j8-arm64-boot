@@ -1,7 +1,10 @@
 BUILD := build
 TARGET64 := $(BUILD)/j8-hello.elf
 TARGET32 := $(BUILD)/j8-hello-arm32.elf
+TARGET32_RAW_ELF := $(BUILD)/droiddiag-arm32-raw.elf
+TARGET32_RAW_BIN := $(BUILD)/droiddiag-arm32.bin
 CC := clang
+OBJCOPY := objcopy
 QEMU64 := qemu-system-aarch64
 QEMU32 := qemu-system-arm
 
@@ -11,9 +14,12 @@ LDFLAGS64 := --target=aarch64-none-elf -fuse-ld=lld -nostdlib -Wl,-T,linker.ld -
 CFLAGS32 := --target=arm-none-eabi -mcpu=cortex-a15 -marm -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -O2 -Wall -Wextra
 LDFLAGS32 := --target=arm-none-eabi -fuse-ld=lld -nostdlib -Wl,-T,linker32.ld -Wl,-Map,$(BUILD)/j8-hello-arm32.map
 
-.PHONY: all run run32
+CFLAGS32_RAW := $(CFLAGS32)
+LDFLAGS32_RAW := --target=arm-none-eabi -fuse-ld=lld -nostdlib -Wl,-T,linker32-raw.ld -Wl,-Map,$(BUILD)/droiddiag-arm32-raw.map
 
-all: $(TARGET64) $(TARGET32)
+.PHONY: all run run32 raw32
+
+all: $(TARGET64) $(TARGET32) $(TARGET32_RAW_BIN)
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -35,6 +41,20 @@ $(BUILD)/main32.o: src/main32.c | $(BUILD)
 
 $(TARGET32): $(BUILD)/start32.o $(BUILD)/main32.o linker32.ld
 	$(CC) $(LDFLAGS32) $(BUILD)/start32.o $(BUILD)/main32.o -o $@
+
+$(BUILD)/start32-raw.o: src/start32_raw.S | $(BUILD)
+	$(CC) $(CFLAGS32_RAW) -c $< -o $@
+
+$(BUILD)/main32-raw.o: src/main32_raw.c | $(BUILD)
+	$(CC) $(CFLAGS32_RAW) -c $< -o $@
+
+$(TARGET32_RAW_ELF): $(BUILD)/start32-raw.o $(BUILD)/main32-raw.o linker32-raw.ld
+	$(CC) $(LDFLAGS32_RAW) $(BUILD)/start32-raw.o $(BUILD)/main32-raw.o -o $@
+
+$(TARGET32_RAW_BIN): $(TARGET32_RAW_ELF)
+	$(OBJCOPY) -O binary $< $@
+
+raw32: $(TARGET32_RAW_BIN)
 
 run: $(TARGET64)
 	$(QEMU64) -M virt -cpu cortex-a53 -nographic -kernel $(TARGET64)

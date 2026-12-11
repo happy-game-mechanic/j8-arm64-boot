@@ -11,6 +11,7 @@ on:
       - "src/**"
       - "tests/**"
       - "docs/**"
+      - "tools/**"
       - ".github/workflows/qemu.yml"
   workflow_dispatch:
 
@@ -243,4 +244,43 @@ jobs:
             build/pic-object-relocations.txt
             build/memory-good.dtb
             build/memory-conflict.dtb
+          if-no-files-found: error
+
+  lk2nd-j8-memory-diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out DroidDiag diagnostic patch
+        uses: actions/checkout@v4
+
+      - name: Install LK2ND build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y make python3 gcc-arm-none-eabi device-tree-compiler libfdt-dev
+
+      - name: Fetch pinned LK2ND source
+        run: |
+          git clone https://github.com/msm8916-mainline/lk2nd.git /tmp/lk2nd
+          git -C /tmp/lk2nd checkout --detach 14de0e39a0347a3040369654a3a42fc92df00139
+
+      - name: Apply J8 memory diagnostics
+        run: |
+          python3 tools/patch_lk2nd_j8_memdiag.py /tmp/lk2nd
+          git -C /tmp/lk2nd diff --check
+          git -C /tmp/lk2nd diff --stat
+          git -C /tmp/lk2nd diff
+
+      - name: Build diagnostic MSM8953 LK2ND image
+        run: |
+          make -C /tmp/lk2nd TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-msm8953 DEBUG=1
+          test -s /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
+          file /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
+          ls -lh /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
+
+      - name: Upload diagnostic LK2ND image and ELF
+        uses: actions/upload-artifact@v4
+        with:
+          name: j8-lk2nd-msm8953-memory-diagnostic
+          path: |
+            /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
+            /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.elf
           if-no-files-found: error

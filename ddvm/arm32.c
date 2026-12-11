@@ -549,9 +549,22 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         const ddvm_access block_access = load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE;
         if (!check_data_alignment(c, start, 4u, block_access, pc))
             return true;
-        if ((start & 3u) ||
-            (!(c->mmu_enabled || (c->mmu_sctlr & DDVM_ARM32_SCTLR_M)) &&
-             !range_mapped(&c->bus, start, bytes, block_access))) {
+        if (start & 3u) {
+            const bool write = block_access == DDVM_ACCESS_WRITE;
+            c->mmu_fault.kind = DDVM_MMU_FAULT_ALIGNMENT;
+            c->mmu_fault.access = write ? DDVM_MMU_WRITE : DDVM_MMU_READ;
+            c->mmu_fault.virtual_address = start;
+            c->mmu_fault.fsr = 0x1u | (write ? (1u << 11) : 0u);
+            c->mmu_dfsr = c->mmu_fault.fsr;
+            c->mmu_dfar = start;
+            c->bus.fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT,
+                                            block_access, start, 4u};
+            (void)ddvm_arm32_raise_data_abort(c, pc);
+            return true;
+        }
+        if (!(c->mmu_enabled || (c->mmu_sctlr & DDVM_ARM32_SCTLR_M)) &&
+            !range_mapped(&c->bus, start, bytes, block_access)) {
+            record_cpu_bus_fault(c, start, block_access, 4u);
             (void)ddvm_arm32_raise_data_abort(c, pc);
             return true;
         }

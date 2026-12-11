@@ -498,6 +498,16 @@ static void test_cp15_fault_register_integration(void) {
     assert(cpu.r[15]==0x0cu);
     assert(cpu.mmu_ifsr==0x8u && cpu.mmu_ifar==0x1000u);
     assert(cpu.mmu_fault.kind==DDVM_MMU_FAULT_EXTERNAL);
+
+    /* SCTLR.A alignment abort updates the CP15 data-fault pair. */
+    ddvm_arm32_reset(&cpu,0u);
+    put32(mem,0u,0xe5901000u); /* LDR r1,[r0] */
+    cpu.mmu_sctlr=DDVM_ARM32_SCTLR_A;
+    cpu.r[0]=0x101u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==0x10u);
+    assert(cpu.mmu_dfsr==0x1u && cpu.mmu_dfar==0x101u);
+
 }
 
 int main(void) {

@@ -32,8 +32,10 @@ patch(
 \t/* J8 read-only diagnostic: expose the actual SMEM RAM partition table. */
 \tfor (i = 0; i < ptable.hdr.len; ++i) {
 \t\tram_partition *p = &ptable.parts[i];
-\t\tdprintf(INFO, "J8MEM SMEM[%u] start=0x%08x size=0x%08x category=%u type=%u domain=%u attr=0x%08x\\n",
-\t\t\ti, p->start, p->size, p->category, p->type, p->domain, p->attr);
+\t\tdprintf(INFO, "J8MEM SMEM[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u domain=%u attr=0x%08x\\n",
+\t\t\ti, (uint32_t)(p->start >> 32), (uint32_t)p->start,
+\t\t\t(uint32_t)(p->size >> 32), (uint32_t)p->size,
+\t\t\tp->category, p->type, p->domain, p->attr);
 \t}
 
 \tdprintf(SPEW, "smem ram ptable found: ver: %u len: %u\\n",""",
@@ -45,8 +47,9 @@ patch(
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0)
 \t\t\t\treturn ptn_entry.start;""",
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0) {
-\t\t\t\tdprintf(INFO, "J8MEM DDR_START=0x%08x selected_entry=%u size=0x%08x category=%u type=%u\\n",
-\t\t\t\t\tptn_entry.start, i, ptn_entry.size,
+\t\t\t\tdprintf(INFO, "J8MEM DDR_START=0x%08x%08x selected_entry=%u size=0x%08x%08x category=%u type=%u\\n",
+\t\t\t\t\t(uint32_t)(ptn_entry.start >> 32), (uint32_t)ptn_entry.start,
+\t\t\t\t\ti, (uint32_t)(ptn_entry.size >> 32), (uint32_t)ptn_entry.size,
 \t\t\t\t\tptn_entry.category, ptn_entry.type);
 \t\t\t\treturn ptn_entry.start;
 \t\t\t}""",
@@ -61,8 +64,9 @@ patch(
 \t\tif((ptn_entry.category == SDRAM) &&""",
     """\t\tsmem_get_ram_ptable_entry(&ptn_entry, index);
 
-\t\tdprintf(INFO, "J8MEM DTB_SOURCE[%u] start=0x%08x size=0x%08x category=%u type=%u\\n",
-\t\t\tindex, ptn_entry.start, ptn_entry.size,
+\t\tdprintf(INFO, "J8MEM DTB_SOURCE[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u\\n",
+\t\t\tindex, (uint32_t)(ptn_entry.start >> 32), (uint32_t)ptn_entry.start,
+\t\t\t(uint32_t)(ptn_entry.size >> 32), (uint32_t)ptn_entry.size,
 \t\t\tptn_entry.category, ptn_entry.type);
 
 \t\tif((ptn_entry.category == SDRAM) &&""",

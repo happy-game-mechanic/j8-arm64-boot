@@ -2,11 +2,9 @@ ENTRY(_start)
 
 SECTIONS
 {
-    /*
-     * This is the link-time reference address, not a required runtime
-     * address. The startup and C code use PC-relative references.
-     */
+    /* Link-time reference only; the PIC payload may run elsewhere. */
     . = 0x80008000;
+    __image_start = .;
 
     .text : ALIGN(16) {
         KEEP(*(.text.boot))
@@ -20,6 +18,7 @@ SECTIONS
     .data : ALIGN(16) {
         *(.data .data.*)
     }
+    __payload_file_end = .;
 
     .bss (NOLOAD) : ALIGN(16) {
         __bss_start = .;
@@ -29,6 +28,7 @@ SECTIONS
     }
 
     . = ALIGN(16);
+    __stack_bottom = .;
     . += 0x4000;
     __stack_top = .;
 

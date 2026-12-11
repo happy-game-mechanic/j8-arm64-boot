@@ -1,10 +1,11 @@
-name: AArch64 Hello World
+name: ARM32 and ARM64 Hello World
 
 on:
   push:
     paths:
       - "Makefile"
       - "linker.ld"
+      - "linker32.ld"
       - "src/**"
       - ".github/workflows/qemu.yml"
   workflow_dispatch:
@@ -26,16 +27,44 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld qemu-system-arm
 
-      - name: Build AArch64 ELF
+      - name: Build ARM32 and AArch64 ELFs
         run: make
 
-      - name: Inspect ELF
+      - name: Inspect ARM32 ELF
+        run: |
+          readelf -h build/j8-hello-arm32.elf
+          readelf -l build/j8-hello-arm32.elf
+          readelf -s build/j8-hello-arm32.elf
+
+      - name: Inspect AArch64 ELF
         run: |
           readelf -h build/j8-hello.elf
           readelf -l build/j8-hello.elf
           readelf -s build/j8-hello.elf
 
-      - name: Run in QEMU
+      - name: Run ARM32 in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 5s qemu-system-arm \
+            -M virt \
+            -cpu cortex-a15 \
+            -nographic \
+            -kernel build/j8-hello-arm32.elf > qemu-arm32-output.txt 2>&1
+          qemu_status=$?
+          set -e
+          cat qemu-arm32-output.txt
+          if ! grep -Fq "Hello World!" qemu-arm32-output.txt; then
+            echo "Expected ARM32 Hello World output was not found."
+            exit 1
+          fi
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "ARM32 QEMU exited unexpectedly with status $qemu_status."
+            exit "$qemu_status"
+          fi
+          echo "ARM32 QEMU produced the expected Hello World output."
+
+      - name: Run AArch64 in QEMU
         shell: bash
         run: |
           set +e
@@ -43,25 +72,27 @@ jobs:
             -M virt \
             -cpu cortex-a53 \
             -nographic \
-            -kernel build/j8-hello.elf > qemu-output.txt 2>&1
+            -kernel build/j8-hello.elf > qemu-arm64-output.txt 2>&1
           qemu_status=$?
           set -e
-          cat qemu-output.txt
-          if ! grep -Fq "Hello World!" qemu-output.txt; then
-            echo "Expected Hello World output was not found."
+          cat qemu-arm64-output.txt
+          if ! grep -Fq "Hello World!" qemu-arm64-output.txt; then
+            echo "Expected AArch64 Hello World output was not found."
             exit 1
           fi
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
-            echo "QEMU exited unexpectedly with status $qemu_status."
+            echo "AArch64 QEMU exited unexpectedly with status $qemu_status."
             exit "$qemu_status"
           fi
-          echo "QEMU produced the expected Hello World output."
+          echo "AArch64 QEMU produced the expected Hello World output."
 
-      - name: Upload ELF and linker map
+      - name: Upload both ELFs and linker maps
         uses: actions/upload-artifact@v4
         with:
-          name: j8-arm64-hello-build
+          name: j8-arm32-arm64-hello-build
           path: |
             build/j8-hello.elf
             build/j8-hello.map
+            build/j8-hello-arm32.elf
+            build/j8-hello-arm32.map
           if-no-files-found: error

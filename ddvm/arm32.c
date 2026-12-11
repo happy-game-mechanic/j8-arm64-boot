@@ -144,6 +144,8 @@ static bool range_mapped(ddvm_memory_bus *bus, uint32_t address, size_t size,
     return true;
 }
 
+static bool privileged(uint32_t cpsr);
+
 static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
                                    ddvm_mmu_access access, uint32_t *physical) {
     ddvm_mmu mmu = {c->mmu_enabled, c->mmu_ttbr0, c->mmu_ttbcr, c->mmu_dacr};
@@ -435,8 +437,9 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         if (start_wide < 0 || start_wide > UINT32_MAX) return false;
         const uint32_t start = (uint32_t)start_wide;
         if ((start & 3u) ||
-            !range_mapped(&c->bus, start, bytes,
-                          load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE)) {
+            (!c->mmu_enabled &&
+             !range_mapped(&c->bus, start, bytes,
+                           load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE))) {
             (void)ddvm_arm32_raise_data_abort(c, pc);
             return true;
         }

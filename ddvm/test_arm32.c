@@ -256,7 +256,7 @@ static void test_cpu_mmu_pipeline(void) {
     assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
     /* Map code and data sections, privileged RWX / user RW, using domain 0. */
     put32(mem, table + ((va_code >> 20) * 4u),
-          (pa_code & 0xfff00000u) | 2u | (1u << 10));
+          (pa_code & 0xfff00000u) | 2u | (3u << 10));
     put32(mem, table + ((va_data >> 20) * 4u),
           (pa_data & 0xfff00000u) | 2u | (1u << 10));
     put32(mem, pa_code, 0xe5901000u); /* LDR r1,[r0] */

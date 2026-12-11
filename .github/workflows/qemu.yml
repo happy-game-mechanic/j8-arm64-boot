@@ -7,6 +7,7 @@ on:
       - "linker.ld"
       - "linker32.ld"
       - "linker32-raw.ld"
+      - "linker32-pic.ld"
       - "src/**"
       - ".github/workflows/qemu.yml"
   workflow_dispatch:
@@ -28,7 +29,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang lld binutils llvm qemu-system-arm
 
-      - name: Build ARM32, raw ARM32, and AArch64
+      - name: Build ARM32, raw ARM32, PIC ARM32, and AArch64
         run: make
 
       - name: Inspect ARM32 ELF
@@ -50,6 +51,38 @@ jobs:
           test "$magic" != "7f454c46"
           echo "Raw binary starts at the linked entry address; ELF header is not present."
           ls -l build/droiddiag-arm32.bin
+
+      - name: Inspect position-independent ARM32 payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          readelf -h build/droiddiag-arm32-pic.elf
+          readelf -l build/droiddiag-arm32-pic.elf
+          readelf -r build/droiddiag-arm32-pic.elf
+          entry=$(readelf -h build/droiddiag-arm32-pic.elf | awk '/Entry point address:/ {print $4}')
+          test "$entry" = "0x80008000"
+          test -s build/droiddiag-arm32-pic.bin
+          magic=$(od -An -tx1 -N4 build/droiddiag-arm32-pic.bin | tr -d ' \n')
+          test "$magic" != "7f454c46"
+
+          # The relocatable object files may contain only PC-relative calls
+          # and PC-relative data references. Reject absolute/GOT relocations.
+          readelf -r build/start32-pic.o build/main32-pic.o > build/pic-object-relocations.txt
+          cat build/pic-object-relocations.txt
+          relocation_types=$(grep -oE 'R_ARM_[A-Z0-9_]+' build/pic-object-relocations.txt | sort -u || true)
+          for relocation in $relocation_types; do
+            case "$relocation" in
+              R_ARM_CALL|R_ARM_REL32|R_ARM_PREL31) ;;
+              *)
+                echo "Unsupported non-PIC relocation found: $relocation"
+                exit 1
+                ;;
+            esac
+          done
+
+          llvm-objdump -d build/droiddiag-arm32-pic.elf > build/droiddiag-arm32-pic.disasm
+          echo "PIC ARM32 ELF and flat binary passed layout and relocation checks."
+          ls -l build/droiddiag-arm32-pic.bin
 
       - name: Inspect AArch64 ELF
         run: |
@@ -103,6 +136,43 @@ jobs:
           fi
           echo "Raw ARM32 payload executed and produced the expected output."
 
+      - name: Run PIC ARM32 payload at linked and relocated addresses
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          run_pic_at() {
+            address="$1"
+            output="$2"
+            set +e
+            timeout 5s qemu-system-arm \
+              -M virt \
+              -cpu cortex-a15 \
+              -m 2G \
+              -nographic \
+              -device loader,file=build/droiddiag-arm32-pic.bin,addr="$address",cpu-num=0 \
+              > "$output" 2>&1
+            qemu_status=$?
+            set -e
+
+            cat "$output"
+            grep -Fq "DroidDiag ARM32 position-independent payload" "$output"
+            grep -Fq "PIC C data/BSS check OK" "$output"
+            grep -Fq "Hello from relocated ARM32 C!" "$output"
+            if grep -Fq "PIC C data/BSS check FAILED" "$output"; then
+              echo "PIC C data/BSS validation failed at $address."
+              exit 1
+            fi
+            if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+              echo "PIC ARM32 QEMU exited unexpectedly with status $qemu_status at $address."
+              exit "$qemu_status"
+            fi
+            echo "PIC ARM32 payload passed at $address."
+          }
+
+          run_pic_at 0x80008000 qemu-pic32-linked-output.txt
+          run_pic_at 0x81008000 qemu-pic32-relocated-output.txt
+
       - name: Run AArch64 in QEMU
         shell: bash
         run: |
@@ -137,4 +207,9 @@ jobs:
             build/droiddiag-arm32-raw.elf
             build/droiddiag-arm32-raw.map
             build/droiddiag-arm32.bin
+            build/droiddiag-arm32-pic.elf
+            build/droiddiag-arm32-pic.map
+            build/droiddiag-arm32-pic.bin
+            build/droiddiag-arm32-pic.disasm
+            build/pic-object-relocations.txt
           if-no-files-found: error

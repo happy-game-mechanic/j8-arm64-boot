@@ -1,0 +1,140 @@
+name: ARM32 and ARM64 Hello World
+
+on:
+  push:
+    paths:
+      - "Makefile"
+      - "linker.ld"
+      - "linker32.ld"
+      - "linker32-raw.ld"
+      - "src/**"
+      - ".github/workflows/qemu.yml"
+  workflow_dispatch:
+
+jobs:
+  qemu-hello:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 \
+            https://github.com/happy-game-mechanic/j8-arm64-boot/archive/refs/heads/trunk.tar.gz \
+            --output /tmp/j8-arm64-boot.tar.gz
+          tar -xzf /tmp/j8-arm64-boot.tar.gz --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Install toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld binutils llvm qemu-system-arm
+
+      - name: Build ARM32, raw ARM32, and AArch64
+        run: make
+
+      - name: Inspect ARM32 ELF
+        run: |
+          readelf -h build/j8-hello-arm32.elf
+          readelf -l build/j8-hello-arm32.elf
+          readelf -s build/j8-hello-arm32.elf
+
+      - name: Inspect raw ARM32 payload layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          readelf -h build/droiddiag-arm32-raw.elf
+          readelf -l build/droiddiag-arm32-raw.elf
+          entry=$(readelf -h build/droiddiag-arm32-raw.elf | awk '/Entry point address:/ {print $4}')
+          test "$entry" = "0x80008000"
+          test -s build/droiddiag-arm32.bin
+          magic=$(od -An -tx1 -N4 build/droiddiag-arm32.bin | tr -d ' \n')
+          test "$magic" != "7f454c46"
+          echo "Raw binary starts at the linked entry address; ELF header is not present."
+          ls -l build/droiddiag-arm32.bin
+
+      - name: Inspect AArch64 ELF
+        run: |
+          readelf -h build/j8-hello.elf
+          readelf -l build/j8-hello.elf
+          readelf -s build/j8-hello.elf
+
+      - name: Run ARM32 in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 5s qemu-system-arm \
+            -M virt \
+            -cpu cortex-a15 \
+            -nographic \
+            -kernel build/j8-hello-arm32.elf > qemu-arm32-output.txt 2>&1
+          qemu_status=$?
+          set -e
+          cat qemu-arm32-output.txt
+          if ! grep -Fq "Hello World!" qemu-arm32-output.txt; then
+            echo "Expected ARM32 Hello World output was not found."
+            exit 1
+          fi
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "ARM32 QEMU exited unexpectedly with status $qemu_status."
+            exit "$qemu_status"
+          fi
+          echo "ARM32 QEMU produced the expected Hello World output."
+
+      - name: Run raw ARM32 payload in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 5s qemu-system-arm \
+            -M virt \
+            -cpu cortex-a15 \
+            -m 2G \
+            -nographic \
+            -device loader,file=build/droiddiag-arm32.bin,addr=0x80008000,cpu-num=0 \
+            > qemu-raw32-output.txt 2>&1
+          qemu_status=$?
+          set -e
+          cat qemu-raw32-output.txt
+          if ! grep -Fq "DroidDiag ARM32 raw payload" qemu-raw32-output.txt; then
+            echo "Expected raw ARM32 payload output was not found."
+            exit 1
+          fi
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "Raw ARM32 QEMU exited unexpectedly with status $qemu_status."
+            exit "$qemu_status"
+          fi
+          echo "Raw ARM32 payload executed and produced the expected output."
+
+      - name: Run AArch64 in QEMU
+        shell: bash
+        run: |
+          set +e
+          timeout 5s qemu-system-aarch64 \
+            -M virt \
+            -cpu cortex-a53 \
+            -nographic \
+            -kernel build/j8-hello.elf > qemu-arm64-output.txt 2>&1
+          qemu_status=$?
+          set -e
+          cat qemu-arm64-output.txt
+          if ! grep -Fq "Hello World!" qemu-arm64-output.txt; then
+            echo "Expected AArch64 Hello World output was not found."
+            exit 1
+          fi
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "AArch64 QEMU exited unexpectedly with status $qemu_status."
+            exit "$qemu_status"
+          fi
+          echo "AArch64 QEMU produced the expected Hello World output."
+
+      - name: Upload ELF, raw payload, and linker maps
+        uses: actions/upload-artifact@v4
+        with:
+          name: j8-arm32-arm64-droiddiag-raw-build
+          path: |
+            build/j8-hello.elf
+            build/j8-hello.map
+            build/j8-hello-arm32.elf
+            build/j8-hello-arm32.map
+            build/droiddiag-arm32-raw.elf
+            build/droiddiag-arm32-raw.map
+            build/droiddiag-arm32.bin
+          if-no-files-found: error

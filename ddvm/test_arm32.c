@@ -2,6 +2,7 @@
 #include "mmu.h"
 #include "devices.h"
 #include "machine.h"
+#include "machine.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -594,6 +595,19 @@ static void test_machine_integration(void) {
  assert(!ddvm_machine_init(&machine,&config,0x5000u));
 }
 
+typedef struct{uint8_t bytes[8];size_t count;} machine_tx_capture;
+static bool machine_capture_tx(void*ctx,uint8_t v){machine_tx_capture*c=ctx;if(!c||c->count>=sizeof(c->bytes))return false;c->bytes[c->count++]=v;return true;}
+static void test_machine_integration(void){
+ uint8_t ram[4096];memset(ram,0,sizeof(ram));machine_tx_capture capture={{0},0};
+ const ddvm_machine_config cfg={.ram=ram,.ram_size=sizeof(ram),.ram_base=0x1000u,.timer_base=0x4000u,.irqc_base=0x4100u,.uart_base=0x4200u,.timer_irq=4u,.uart_irq=5u,.uart_tx_context=&capture,.uart_tx=machine_capture_tx};
+ put32(ram,0,0xe3a00048u);put32(ram,4,0xe5c10000u);ddvm_machine m;assert(ddvm_machine_init(&m,&cfg,0x1000u));m.cpu.r[1]=cfg.uart_base;
+ assert(ddvm_machine_step(&m)&&ddvm_machine_step(&m));assert(capture.count==1u&&capture.bytes[0]=='H');
+ assert(ddvm_irqc_set_enabled(&m.irqc,cfg.timer_irq,true));m.timer.compare=3u;m.timer.control=DDVM_TIMER_ENABLE|DDVM_TIMER_IRQ_ENABLE;ddvm_machine_tick(&m,3u);assert(m.cpu.irq_pending);
+ m.cpu.cpsr&=~UINT32_C(0x80);assert(ddvm_machine_step(&m));assert(m.cpu.r[15]==0x18u&&(m.cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_IRQ);
+ ddvm_machine_reset(&m);assert(m.cpu.r[15]==0x1000u&&m.timer.count==0u&&m.irqc.pending==0u&&!m.uart.rx_ready&&ram[0]==0x48u);
+ ddvm_machine_config bad=cfg;bad.uart_base=bad.timer_base+8u;assert(!ddvm_machine_init(&m,&bad,0x1000u));assert(!ddvm_machine_init(&m,&cfg,0x5000u));
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -652,6 +666,7 @@ int main(void) {
     test_cp15_fault_register_integration();
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
+    test_machine_integration();
     test_machine_integration();
     test_block_addressing();
     test_rejects_wrapped_block_range();

@@ -556,7 +556,7 @@ static void test_uart_mmio_console_and_irq(void) {
  assert(value==(DDVM_UART_STATUS_RX_READY|DDVM_UART_STATUS_TX_READY));
  assert(ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value));
  assert(value=='X'&&!uart.rx_ready);assert(!ddvm_irqc_irq_asserted(&ic));
- assert(!ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value));
+ assert(ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value)&&value==0u);
  assert(!ddvm_bus_read(&cpu.bus,0x3004u,4u,DDVM_ACCESS_READ,&value));
  assert(cpu.bus.fault.kind==DDVM_FAULT_DEVICE);
 }

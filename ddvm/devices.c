@@ -76,8 +76,9 @@ static bool uart_read(void *ctx,uint32_t off,unsigned width,uint32_t *value) {
  ddvm_uart *u=ctx;if(!u||width!=1u||!value)return false;
  switch(off) {
  case DDVM_UART_REG_DATA:
-  if(!u->rx_ready)return false;
-  *value=u->rx_data;u->rx_ready=false;u->irq_status&=~DDVM_UART_IRQ_RX;uart_update_irq(u);return true;
+  *value=u->rx_ready?u->rx_data:0u;
+  if(u->rx_ready){u->rx_ready=false;u->irq_status&=~DDVM_UART_IRQ_RX;uart_update_irq(u);}
+  return true;
  case DDVM_UART_REG_STATUS:*value=(u->rx_ready?DDVM_UART_STATUS_RX_READY:0u)|DDVM_UART_STATUS_TX_READY;return true;
  case DDVM_UART_REG_CONTROL:*value=u->control;return true;
  case DDVM_UART_REG_IRQ_STATUS:*value=u->irq_status;return true;

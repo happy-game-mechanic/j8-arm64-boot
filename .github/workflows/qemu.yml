@@ -29,6 +29,12 @@ jobs:
       - name: Build AArch64 ELF
         run: make
 
+      - name: Inspect ELF
+        run: |
+          readelf -h build/j8-hello.elf
+          readelf -l build/j8-hello.elf
+          readelf -s build/j8-hello.elf
+
       - name: Run in QEMU
         shell: bash
         run: |
@@ -50,3 +56,12 @@ jobs:
             exit "$qemu_status"
           fi
           echo "QEMU produced the expected Hello World output."
+
+      - name: Upload ELF and linker map
+        uses: actions/upload-artifact@v4
+        with:
+          name: j8-arm64-hello-build
+          path: |
+            build/j8-hello.elf
+            build/j8-hello.map
+          if-no-files-found: error

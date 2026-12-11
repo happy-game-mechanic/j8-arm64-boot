@@ -162,7 +162,7 @@ jobs:
               -DPAYLOAD_ADDRESS="$address" -DDTB_ADDRESS=0x82000000 \
               -c src/qemu_dtb_harness.S -o "build/harness-${label}.o"
             clang --target=arm-none-eabi -mcpu=cortex-a15 -marm \
-              -nostdlib -fuse-ld=lld -Wl,-Ttext=0x40000000 -Wl,-e,_start \
+              -nostdlib -fuse-ld=lld -Wl,-Ttext=0x41000000 -Wl,-e,_start \
               "build/harness-${label}.o" -o "$harness_elf"
             llvm-objcopy -O binary "$harness_elf" "$harness_bin"
 
@@ -171,7 +171,7 @@ jobs:
               -M virt -cpu cortex-a15 -m 2G -nographic \
               -device loader,file=build/droiddiag-arm32-pic.bin,addr="$address" \
               -device loader,file="$fixture",addr=0x82000000 \
-              -device loader,file="$harness_bin",addr=0x40000000,cpu-num=0 \
+              -device loader,file="$harness_bin",addr=0x41000000,cpu-num=0 \
               > "$output" 2>&1
             qemu_status=$?
             set -e

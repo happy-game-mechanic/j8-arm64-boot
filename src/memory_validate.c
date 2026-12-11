@@ -269,7 +269,7 @@ static int parse_fdt(struct parser *state, const uint8_t *dtb,
         } else if (token == FDT_NOP) {
             continue;
         } else if (token == FDT_END) {
-            return depth == 0 && state->ram_count != 0;
+            return depth == 0 ? 1 : 0;
         } else {
             return 0;
         }
@@ -327,7 +327,9 @@ enum memory_check validate_dtb_memory(uint32_t dtb_address,
                        off_strings, size_strings, off_reserve);
     if (parsed < 0)
         return MEMORY_CHECK_UNSUPPORTED_RESERVED;
-    if (!parsed || state.ram_count == 0)
+    if (!parsed)
+        return MEMORY_CHECK_BAD_DTB;
+    if (state.ram_count == 0)
         return MEMORY_CHECK_NO_RAM;
 
     if (!layout || layout->image_start >= layout->image_end ||

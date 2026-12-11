@@ -62,7 +62,7 @@ jobs:
           readelf -l build/droiddiag-arm32-pic.elf
           readelf -W -S build/droiddiag-arm32-pic.elf > build/pic-sections.txt
           cat build/pic-sections.txt
-          grep -E '\\.validation_stack[[:space:]]+PROGBITS' build/pic-sections.txt
+          grep -E '\.validation_stack[[:space:]]+PROGBITS' build/pic-sections.txt
           readelf -s build/droiddiag-arm32-pic.elf | grep -E '__validation_stack_top|__stack_top|__bss_end'
           readelf -r build/droiddiag-arm32-pic.elf
           entry=$(readelf -h build/droiddiag-arm32-pic.elf | awk '/Entry point address:/ {print $4}')

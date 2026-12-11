@@ -58,8 +58,8 @@ static int bytes_equal(const uint8_t *a, const char *b, uint32_t length)
     uint32_t i;
     for (i = 0; i < length; ++i)
         if (a[i] != (uint8_t)b[i])
-            return 0;
-    return 1;
+            return 1;
+    return 0;
 }
 
 static int string_equal(const char *a, const char *b)
@@ -68,7 +68,7 @@ static int string_equal(const char *a, const char *b)
         ++a;
         ++b;
     }
-    return *a == *b;
+    return *a == *b ? 0 : 1;
 }
 
 static int add_range(struct range64 *ranges, uint32_t *count,

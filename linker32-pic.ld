@@ -18,6 +18,16 @@ SECTIONS
     .data : ALIGN(16) {
         *(.data .data.*)
     }
+
+    /*
+     * The first, temporary stack is file-backed. It lets the FDT
+     * preflight run before BSS or the normal stack is touched.
+     */
+    .validation_stack : ALIGN(16) {
+        __validation_stack_bottom = .;
+        . += 0x4000;
+        __validation_stack_top = .;
+    }
     __payload_file_end = .;
 
     .bss (NOLOAD) : ALIGN(16) {

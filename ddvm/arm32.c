@@ -355,6 +355,8 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     memset(c->r, 0, sizeof(c->r));
     memset(c->spsr, 0, sizeof(c->spsr));
     memset(c->banked, 0, sizeof(c->banked));
+    memset(&c->mmu_fault, 0, sizeof(c->mmu_fault));
+    memset(&c->bus.fault, 0, sizeof(c->bus.fault));
     c->cpsr = DDVM_ARM32_MODE_USR;
     c->r[15] = entry;
     c->halted = false;
@@ -457,7 +459,7 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         if (!check_data_alignment(c, start, 4u, block_access, pc))
             return true;
         if ((start & 3u) ||
-            (!c->mmu_enabled &&
+            (!(c->mmu_enabled || (c->mmu_sctlr & DDVM_ARM32_SCTLR_M)) &&
              !range_mapped(&c->bus, start, bytes, block_access))) {
             (void)ddvm_arm32_raise_data_abort(c, pc);
             return true;

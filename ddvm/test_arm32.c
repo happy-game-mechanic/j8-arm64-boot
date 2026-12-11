@@ -263,6 +263,28 @@ static void test_sctlr_alignment_faults(void) {
     assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
     assert(cpu.mmu_fault.fsr == (0x1u | (1u << 11)));
 }
+static void test_sctlr_m_enables_mmu_for_block_transfers(void) {
+    static uint8_t mem[0x500000];
+    ddvm_arm32 cpu;
+    const uint32_t table=0x4000u, va_code=0x00100000u, pa_code=0x00200000u;
+    const uint32_t va_data=0x00700000u, pa_data=0x00400000u;
+    memset(mem,0,sizeof(mem));
+    assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+    put32(mem,table+((va_code>>20)*4u),(pa_code&0xfff00000u)|2u|(3u<<10));
+    put32(mem,table+((va_data>>20)*4u),(pa_data&0xfff00000u)|2u|(3u<<10));
+    put32(mem,pa_code,0xe8920003u); /* LDMIA r2,{r0,r1} */
+    put32(mem,pa_data,0x11223344u);
+    put32(mem,pa_data+4u,0x55667788u);
+    cpu.mmu_sctlr=DDVM_ARM32_SCTLR_M;
+    cpu.mmu_ttbr0=table;
+    cpu.mmu_dacr=1u;
+    ddvm_arm32_reset(&cpu,va_code);
+    cpu.r[2]=va_data;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0]==0x11223344u && cpu.r[1]==0x55667788u);
+    assert(cpu.r[15]==va_code+4u);
+    assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_USR);
+}
 static void test_mmu_ttbr_selection_and_n_alignment(void) {
     static uint8_t mem[0x20000];
     ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
@@ -474,6 +496,7 @@ int main(void) {
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
     test_sctlr_alignment_faults();
+    test_sctlr_m_enables_mmu_for_block_transfers();
     test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_sections();
     test_mmu_small_pages();

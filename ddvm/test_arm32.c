@@ -528,8 +528,9 @@ static void test_timer_irq_controller_and_cpu_delivery(void) {
  assert(cpu.r[14]==4u);assert(cpu.spsr[2]==DDVM_ARM32_MODE_SVC);
  assert(ddvm_bus_write(&cpu.bus,0x2008u,4u,UINT32_C(1)<<3));
  assert(!ddvm_irqc_irq_asserted(&ic));ddvm_arm32_set_irq_line(&cpu,false);
- put32(memory,0x18u,0xe1b0f00eu);assert(ddvm_arm32_step(&cpu));
- assert(cpu.r[15]==4u);assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_SVC);
+ put32(memory,0x18u,0xe25ef004u); /* SUBS pc,lr,#4: architectural IRQ return */
+ assert(ddvm_arm32_step(&cpu));
+ assert(cpu.r[15]==0u);assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_SVC);
 }
 
 int main(void) {

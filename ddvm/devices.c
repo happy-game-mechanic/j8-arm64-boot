@@ -24,8 +24,9 @@ void ddvm_timer_init(ddvm_virtual_timer *t,ddvm_irq_controller *ic,unsigned irq)
 void ddvm_timer_tick(ddvm_virtual_timer *t,uint32_t ticks){
  if(!t||!(t->control&DDVM_TIMER_ENABLE)||ticks==0u)return;
  uint32_t old=t->count;t->count+=ticks;
- bool crossed=t->compare>old?(t->count>=t->compare||t->count<old):(t->compare<=old);
- if(crossed){t->status|=DDVM_TIMER_STATUS_IRQ;
+ uint32_t distance=t->compare-old;
+ bool crossed=distance<=ticks;
+ if(crossed){t->status|=DDVM_TIMER_STATUS_IRQ;t->control&=~DDVM_TIMER_ENABLE;
   if((t->control&DDVM_TIMER_IRQ_ENABLE)&&t->irqc)(void)ddvm_irqc_raise(t->irqc,t->irq_number);}
 }
 static bool timer_read(void *ctx,uint32_t off,unsigned w,uint32_t *v){

@@ -299,12 +299,15 @@ enum memory_check validate_dtb_memory(uint32_t dtb_address,
                                       const struct runtime_layout *layout)
 {
     const uint8_t *dtb = (const uint8_t *)(uintptr_t)dtb_address;
-    struct parser state = {0};
+    struct parser state;
     uint32_t total, off_struct, off_strings, off_reserve;
     uint32_t size_struct, size_strings;
     uint64_t payload_start, payload_end;
     uint32_t i;
     int parsed;
+
+    state.ram_count = 0;
+    state.reserved_count = 0;
 
     if (!dtb || (dtb_address & 3U) || be32(dtb) != FDT_MAGIC)
         return MEMORY_CHECK_BAD_DTB;

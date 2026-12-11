@@ -244,6 +244,46 @@ static void test_mmu_sections(void) {
  assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
  assert(pa==va&&f.kind==DDVM_MMU_FAULT_NONE);
 }
+
+static void test_mmu_small_pages(void) {
+    static uint8_t mem[0x20000];
+    ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
+    const uint32_t va=0x12345abcu, table=0x4000u, l2table=0x9000u, phys=0xa000u;
+    const uint32_t l1=table+((va>>20)&0xfffu)*4u;
+    const uint32_t l2=l2table+((va>>12)&0xffu)*4u;
+    memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+    m.enabled=true;m.ttbr0=table;m.dacr=1u;
+    put32(mem,l1,(l2table&0xfffffc00u)|1u); /* coarse table, domain 0 */
+    put32(mem,l2,(phys&0xfffff000u)|(3u<<4)|2u); /* small page, AP=011 */
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(phys|(va&0xfffu)));
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&fault));
+    /* AP=010: user read-only, privileged read/write. */
+    put32(mem,l2,(phys&0xfffff000u)|(2u<<4)|2u);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&fault));
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_PERMISSION&&fault.fsr==0xfu);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,true,&pa,&fault));
+    /* XN small page descriptor. */
+    put32(mem,l2,(phys&0xfffff000u)|(3u<<4)|3u);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_FETCH,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_PERMISSION&&fault.fsr==0xfu);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    /* Domain denial is a page-domain fault. */
+    m.dacr=0;
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_DOMAIN&&fault.fsr==0xbu);
+    /* Missing L2 descriptor is a page-translation fault. */
+    m.dacr=1u;put32(mem,l2,0);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_TRANSLATION&&fault.fsr==0x7u);
+    /* A coarse descriptor with an inaccessible L2 table reports external walk fault. */
+    put32(mem,l1,0x30000u|1u);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_EXTERNAL&&fault.fsr==0xeu);
+}
+
 static void test_cpu_mmu_pipeline(void) {
     static uint8_t mem[0x500000];
     ddvm_arm32 cpu;
@@ -360,6 +400,7 @@ int main(void) {
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
     test_mmu_sections();
+    test_mmu_small_pages();
     test_cpu_mmu_pipeline();
     test_mmu_abort_routing();
 

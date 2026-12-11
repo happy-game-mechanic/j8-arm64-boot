@@ -47,3 +47,8 @@ This is a constrained subset, not a complete ARMv7-A MMU: TTBR1 selection and TT
 ## Milestone 7: CPU pipeline MMU integration
 
 The ARM32 interpreter now owns MMU enable/configuration state (TTBR0, TTBCR and DACR). Instruction fetches, scalar byte/word loads and stores, and individual LDM/STM transfers translate virtual addresses through the section MMU before physical-bus access. Translation faults are retained in the CPU fault record and the existing fetch/data-abort paths enter the architectural exception vectors. MMU-disabled operation remains identity-mapped. This integration inherits the Milestone 6 subset limitations: TTBR0 with TTBCR.N=0 and 1 MB sections only; no L2 page tables, TLB, cache, or complete ARMv7-A system-control register model.
+
+
+## Milestone 8: coarse tables and 4 KB small pages
+
+The short-descriptor MMU now supports L1 coarse page-table descriptors and L2 4 KB small-page descriptors alongside existing 1 MB sections. Small-page translations use the L1 coarse-table base, the 8-bit L2 index, the 4 KB physical page base, per-page AP[2:0] permissions, and the small-page XN descriptor type. Page translation, domain, permission, and external L2 table-walk faults report short-descriptor FSR status values 0x7, 0xB, 0xF, and 0xE respectively. Section fault status values remain 0x5, 0x9, and 0xD. Large pages, supersections, TTBR1, TLBs, caches, AFE, WXN, and LPAE remain unsupported.

@@ -196,8 +196,8 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     }
 
     /* MSR CPSR/SPSR, register or rotated immediate. */
-    if ((insn & 0x0db0fff0u) == 0x0120f000u ||
-        (insn & 0x0db0f000u) == 0x0320f000u) {
+    if ((insn & 0x0fb0fff0u) == 0x0120f000u ||
+        (insn & 0x0fb0f000u) == 0x0320f000u) {
         const bool use_spsr = (insn & (1u << 22)) != 0;
         const unsigned fields = (insn >> 16) & 15u;
         const bool immediate = (insn & (1u << 25)) != 0;

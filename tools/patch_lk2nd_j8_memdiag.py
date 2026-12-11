@@ -113,18 +113,14 @@ static void j8_diag_dump_final_dtb(void *fdt)
 		for (child = fdt_first_subnode(fdt, off); child >= 0;
 		     child = fdt_next_subnode(fdt, child)) {
 			const char *name = fdt_get_name(fdt, child, NULL);
+			dprintf(INFO, "J8MEM RESERVED_NODE %s\\n", name);
 			prop = fdt_getprop(fdt, child, "reg", &len);
 			if (prop) {
-				char label[96];
-				snprintf(label, sizeof(label), "/reserved-memory/%s/reg", name);
-				j8_diag_dump_cells(label, prop, len);
+				j8_diag_dump_cells("/reserved-memory child reg", prop, len);
 			} else {
 				prop = fdt_getprop(fdt, child, "size", &len);
-				if (prop) {
-					char label[96];
-					snprintf(label, sizeof(label), "/reserved-memory/%s/size(dynamic)", name);
-					j8_diag_dump_cells(label, prop, len);
-				}
+				if (prop)
+					j8_diag_dump_cells("/reserved-memory child size(dynamic)", prop, len);
 			}
 		}
 	}

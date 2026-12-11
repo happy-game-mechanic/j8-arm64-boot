@@ -149,6 +149,8 @@ static bool privileged(uint32_t cpsr);
 
 static void record_cpu_bus_fault(ddvm_arm32 *c, uint32_t virtual_address,
                                  ddvm_access access, unsigned width) {
+    /* Preserve the established SCTLR.A=0 bus-alignment behavior. */
+    if (c->bus.fault.kind == DDVM_FAULT_ALIGNMENT) return;
     const bool fetch = access == DDVM_ACCESS_FETCH;
     const bool write = access == DDVM_ACCESS_WRITE;
     const uint32_t fsr = 0x8u | ((!fetch && write) ? (1u << 11) : 0u);

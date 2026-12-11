@@ -533,6 +533,34 @@ static void test_timer_irq_controller_and_cpu_delivery(void) {
  assert(cpu.r[15]==0u);assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_SVC);
 }
 
+
+typedef struct { uint8_t bytes[16]; size_t count; } uart_capture;
+static bool capture_uart_tx(void *context,uint8_t value) {
+ uart_capture *c=context;if(!c||c->count>=sizeof(c->bytes))return false;
+ c->bytes[c->count++]=value;return true;
+}
+static void test_uart_mmio_console_and_irq(void) {
+ uint8_t memory[256]={0};ddvm_arm32 cpu;ddvm_irq_controller ic;ddvm_uart uart;
+ uart_capture capture={{0},0};
+ assert(ddvm_arm32_init(&cpu,memory,sizeof(memory)));ddvm_irqc_init(&ic);
+ ddvm_uart_init(&uart,&ic,5u,&capture,capture_uart_tx);
+ assert(ddvm_uart_map(&cpu.bus,&uart,0x3000u));
+ assert(ddvm_bus_write(&cpu.bus,0x3000u,1u,'D'));
+ assert(ddvm_bus_write(&cpu.bus,0x3000u,1u,'D'));
+ assert(capture.count==2u&&capture.bytes[0]=='D'&&capture.bytes[1]=='D');
+ assert(ddvm_bus_write(&cpu.bus,0x3008u,1u,DDVM_UART_CONTROL_RX_IRQ));
+ assert(ddvm_irqc_set_enabled(&ic,5u,true));
+ assert(ddvm_uart_receive(&uart,'X'));assert(!ddvm_uart_receive(&uart,'Y'));
+ assert(ddvm_irqc_irq_asserted(&ic));uint32_t value=0;
+ assert(ddvm_bus_read(&cpu.bus,0x3004u,1u,DDVM_ACCESS_READ,&value));
+ assert(value==(DDVM_UART_STATUS_RX_READY|DDVM_UART_STATUS_TX_READY));
+ assert(ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value));
+ assert(value=='X'&&!uart.rx_ready);assert(!ddvm_irqc_irq_asserted(&ic));
+ assert(!ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value));
+ assert(!ddvm_bus_read(&cpu.bus,0x3004u,4u,DDVM_ACCESS_READ,&value));
+ assert(cpu.bus.fault.kind==DDVM_FAULT_DEVICE);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -590,6 +618,7 @@ int main(void) {
     test_cp15_system_control();
     test_cp15_fault_register_integration();
     test_timer_irq_controller_and_cpu_delivery();
+    test_uart_mmio_console_and_irq();
     test_block_addressing();
     test_rejects_wrapped_block_range();
     test_exception_vectors_and_irq_masking();

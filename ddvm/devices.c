@@ -57,3 +57,43 @@ bool ddvm_devices_map(ddvm_memory_bus*bus,ddvm_virtual_timer*t,ddvm_irq_controll
  if(!ddvm_bus_map_mmio(bus,tb,16u,DDVM_MEM_READ|DDVM_MEM_WRITE,t,timer_read,timer_write))return false;
  return ddvm_bus_map_mmio(bus,ib,12u,DDVM_MEM_READ|DDVM_MEM_WRITE,ic,irqc_read,irqc_write);
 }
+
+static void uart_update_irq(ddvm_uart *u) {
+ if(!u||!u->irqc)return;
+ if((u->control&DDVM_UART_CONTROL_RX_IRQ)&&(u->irq_status&DDVM_UART_IRQ_RX))
+  (void)ddvm_irqc_raise(u->irqc,u->irq_number);
+ else (void)ddvm_irqc_acknowledge(u->irqc,u->irq_number);
+}
+void ddvm_uart_init(ddvm_uart *u,ddvm_irq_controller *ic,unsigned irq,void *ctx,ddvm_uart_tx_fn tx) {
+ if(!u)return;
+ memset(u,0,sizeof(*u));u->irqc=ic;u->irq_number=irq;u->tx_context=ctx;u->tx=tx;
+}
+bool ddvm_uart_receive(ddvm_uart *u,uint8_t value) {
+ if(!u||u->rx_ready)return false;
+ u->rx_data=value;u->rx_ready=true;u->irq_status|=DDVM_UART_IRQ_RX;uart_update_irq(u);return true;
+}
+static bool uart_read(void *ctx,uint32_t off,unsigned width,uint32_t *value) {
+ ddvm_uart *u=ctx;if(!u||width!=1u||!value)return false;
+ switch(off) {
+ case DDVM_UART_REG_DATA:
+  if(!u->rx_ready)return false;
+  *value=u->rx_data;u->rx_ready=false;u->irq_status&=~DDVM_UART_IRQ_RX;uart_update_irq(u);return true;
+ case DDVM_UART_REG_STATUS:*value=(u->rx_ready?DDVM_UART_STATUS_RX_READY:0u)|DDVM_UART_STATUS_TX_READY;return true;
+ case DDVM_UART_REG_CONTROL:*value=u->control;return true;
+ case DDVM_UART_REG_IRQ_STATUS:*value=u->irq_status;return true;
+ default:return false;
+ }
+}
+static bool uart_write(void *ctx,uint32_t off,unsigned width,uint32_t value) {
+ ddvm_uart *u=ctx;if(!u||width!=1u)return false;
+ switch(off) {
+ case DDVM_UART_REG_DATA:return u->tx&&u->tx(u->tx_context,(uint8_t)value);
+ case DDVM_UART_REG_CONTROL:u->control=value&DDVM_UART_CONTROL_RX_IRQ;uart_update_irq(u);return true;
+ case DDVM_UART_REG_IRQ_STATUS:u->irq_status&=~(value&DDVM_UART_IRQ_RX);uart_update_irq(u);return true;
+ default:return false;
+ }
+}
+bool ddvm_uart_map(ddvm_memory_bus *bus,ddvm_uart *u,uint32_t base) {
+ if(!bus||!u)return false;
+ return ddvm_bus_map_mmio(bus,base,16u,DDVM_MEM_READ|DDVM_MEM_WRITE,u,uart_read,uart_write);
+}

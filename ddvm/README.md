@@ -77,3 +77,8 @@ CPU-side alignment faults now update DFSR/DFAR or IFSR/IFAR consistently. Failed
 ## Milestone 13: timer and interrupt-controller foundation
 
 Added a programmable 32-bit one-shot virtual timer and a 32-line level-sensitive interrupt controller. Timer MMIO registers expose COUNT, COMPARE, CONTROL (enable and IRQ enable), and write-one-to-clear STATUS. Interrupt-controller MMIO exposes ENABLE, PENDING (write-one-to-set), and ACK (write-one-to-clear). The host scheduler advances the timer with `ddvm_timer_tick`; reaching COMPARE raises its configured IRQ. The host synchronizes the controller output to the CPU with `ddvm_arm32_set_irq_line`. Each CPU step injects an asserted unmasked IRQ before instruction fetch; CPSR.I masks delivery and the existing exception-return path resumes execution. This is a deterministic device foundation, not a cycle-accurate ARM generic timer or GIC: priority, FIQ, and nested-interrupt support are absent.
+
+
+## Milestone 14: memory-mapped UART console
+
+Added a DDVM-defined 16-byte UART register window. DATA is byte-wide: guest writes call a host transmit callback, and host input is supplied through `ddvm_uart_receive` into a one-byte receive holding register. STATUS reports RX-ready and TX-ready; CONTROL enables the receive interrupt; IRQ_STATUS reports and clears the RX event. Reading DATA consumes the received byte and deasserts that event. Register accesses must be byte-wide. This is a minimal console device ABI, not a full 16550 UART; baud timing, FIFOs, framing, modem control, and transmit interrupts are not modeled.

@@ -26,6 +26,28 @@ def patch(rel, old, new, marker):
 # Dump every usable-RAM partition once the SMEM table has been copied locally.
 patch(
     "platform/msm_shared/smem_ptable.c",
+    """	smem_copy_ram_ptable((void*)buffer);
+
+	dprintf(SPEW, "smem ram ptable found: ver: %u len: %u\\n",
+		ram_ptable_hdr->version, ram_ptable_hdr->len);""",
+    """	smem_copy_ram_ptable((void*)buffer);
+
+	/* J8 read-only diagnostic: expose the actual SMEM RAM partition table. */
+	for (i = 0; i < ptable.hdr.len; ++i) {
+		ram_partition *p = &ptable.parts[i];
+		dprintf(INFO, "J8MEM SMEM[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u domain=%u attr=0x%08x\\n",
+			i, (uint32_t)(p->start >> 32), (uint32_t)p->start,
+			(uint32_t)(p->size >> 32), (uint32_t)p->size,
+			p->category, p->type, p->domain, p->attr);
+	}
+
+	dprintf(SPEW, "smem ram ptable found: ver: %u len: %u\\n",
+		ram_ptable_hdr->version, ram_ptable_hdr->len);""",
+    "J8MEM SMEM["
+)
+
+patch(
+    "platform/msm_shared/smem_ptable.c",
     """\tsmem_copy_ram_ptable((void*)buffer);
 
 \t/* J8 read-only diagnostic: expose the actual SMEM RAM partition table. */

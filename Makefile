@@ -70,11 +70,14 @@ run32: $(TARGET32)
 $(BUILD)/start32-pic.o: src/start32_pic.S | $(BUILD)
 	$(CC) $(CFLAGS32_PIC) -c $< -o $@
 
-$(BUILD)/main32-pic.o: src/main32_pic.c | $(BUILD)
+$(BUILD)/main32-pic.o: src/main32_pic.c src/memory_validate.h | $(BUILD)
 	$(CC) $(CFLAGS32_PIC) -c $< -o $@
 
-$(TARGET32_PIC_ELF): $(BUILD)/start32-pic.o $(BUILD)/main32-pic.o linker32-pic.ld
-	$(CC) $(LDFLAGS32_PIC) $(BUILD)/start32-pic.o $(BUILD)/main32-pic.o -o $@
+$(BUILD)/memory-validate.o: src/memory_validate.c src/memory_validate.h | $(BUILD)
+	$(CC) $(CFLAGS32_PIC) -c $< -o $@
+
+$(TARGET32_PIC_ELF): $(BUILD)/start32-pic.o $(BUILD)/main32-pic.o $(BUILD)/memory-validate.o linker32-pic.ld
+	$(CC) $(LDFLAGS32_PIC) $(BUILD)/start32-pic.o $(BUILD)/main32-pic.o $(BUILD)/memory-validate.o -o $@
 
 $(TARGET32_PIC_BIN): $(TARGET32_PIC_ELF)
 	$(OBJCOPY) -O binary $< $@

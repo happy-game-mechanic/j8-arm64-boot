@@ -662,18 +662,6 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         }
 
 
-        /* MOVS PC,LR restores the current exception mode's saved CPSR. */
-        if (opcode == 0xdu && set_flags && rd == 15u && !immediate &&
-            rn == 0u && (insn & 0x00000fffu) == 14u &&
-            ((insn >> 5) & 3u) == 0u && ((insn >> 7) & 31u) == 0u) {
-            uint32_t saved;
-            if (!read_spsr(c, &saved) || mode_bank(saved) < 0) return false;
-            const uint32_t target = c->r[14] & ~3u;
-            switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
-            c->cpsr = saved;
-            c->r[15] = target;
-            return true;
-        }
         const uint32_t a = c->r[rn];
         uint32_t result = 0;
         bool write_result = true;
@@ -701,6 +689,14 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         default: return false;
         }
 
+        if (write_result && rd == 15u && set_flags) {
+            uint32_t saved;
+            if (!read_spsr(c, &saved) || mode_bank(saved) < 0) return false;
+            switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
+            c->cpsr = saved;
+            c->r[15] = result & ~3u;
+            return true;
+        }
         if (write_result) c->r[rd] = result;
         if (set_flags || !write_result) {
             set_nz(c, result);

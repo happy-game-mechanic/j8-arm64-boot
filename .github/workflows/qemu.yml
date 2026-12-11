@@ -276,10 +276,19 @@ jobs:
 
       - name: Build diagnostic MSM8953 LK2ND image
         run: |
-          make -C /tmp/lk2nd TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-msm8953 DEBUG=1
+          set -o pipefail
+          make -C /tmp/lk2nd TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-msm8953 DEBUG=1 2>&1 | tee /tmp/lk2nd-build.log
           test -s /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
-          file /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
-          ls -lh /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
+          test -s /tmp/lk2nd/build-lk2nd-msm8953/lk_s.elf
+          test -s /tmp/lk2nd/build-lk2nd-msm8953/lk
+          file /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img /tmp/lk2nd/build-lk2nd-msm8953/lk_s.elf /tmp/lk2nd/build-lk2nd-msm8953/lk
+          readelf -h /tmp/lk2nd/build-lk2nd-msm8953/lk_s.elf
+          readelf -h /tmp/lk2nd/build-lk2nd-msm8953/lk
+          if grep -F "warning: format" /tmp/lk2nd-build.log; then
+            echo "Format warning detected in LK2ND diagnostic build."
+            exit 1
+          fi
+          ls -lh /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img /tmp/lk2nd/build-lk2nd-msm8953/lk_s.elf /tmp/lk2nd/build-lk2nd-msm8953/lk
 
       - name: Upload diagnostic LK2ND image and ELF
         uses: actions/upload-artifact@v4
@@ -287,5 +296,7 @@ jobs:
           name: j8-lk2nd-msm8953-memory-diagnostic
           path: |
             /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.img
-            /tmp/lk2nd/build-lk2nd-msm8953/lk2nd.elf
+            /tmp/lk2nd/build-lk2nd-msm8953/lk_s.elf
+            /tmp/lk2nd/build-lk2nd-msm8953/lk
+            /tmp/lk2nd/build-lk2nd-msm8953/lk.sym
           if-no-files-found: error

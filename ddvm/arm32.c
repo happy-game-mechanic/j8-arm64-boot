@@ -150,6 +150,30 @@ static bool exception_entry(ddvm_arm32 *c, uint32_t mode,
     return true;
 }
 
+bool ddvm_arm32_raise_undefined(ddvm_arm32 *c, uint32_t instruction_address) {
+    if (!c || c->halted) return false;
+    return exception_entry(c, DDVM_ARM32_MODE_UND, 0x04u,
+                           instruction_address + 4u);
+}
+
+bool ddvm_arm32_raise_irq(ddvm_arm32 *c) {
+    if (!c || c->halted || (c->cpsr & UINT32_C(0x80))) return false;
+    /* r15 is the next instruction; IRQ LR is that address + 4 in A32. */
+    return exception_entry(c, DDVM_ARM32_MODE_IRQ, 0x18u, c->r[15] + 4u);
+}
+
+bool ddvm_arm32_raise_prefetch_abort(ddvm_arm32 *c, uint32_t faulting_address) {
+    if (!c || c->halted) return false;
+    return exception_entry(c, DDVM_ARM32_MODE_ABT, 0x0cu,
+                           faulting_address + 4u);
+}
+
+bool ddvm_arm32_raise_data_abort(ddvm_arm32 *c, uint32_t faulting_address) {
+    if (!c || c->halted) return false;
+    return exception_entry(c, DDVM_ARM32_MODE_ABT, 0x10u,
+                           faulting_address + 8u);
+}
+
 bool ddvm_arm32_init(ddvm_arm32 *c, void *memory, size_t memory_size) {
     if (!c || !memory || memory_size < 4) return false;
     memset(c, 0, sizeof(*c));
@@ -421,5 +445,6 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     if ((insn & 0x0f000000u) == 0x0f000000u)
         return exception_entry(c, DDVM_ARM32_MODE_SVC, 0x08u, pc + 4u);
 
-    return false; /* Unsupported instruction: caller can report the PC/opcode. */
+    /* An unallocated encoding enters the Undefined Instruction vector. */
+    return ddvm_arm32_raise_undefined(c, pc);
 }

@@ -15,9 +15,11 @@ The first core supports a deliberately small A32 subset:
 - User/System, FIQ, IRQ, Supervisor, Abort and Undefined register banking.
 - MRS/MSR CPSR/SPSR field access with basic privilege checks.
 - `MOVS PC,LR` exception return for a valid saved mode.
+- Undefined Instruction, IRQ, Prefetch Abort and Data Abort entry helpers with A32 vectors, banked LR/SPSR state and IRQ masking semantics.
+- IRQ injection is gated by CPSR.I; exception helpers preserve the FIQ mask bit.
 - Bounds/alignment checks for guest instruction and data memory.
 
-Unsupported instructions return `false`; they are not silently treated as NOPs. The interpreter currently has one flat RAM array, little-endian accesses, User-mode reset and partial privileged-mode/SVC support; no MMU, coprocessors, or hardware devices. IRQ/FIQ/Abort/Undefined exception sources and full architectural corner cases remain future work. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
+Unsupported instructions return `false`; they are not silently treated as NOPs. The interpreter currently has one flat RAM array, little-endian accesses, User-mode reset and partial privileged-mode/SVC support; no MMU, coprocessors, or hardware devices. IRQ, Abort and Undefined exceptions can be entered through explicit injection APIs; unrecognized instruction encodings enter Undefined mode. Automatic bus-fault-to-Abort conversion, FIQ injection, precise asynchronous timing and full architectural corner cases remain future work. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
 
 ## Build and test
 

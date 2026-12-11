@@ -99,6 +99,51 @@ static void test_mode_banking_and_mrs_msr(void) {
     assert((cpu.r[0] & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
 }
 
+
+static void test_exception_vectors_and_irq_masking(void) {
+    uint8_t memory[256] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0x40u);
+
+    /* Unimplemented coprocessor encoding takes Undefined vector. */
+    put32(memory, 0x40u, 0xee000010u);
+    cpu.cpsr = DDVM_ARM32_MODE_USR | DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x04u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    assert(cpu.r[14] == 0x44u);
+    assert(cpu.spsr[5] == (DDVM_ARM32_MODE_USR | DDVM_ARM32_C));
+    assert((cpu.cpsr & 0x80u) != 0);
+    assert((cpu.cpsr & 0x40u) == 0);
+
+    ddvm_arm32_reset(&cpu, 0x80u);
+    cpu.cpsr = DDVM_ARM32_MODE_SYS | 0x80u | DDVM_ARM32_V;
+    assert(!ddvm_arm32_raise_irq(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SYS);
+    cpu.cpsr &= ~0x80u;
+    cpu.r[15] = 0x84u;
+    assert(ddvm_arm32_raise_irq(&cpu));
+    assert(cpu.r[15] == 0x18u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
+    assert(cpu.r[14] == 0x88u);
+    assert(cpu.spsr[2] == (DDVM_ARM32_MODE_SYS | DDVM_ARM32_V));
+    assert((cpu.cpsr & 0x80u) != 0 && (cpu.cpsr & 0x40u) == 0);
+
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_USR | DDVM_ARM32_Z;
+    assert(ddvm_arm32_raise_prefetch_abort(&cpu, 0x100u));
+    assert(cpu.r[15] == 0x0cu && cpu.r[14] == 0x104u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.spsr[4] == (DDVM_ARM32_MODE_USR | DDVM_ARM32_Z));
+
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_SYS | DDVM_ARM32_N;
+    assert(ddvm_arm32_raise_data_abort(&cpu, 0x200u));
+    assert(cpu.r[15] == 0x10u && cpu.r[14] == 0x208u);
+    assert(cpu.spsr[4] == (DDVM_ARM32_MODE_SYS | DDVM_ARM32_N));
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -155,6 +200,7 @@ int main(void) {
     test_mode_banking_and_mrs_msr();
     test_block_addressing();
     test_rejects_wrapped_block_range();
+    test_exception_vectors_and_irq_masking();
 
     puts("DDVM ARM32 core tests: PASS");
     return 0;

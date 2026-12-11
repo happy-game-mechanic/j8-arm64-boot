@@ -33,4 +33,10 @@ bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);
 void ddvm_arm32_reset(ddvm_arm32 *cpu, uint32_t entry);
 
+/* Exception injection uses architectural ARM-state return offsets. */
+bool ddvm_arm32_raise_undefined(ddvm_arm32 *cpu, uint32_t instruction_address);
+bool ddvm_arm32_raise_irq(ddvm_arm32 *cpu);
+bool ddvm_arm32_raise_prefetch_abort(ddvm_arm32 *cpu, uint32_t faulting_address);
+bool ddvm_arm32_raise_data_abort(ddvm_arm32 *cpu, uint32_t faulting_address);
+
 #endif

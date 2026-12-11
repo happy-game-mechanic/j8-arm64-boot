@@ -397,6 +397,7 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     c->cpsr = DDVM_ARM32_MODE_USR;
     c->r[15] = entry;
     c->halted = false;
+    c->irq_pending = false;
     c->instructions = 0;
 }
 
@@ -446,8 +447,14 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
     return true;
 }
 
+void ddvm_arm32_set_irq_line(ddvm_arm32 *c, bool asserted) {
+    if (c) c->irq_pending = asserted;
+}
+
 bool ddvm_arm32_step(ddvm_arm32 *c) {
     if (!c || c->halted) return false;
+    if (c->irq_pending && !(c->cpsr & UINT32_C(0x80)))
+        return ddvm_arm32_raise_irq(c);
 
     const uint32_t pc = c->r[15];
     if (pc & 3u) {

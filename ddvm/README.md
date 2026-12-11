@@ -72,3 +72,8 @@ The ARM-state interpreter implements privileged CP15 MRC/MCR transfers for SCTLR
 ## Milestone 12: exception and fault-register integration
 
 CPU-side alignment faults now update DFSR/DFAR or IFSR/IFAR consistently. Failed guest physical-bus accesses are retained as synchronous external-abort status 0x8, with WnR set for data writes; the recorded FAR remains the guest virtual address while the bus fault separately retains the physical bus address. Instruction-fetch alignment and bus failures populate IFSR/IFAR before Prefetch Abort entry. Translation-table-walk failures retain their existing short-descriptor external-walk status values. CP15 reads expose the most recent corresponding fault. This remains a simplified synchronous fault model; asynchronous/external signaling and full ARM fault-status encodings are not modeled.
+
+
+## Milestone 13: timer and interrupt-controller foundation
+
+Added a programmable 32-bit one-shot virtual timer and a 32-line level-sensitive interrupt controller. Timer MMIO registers expose COUNT, COMPARE, CONTROL (enable and IRQ enable), and write-one-to-clear STATUS. Interrupt-controller MMIO exposes ENABLE, PENDING (write-one-to-set), and ACK (write-one-to-clear). The host scheduler advances the timer with `ddvm_timer_tick`; reaching COMPARE raises its configured IRQ. The host synchronizes the controller output to the CPU with `ddvm_arm32_set_irq_line`. Each CPU step injects an asserted unmasked IRQ before instruction fetch; CPSR.I masks delivery and the existing exception-return path resumes execution. This is a deterministic device foundation, not a cycle-accurate ARM generic timer or GIC: priority, FIQ, and nested-interrupt support are absent.

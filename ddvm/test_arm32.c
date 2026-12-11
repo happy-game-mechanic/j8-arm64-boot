@@ -1,5 +1,6 @@
 #include "arm32.h"
 #include "mmu.h"
+#include "devices.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -510,6 +511,27 @@ static void test_cp15_fault_register_integration(void) {
 
 }
 
+
+static void test_timer_irq_controller_and_cpu_delivery(void) {
+ uint8_t memory[256]={0};ddvm_arm32 cpu;ddvm_irq_controller ic;ddvm_virtual_timer timer;
+ assert(ddvm_arm32_init(&cpu,memory,sizeof(memory)));ddvm_irqc_init(&ic);
+ ddvm_timer_init(&timer,&ic,3u);assert(ddvm_devices_map(&cpu.bus,&timer,&ic,0x1000u,0x2000u));
+ assert(ddvm_bus_write(&cpu.bus,0x1004u,4u,5u));
+ assert(ddvm_bus_write(&cpu.bus,0x1008u,4u,DDVM_TIMER_ENABLE|DDVM_TIMER_IRQ_ENABLE));
+ assert(ddvm_irqc_set_enabled(&ic,3u,true));
+ ddvm_timer_tick(&timer,4u);assert(!ddvm_irqc_irq_asserted(&ic));
+ ddvm_timer_tick(&timer,1u);assert(timer.status&DDVM_TIMER_STATUS_IRQ);assert(ddvm_irqc_irq_asserted(&ic));
+ ddvm_arm32_reset(&cpu,0u);cpu.cpsr=DDVM_ARM32_MODE_SVC;
+ ddvm_arm32_set_irq_line(&cpu,ddvm_irqc_irq_asserted(&ic));put32(memory,0u,0xe1a00000u);
+ assert(ddvm_arm32_step(&cpu));assert(cpu.r[15]==0x18u);
+ assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_IRQ);
+ assert(cpu.r[14]==4u);assert(cpu.spsr[2]==DDVM_ARM32_MODE_SVC);
+ assert(ddvm_bus_write(&cpu.bus,0x2008u,4u,UINT32_C(1)<<3));
+ assert(!ddvm_irqc_irq_asserted(&ic));ddvm_arm32_set_irq_line(&cpu,false);
+ put32(memory,0x18u,0xe1b0f00eu);assert(ddvm_arm32_step(&cpu));
+ assert(cpu.r[15]==4u);assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_SVC);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -566,6 +588,7 @@ int main(void) {
     test_mode_banking_and_mrs_msr();
     test_cp15_system_control();
     test_cp15_fault_register_integration();
+    test_timer_irq_controller_and_cpu_delivery();
     test_block_addressing();
     test_rejects_wrapped_block_range();
     test_exception_vectors_and_irq_masking();

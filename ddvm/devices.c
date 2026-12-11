@@ -1,0 +1,58 @@
+#include "devices.h"
+#include <string.h>
+static bool valid_irq(unsigned irq){return irq<32u;}
+void ddvm_irqc_init(ddvm_irq_controller *ic){if(ic)memset(ic,0,sizeof(*ic));}
+bool ddvm_irqc_set_enabled(ddvm_irq_controller *ic,unsigned irq,bool enabled){
+ if(!ic||!valid_irq(irq))return false;
+ uint32_t bit=UINT32_C(1)<<irq;
+ if(enabled)ic->enabled|=bit;else ic->enabled&=~bit;
+ return true;
+}
+bool ddvm_irqc_raise(ddvm_irq_controller *ic,unsigned irq){
+ if(!ic||!valid_irq(irq))return false;
+ ic->pending|=UINT32_C(1)<<irq;return true;
+}
+bool ddvm_irqc_acknowledge(ddvm_irq_controller *ic,unsigned irq){
+ if(!ic||!valid_irq(irq))return false;
+ ic->pending&=~(UINT32_C(1)<<irq);return true;
+}
+bool ddvm_irqc_irq_asserted(const ddvm_irq_controller *ic){return ic&&(ic->pending&ic->enabled)!=0u;}
+void ddvm_timer_init(ddvm_virtual_timer *t,ddvm_irq_controller *ic,unsigned irq){
+ if(!t)return;
+ memset(t,0,sizeof(*t));t->irqc=ic;t->irq_number=irq;
+}
+void ddvm_timer_tick(ddvm_virtual_timer *t,uint32_t ticks){
+ if(!t||!(t->control&DDVM_TIMER_ENABLE)||ticks==0u)return;
+ uint32_t old=t->count;t->count+=ticks;
+ bool crossed=t->compare>old?(t->count>=t->compare||t->count<old):(t->compare<=old);
+ if(crossed){t->status|=DDVM_TIMER_STATUS_IRQ;
+  if((t->control&DDVM_TIMER_IRQ_ENABLE)&&t->irqc)(void)ddvm_irqc_raise(t->irqc,t->irq_number);}
+}
+static bool timer_read(void *ctx,uint32_t off,unsigned w,uint32_t *v){
+ ddvm_virtual_timer*t=ctx;if(!t||w!=4u||!v||(off&3u))return false;
+ switch(off){case 0:*v=t->count;return true;case 4:*v=t->compare;return true;
+ case 8:*v=t->control;return true;case 12:*v=t->status;return true;default:return false;}
+}
+static bool timer_write(void *ctx,uint32_t off,unsigned w,uint32_t v){
+ ddvm_virtual_timer*t=ctx;if(!t||w!=4u||(off&3u))return false;
+ switch(off){case 0:t->count=v;return true;case 4:t->compare=v;return true;
+ case 8:t->control=v&(DDVM_TIMER_ENABLE|DDVM_TIMER_IRQ_ENABLE);return true;
+ case 12:t->status&=~(v&DDVM_TIMER_STATUS_IRQ);
+  if(!(t->status&DDVM_TIMER_STATUS_IRQ)&&t->irqc)(void)ddvm_irqc_acknowledge(t->irqc,t->irq_number);
+  return true;default:return false;}
+}
+static bool irqc_read(void *ctx,uint32_t off,unsigned w,uint32_t *v){
+ ddvm_irq_controller*ic=ctx;if(!ic||w!=4u||!v||(off&3u))return false;
+ switch(off){case 0:*v=ic->enabled;return true;case 4:*v=ic->pending;return true;
+ case 8:*v=0;return true;default:return false;}
+}
+static bool irqc_write(void *ctx,uint32_t off,unsigned w,uint32_t v){
+ ddvm_irq_controller*ic=ctx;if(!ic||w!=4u||(off&3u))return false;
+ switch(off){case 0:ic->enabled=v;return true;case 4:ic->pending|=v;return true;
+ case 8:ic->pending&=~v;return true;default:return false;}
+}
+bool ddvm_devices_map(ddvm_memory_bus*bus,ddvm_virtual_timer*t,ddvm_irq_controller*ic,uint32_t tb,uint32_t ib){
+ if(!bus||!t||!ic||tb==ib)return false;
+ if(!ddvm_bus_map_mmio(bus,tb,16u,DDVM_MEM_READ|DDVM_MEM_WRITE,t,timer_read,timer_write))return false;
+ return ddvm_bus_map_mmio(bus,ib,12u,DDVM_MEM_READ|DDVM_MEM_WRITE,ic,irqc_read,irqc_write);
+}

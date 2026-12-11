@@ -79,6 +79,7 @@ typedef struct {
     uint32_t mmu_ttbcr;
     uint32_t mmu_dacr;
     bool halted;
+    bool irq_pending;
     uint64_t instructions;
 } ddvm_arm32;
 
@@ -100,6 +101,7 @@ typedef struct {
 
 bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);
+void ddvm_arm32_set_irq_line(ddvm_arm32 *cpu, bool asserted);
 void ddvm_arm32_reset(ddvm_arm32 *cpu, uint32_t entry);
 
 /* Exception injection uses architectural ARM-state return offsets. */

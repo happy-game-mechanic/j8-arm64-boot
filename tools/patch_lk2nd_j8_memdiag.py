@@ -48,24 +48,6 @@ patch(
 
 patch(
     "platform/msm_shared/smem_ptable.c",
-    """\tsmem_copy_ram_ptable((void*)buffer);
-
-\t/* J8 read-only diagnostic: expose the actual SMEM RAM partition table. */
-\tfor (i = 0; i < ptable.hdr.len; ++i) {
-\t\tram_partition *p = &ptable.parts[i];
-\t\tdprintf(INFO, "J8MEM SMEM[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u domain=%u attr=0x%08x\\n",
-\t\t\ti, (uint32_t)(p->start >> 32), (uint32_t)p->start,
-\t\t\t(uint32_t)(p->size >> 32), (uint32_t)p->size,
-\t\t\tp->category, p->type, p->domain, p->attr);
-\t}
-
-\tdprintf(SPEW, "smem ram ptable found: ver: %u len: %u\\n",
-\t\tram_ptable_hdr->version, ram_ptable_hdr->len);""",
-    "J8MEM SMEM["
-)
-
-patch(
-    "platform/msm_shared/smem_ptable.c",
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0)
 \t\t\t\treturn ptn_entry.start;""",
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0) {

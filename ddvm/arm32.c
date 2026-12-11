@@ -146,6 +146,27 @@ static bool range_mapped(ddvm_memory_bus *bus, uint32_t address, size_t size,
 
 static bool privileged(uint32_t cpsr);
 
+
+static void record_cpu_bus_fault(ddvm_arm32 *c, uint32_t virtual_address,
+                                 ddvm_access access, unsigned width) {
+    const bool fetch = access == DDVM_ACCESS_FETCH;
+    const bool write = access == DDVM_ACCESS_WRITE;
+    const uint32_t fsr = 0x8u | ((!fetch && write) ? (1u << 11) : 0u);
+    c->mmu_fault.kind = DDVM_MMU_FAULT_EXTERNAL;
+    c->mmu_fault.access = fetch ? DDVM_MMU_FETCH :
+                          (write ? DDVM_MMU_WRITE : DDVM_MMU_READ);
+    c->mmu_fault.virtual_address = virtual_address;
+    c->mmu_fault.fsr = fsr;
+    if (fetch) {
+        c->mmu_ifsr = fsr;
+        c->mmu_ifar = virtual_address;
+    } else {
+        c->mmu_dfsr = fsr;
+        c->mmu_dfar = virtual_address;
+    }
+    (void)width;
+}
+
 static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
                                    ddvm_mmu_access access, uint32_t *physical) {
     ddvm_mmu mmu = {c->mmu_enabled || ((c->mmu_sctlr & DDVM_ARM32_SCTLR_M) != 0u), c->mmu_ttbr0, c->mmu_ttbr1, c->mmu_ttbcr, c->mmu_dacr};
@@ -178,6 +199,8 @@ static bool check_data_alignment(ddvm_arm32 *c, uint32_t address,
     c->mmu_fault.access = write ? DDVM_MMU_WRITE : DDVM_MMU_READ;
     c->mmu_fault.virtual_address = address;
     c->mmu_fault.fsr = 0x1u | (write ? (1u << 11) : 0u);
+    c->mmu_dfsr = c->mmu_fault.fsr;
+    c->mmu_dfar = address;
     c->bus.fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, access,
                                     address, width};
     (void)ddvm_arm32_raise_data_abort(c, instruction_address);
@@ -189,8 +212,12 @@ static bool read32(ddvm_arm32 *c, uint32_t address, uint32_t *value,
     uint32_t physical;
     const ddvm_mmu_access ma = access == DDVM_ACCESS_FETCH ? DDVM_MMU_FETCH :
                                DDVM_MMU_READ;
-    return translate_cpu_address(c, address, ma, &physical) &&
-           ddvm_bus_read(&c->bus, physical, 4u, access, value);
+    if (!translate_cpu_address(c, address, ma, &physical)) return false;
+    if (!ddvm_bus_read(&c->bus, physical, 4u, access, value)) {
+        record_cpu_bus_fault(c, address, access, 4u);
+        return false;
+    }
+    return true;
 }
 
 static bool condition_passed(uint32_t cpsr, unsigned cond) {
@@ -422,9 +449,15 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
 
     const uint32_t pc = c->r[15];
     if (pc & 3u) {
-        (void)ddvm_arm32_raise_prefetch_abort(c, pc);
+        c->mmu_fault.kind = DDVM_MMU_FAULT_ALIGNMENT;
+        c->mmu_fault.access = DDVM_MMU_FETCH;
+        c->mmu_fault.virtual_address = pc;
+        c->mmu_fault.fsr = 0x1u;
+        c->mmu_ifsr = 0x1u;
+        c->mmu_ifar = pc;
         c->bus.fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT,
                                         DDVM_ACCESS_FETCH, pc, 4u};
+        (void)ddvm_arm32_raise_prefetch_abort(c, pc);
         return true;
     }
     uint32_t insn;
@@ -528,8 +561,12 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             if (!(list & (1u << reg))) continue;
             if (load) {
                 uint32_t value, physical;
-                if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical) ||
-                    !ddvm_bus_read(&c->bus, physical, 4u, DDVM_ACCESS_READ, &value)) {
+                if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical)) {
+                    (void)ddvm_arm32_raise_data_abort(c, pc);
+                    return true;
+                }
+                if (!ddvm_bus_read(&c->bus, physical, 4u, DDVM_ACCESS_READ, &value)) {
+                    record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, 4u);
                     (void)ddvm_arm32_raise_data_abort(c, pc);
                     return true;
                 }
@@ -538,8 +575,12 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             } else {
                 const uint32_t value = reg == 15u ? pc + 8u : c->r[reg];
                 uint32_t physical;
-                if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical) ||
-                    !ddvm_bus_write(&c->bus, physical, 4u, value)) {
+                if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical)) {
+                    (void)ddvm_arm32_raise_data_abort(c, pc);
+                    return true;
+                }
+                if (!ddvm_bus_write(&c->bus, physical, 4u, value)) {
+                    record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, 4u);
                     (void)ddvm_arm32_raise_data_abort(c, pc);
                     return true;
                 }
@@ -690,17 +731,25 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         if (load) {
             uint32_t value;
             uint32_t physical;
-            if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical) ||
-                !ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ,
+            if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical)) {
+                (void)ddvm_arm32_raise_data_abort(c, pc);
+                return true;
+            }
+            if (!ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ,
                                &value)) {
+                record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, width);
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
             }
             c->r[rd] = value;
         } else {
             uint32_t physical;
-            if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical) ||
-                !ddvm_bus_write(&c->bus, physical, width, c->r[rd])) {
+            if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical)) {
+                (void)ddvm_arm32_raise_data_abort(c, pc);
+                return true;
+            }
+            if (!ddvm_bus_write(&c->bus, physical, width, c->r[rd])) {
+                record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, width);
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
             }

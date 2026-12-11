@@ -67,3 +67,8 @@ The implemented SCTLR.A control checks alignment for supported word scalar loads
 ## Milestone 11: CP15 system-control register interface
 
 The ARM-state interpreter implements privileged CP15 MRC/MCR transfers for SCTLR (c1,c0,0), TTBR0/TTBR1/TTBCR (c2,c0,op2 0/1/2), and DACR (c3,c0,0). SCTLR writes currently model M and A only and clear the legacy host-side MMU override so guest SCTLR.M controls translation. MRC reads DFSR/IFSR (c5,c0,op2 0/1) and DFAR/IFAR (c6,c0,op2 0/2) from retained MMU fault state; fault registers are read-only in this subset. User-mode CP15 access and unsupported register tuples enter Undefined mode. MRC to r15 updates NZCV only. Cache, TLB maintenance, identification, and other CP15 registers remain unsupported.
+
+
+## Milestone 12: exception and fault-register integration
+
+CPU-side alignment faults now update DFSR/DFAR or IFSR/IFAR consistently. Failed guest physical-bus accesses are retained as synchronous external-abort status 0x8, with WnR set for data writes; the recorded FAR remains the guest virtual address while the bus fault separately retains the physical bus address. Instruction-fetch alignment and bus failures populate IFSR/IFAR before Prefetch Abort entry. Translation-table-walk failures retain their existing short-descriptor external-walk status values. CP15 reads expose the most recent corresponding fault. This remains a simplified synchronous fault model; asynchronous/external signaling and full ARM fault-status encodings are not modeled.

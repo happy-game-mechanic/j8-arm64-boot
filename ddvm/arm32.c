@@ -157,6 +157,13 @@ static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
     c->mmu_fault.access = (uint32_t)fault.access;
     c->mmu_fault.virtual_address = fault.virtual_address;
     c->mmu_fault.fsr = fault.fsr;
+    if (access == DDVM_MMU_FETCH) {
+        c->mmu_ifsr = fault.fsr;
+        c->mmu_ifar = address;
+    } else {
+        c->mmu_dfsr = fault.fsr;
+        c->mmu_dfar = address;
+    }
     return false;
 }
 
@@ -356,11 +363,58 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     memset(c->spsr, 0, sizeof(c->spsr));
     memset(c->banked, 0, sizeof(c->banked));
     memset(&c->mmu_fault, 0, sizeof(c->mmu_fault));
+    c->mmu_dfsr = c->mmu_ifsr = c->mmu_dfar = c->mmu_ifar = 0;
     memset(&c->bus.fault, 0, sizeof(c->bus.fault));
     c->cpsr = DDVM_ARM32_MODE_USR;
     c->r[15] = entry;
     c->halted = false;
     c->instructions = 0;
+}
+
+
+/* Implemented ARMv7-A CP15 system-control register subset. */
+static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
+    if ((insn & 0x0f000010u) != 0x0e000010u || ((insn >> 8) & 15u) != 15u)
+        return false;
+    if (!privileged(c->cpsr)) {
+        (void)ddvm_arm32_raise_undefined(c, pc);
+        return true;
+    }
+    const bool read = (insn & (1u << 20)) != 0;
+    const unsigned opc1=(insn>>21)&7u, crn=(insn>>16)&15u;
+    const unsigned rt=(insn>>12)&15u, opc2=(insn>>5)&7u, crm=insn&15u;
+    uint32_t value=0;
+    bool supported=opc1==0u;
+    if (supported && read) {
+        if(crn==1u&&crm==0u&&opc2==0u)value=c->mmu_sctlr;
+        else if(crn==2u&&crm==0u&&opc2==0u)value=c->mmu_ttbr0;
+        else if(crn==2u&&crm==0u&&opc2==1u)value=c->mmu_ttbr1;
+        else if(crn==2u&&crm==0u&&opc2==2u)value=c->mmu_ttbcr;
+        else if(crn==3u&&crm==0u&&opc2==0u)value=c->mmu_dacr;
+        else if(crn==5u&&crm==0u&&opc2==0u)value=c->mmu_dfsr;
+        else if(crn==5u&&crm==0u&&opc2==1u)value=c->mmu_ifsr;
+        else if(crn==6u&&crm==0u&&opc2==0u)value=c->mmu_dfar;
+        else if(crn==6u&&crm==0u&&opc2==2u)value=c->mmu_ifar;
+        else supported=false;
+        if(supported) {
+            if(rt==15u)c->cpsr=(c->cpsr&0x0fffffffu)|(value&0xf0000000u);
+            else c->r[rt]=value;
+            return true;
+        }
+    } else if(supported) {
+        value=rt==15u?pc+8u:c->r[rt];
+        if(crn==1u&&crm==0u&&opc2==0u) {
+            c->mmu_sctlr=value&(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A);
+            c->mmu_enabled=false;
+            return true;
+        }
+        if(crn==2u&&crm==0u&&opc2==0u){c->mmu_ttbr0=value;return true;}
+        if(crn==2u&&crm==0u&&opc2==1u){c->mmu_ttbr1=value;return true;}
+        if(crn==2u&&crm==0u&&opc2==2u){c->mmu_ttbcr=value;return true;}
+        if(crn==3u&&crm==0u&&opc2==0u){c->mmu_dacr=value;return true;}
+    }
+    (void)ddvm_arm32_raise_undefined(c,pc);
+    return true;
 }
 
 bool ddvm_arm32_step(ddvm_arm32 *c) {
@@ -384,6 +438,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     const unsigned cond = insn >> 28;
     if (!condition_passed(c->cpsr, cond)) return true;
 
+
+    /* CP15 system-control register transfers. */
+    if ((insn & 0x0f000010u) == 0x0e000010u && ((insn >> 8) & 15u) == 15u)
+        return cp15_transfer(c, insn, pc);
 
     /* MRS CPSR/SPSR. */
     if ((insn & 0x0fbf0fffu) == 0x010f0000u) {

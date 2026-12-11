@@ -436,6 +436,35 @@ static void test_mmu_abort_routing(void) {
  assert(cpu.r[15]==0x10u&&cpu.r[14]==0x208u&&cpu.mmu_fault.fsr==0x5u);
 }
 
+
+static void test_cp15_system_control(void) {
+    uint8_t mem[256]={0}; ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+    ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
+    put32(mem,0u,0xee010f10u); /* MCR SCTLR */
+    put32(mem,4u,0xee120f10u); /* MCR TTBR0 */
+    put32(mem,8u,0xee130f30u); /* MCR TTBR1 */
+    put32(mem,12u,0xee140f50u); /* MCR TTBCR */
+    put32(mem,16u,0xee030f10u); /* MCR DACR */
+    put32(mem,20u,0xee111f10u); /* MRC SCTLR -> r1 */
+    put32(mem,24u,0xee152f10u); /* MRC DFSR -> r2 */
+    cpu.r[0]=DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A|0x100u;
+    cpu.r[2]=0x4000u; cpu.r[3]=0x8000u; cpu.r[4]=1u; cpu.mmu_dfsr=0xdu;
+    for(unsigned i=0;i<7u;i++)assert(ddvm_arm32_step(&cpu));
+    assert(cpu.mmu_sctlr==(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A));
+    assert(!cpu.mmu_enabled && cpu.mmu_ttbr0==0x4000u && cpu.mmu_ttbr1==0x8000u);
+    assert(cpu.mmu_ttbcr==1u && cpu.mmu_dacr==0u);
+    assert(cpu.r[1]==(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A));
+    assert(cpu.r[2]==0xdu);
+    ddvm_arm32_reset(&cpu,0u); put32(mem,0u,0xee111f10u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==4u && (cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_UND);
+    ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
+    put32(mem,0u,0xee111f30u); /* unsupported c1,c1,1 */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==4u && (cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_UND);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -490,6 +519,7 @@ int main(void) {
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
     test_mode_banking_and_mrs_msr();
+    test_cp15_system_control();
     test_block_addressing();
     test_rejects_wrapped_block_range();
     test_exception_vectors_and_irq_masking();

@@ -71,6 +71,7 @@ typedef struct {
     uint32_t banked[6][7];
     ddvm_memory_bus bus;
     struct { uint32_t kind; uint32_t access; uint32_t virtual_address; uint32_t fsr; } mmu_fault;
+    uint32_t mmu_dfsr, mmu_ifsr, mmu_dfar, mmu_ifar;
     bool mmu_enabled; /* Compatibility override for SCTLR.M. */
     uint32_t mmu_sctlr;
     uint32_t mmu_ttbr0;

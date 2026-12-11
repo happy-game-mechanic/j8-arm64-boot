@@ -62,3 +62,8 @@ The short-descriptor MMU implements TTBCR.N values 0–7 for selecting TTBR0 ver
 ## Milestone 10: SCTLR.A alignment faults
 
 The implemented SCTLR.A control checks alignment for supported word scalar loads/stores and LDM/STM accesses before translation or bus access. Alignment faults enter Data Abort, record the faulting virtual address, and report short-descriptor FSR status 0x1; store faults also set WnR (bit 11). Byte accesses are unaffected. With SCTLR.A clear, the existing physical-bus alignment behavior is unchanged. Halfword/doubleword instructions, unaligned-access emulation, and a complete SCTLR model remain outside this milestone.
+
+
+## Milestone 11: CP15 system-control register interface
+
+The ARM-state interpreter implements privileged CP15 MRC/MCR transfers for SCTLR (c1,c0,0), TTBR0/TTBR1/TTBCR (c2,c0,op2 0/1/2), and DACR (c3,c0,0). SCTLR writes currently model M and A only and clear the legacy host-side MMU override so guest SCTLR.M controls translation. MRC reads DFSR/IFSR (c5,c0,op2 0/1) and DFAR/IFAR (c6,c0,op2 0/2) from retained MMU fault state; fault registers are read-only in this subset. User-mode CP15 access and unsupported register tuples enter Undefined mode. MRC to r15 updates NZCV only. Cache, TLB maintenance, identification, and other CP15 registers remain unsupported.

@@ -26,7 +26,7 @@ jobs:
       - name: Install toolchain and QEMU
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld binutils qemu-system-arm
+          sudo apt-get install -y clang lld binutils llvm qemu-system-arm
 
       - name: Build ARM32, raw ARM32, and AArch64
         run: make

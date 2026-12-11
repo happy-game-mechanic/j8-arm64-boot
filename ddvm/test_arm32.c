@@ -438,7 +438,7 @@ static void test_mmu_abort_routing(void) {
 
 
 static void test_cp15_system_control(void) {
-    uint8_t mem[256]={0}; ddvm_arm32 cpu;
+    uint8_t mem[0x5000]={0}; ddvm_arm32 cpu;
     assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
     ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
     put32(mem,0u,0xee025f10u); /* MCR r5 -> TTBR0 */

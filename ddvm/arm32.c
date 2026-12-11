@@ -57,6 +57,99 @@ static void set_nz(ddvm_arm32 *c, uint32_t value) {
     if (value == 0) c->cpsr |= DDVM_ARM32_Z;
 }
 
+
+static int mode_bank(uint32_t mode) {
+    switch (mode & DDVM_ARM32_MODE_MASK) {
+    case DDVM_ARM32_MODE_USR:
+    case DDVM_ARM32_MODE_SYS: return 0;
+    case DDVM_ARM32_MODE_FIQ: return 1;
+    case DDVM_ARM32_MODE_IRQ: return 2;
+    case DDVM_ARM32_MODE_SVC: return 3;
+    case DDVM_ARM32_MODE_ABT: return 4;
+    case DDVM_ARM32_MODE_UND: return 5;
+    default: return -1;
+    }
+}
+
+static bool privileged(uint32_t cpsr) {
+    return (cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_USR;
+}
+
+static void switch_mode(ddvm_arm32 *c, uint32_t mode) {
+    const int old_bank = mode_bank(c->cpsr);
+    const int new_bank = mode_bank(mode);
+    if (old_bank < 0 || new_bank < 0) return;
+    if (old_bank != new_bank) {
+        if (old_bank == 1) {
+            for (unsigned i = 0; i < 7; ++i)
+                c->banked[1][i] = c->r[8u + i];
+        } else {
+            c->banked[old_bank][5] = c->r[13];
+            c->banked[old_bank][6] = c->r[14];
+            if (new_bank == 1)
+                for (unsigned i = 0; i < 5; ++i)
+                    c->banked[0][i] = c->r[8u + i];
+        }
+        if (new_bank == 1) {
+            for (unsigned i = 0; i < 7; ++i)
+                c->r[8u + i] = c->banked[1][i];
+        } else {
+            if (old_bank == 1)
+                for (unsigned i = 0; i < 5; ++i)
+                    c->r[8u + i] = c->banked[0][i];
+            c->r[13] = c->banked[new_bank][5];
+            c->r[14] = c->banked[new_bank][6];
+        }
+    }
+    c->cpsr = (c->cpsr & ~DDVM_ARM32_MODE_MASK) |
+              (mode & DDVM_ARM32_MODE_MASK);
+}
+
+static bool read_spsr(const ddvm_arm32 *c, uint32_t *value) {
+    const int bank = mode_bank(c->cpsr);
+    if (bank <= 0) return false;
+    *value = c->spsr[bank];
+    return true;
+}
+
+static bool write_status(ddvm_arm32 *c, bool spsr, unsigned fields,
+                         uint32_t value) {
+    const int bank = mode_bank(c->cpsr);
+    if (spsr && bank <= 0) return false;
+    uint32_t mask = 0;
+    if (fields & 1u) mask |= UINT32_C(0x000000ff);
+    if (fields & 2u) mask |= UINT32_C(0x0000ff00);
+    if (fields & 4u) mask |= UINT32_C(0x00ff0000);
+    if (fields & 8u) mask |= UINT32_C(0xff000000);
+    if (!spsr && !privileged(c->cpsr)) mask &= UINT32_C(0xff000000);
+    if (spsr) {
+        c->spsr[bank] = (c->spsr[bank] & ~mask) | (value & mask);
+        return true;
+    }
+    const uint32_t merged = (c->cpsr & ~mask) | (value & mask);
+    const uint32_t requested_mode = merged & DDVM_ARM32_MODE_MASK;
+    if (requested_mode != (c->cpsr & DDVM_ARM32_MODE_MASK)) {
+        if (!privileged(c->cpsr) || mode_bank(requested_mode) < 0)
+            return false;
+        switch_mode(c, requested_mode);
+    }
+    c->cpsr = (c->cpsr & ~mask) | (merged & mask);
+    return true;
+}
+
+static bool exception_entry(ddvm_arm32 *c, uint32_t mode,
+                            uint32_t vector, uint32_t return_address) {
+    const int bank = mode_bank(mode);
+    if (bank <= 0) return false;
+    c->spsr[bank] = c->cpsr;
+    switch_mode(c, mode);
+    c->r[14] = return_address;
+    c->cpsr &= ~UINT32_C(0x20);
+    c->cpsr |= UINT32_C(0x80);
+    c->r[15] = vector;
+    return true;
+}
+
 bool ddvm_arm32_init(ddvm_arm32 *c, void *memory, size_t memory_size) {
     if (!c || !memory || memory_size < 4) return false;
     memset(c, 0, sizeof(*c));
@@ -68,7 +161,9 @@ bool ddvm_arm32_init(ddvm_arm32 *c, void *memory, size_t memory_size) {
 void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     if (!c) return;
     memset(c->r, 0, sizeof(c->r));
-    c->cpsr = 0x10u; /* User mode; privileged modes are not implemented yet. */
+    memset(c->spsr, 0, sizeof(c->spsr));
+    memset(c->banked, 0, sizeof(c->banked));
+    c->cpsr = DDVM_ARM32_MODE_USR;
     c->r[15] = entry;
     c->halted = false;
     c->instructions = 0;
@@ -85,6 +180,38 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
 
     const unsigned cond = insn >> 28;
     if (!condition_passed(c->cpsr, cond)) return true;
+
+
+    /* MRS CPSR/SPSR. */
+    if ((insn & 0x0fbf0fffu) == 0x010f0000u) {
+        const bool use_spsr = (insn & (1u << 22)) != 0;
+        const unsigned rd = (insn >> 12) & 15u;
+        uint32_t value;
+        if (rd == 15u) return false;
+        if (use_spsr) {
+            if (!read_spsr(c, &value)) return false;
+        } else value = c->cpsr;
+        c->r[rd] = value;
+        return true;
+    }
+
+    /* MSR CPSR/SPSR, register or rotated immediate. */
+    if ((insn & 0x0db0fff0u) == 0x0120f000u ||
+        (insn & 0x0db0f000u) == 0x0320f000u) {
+        const bool use_spsr = (insn & (1u << 22)) != 0;
+        const unsigned fields = (insn >> 16) & 15u;
+        const bool immediate = (insn & (1u << 25)) != 0;
+        uint32_t value;
+        if (immediate) {
+            const unsigned rotate = ((insn >> 8) & 15u) * 2u;
+            value = ror32(insn & 255u, rotate);
+        } else {
+            const unsigned rm = insn & 15u;
+            if (rm == 15u) return false;
+            value = c->r[rm];
+        }
+        return fields != 0u && write_status(c, use_spsr, fields, value);
+    }
 
     /* MUL / MLA: 32-bit multiply, optionally accumulating Rn. */
     if ((insn & 0x0fc000f0u) == 0x00000090u) {
@@ -192,6 +319,19 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             }
         }
 
+
+        /* MOVS PC,LR restores the current exception mode's saved CPSR. */
+        if (opcode == 0xdu && set_flags && rd == 15u && !immediate &&
+            rn == 0u && (insn & 0x00000fffu) == 14u &&
+            ((insn >> 5) & 3u) == 0u && ((insn >> 7) & 31u) == 0u) {
+            uint32_t saved;
+            if (!read_spsr(c, &saved) || mode_bank(saved) < 0) return false;
+            const uint32_t target = c->r[14] & ~3u;
+            switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
+            c->cpsr = saved;
+            c->r[15] = target;
+            return true;
+        }
         const uint32_t a = c->r[rn];
         uint32_t result = 0;
         bool write_result = true;
@@ -277,11 +417,9 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return true;
     }
 
-    /* Software interrupt is the initial guest-to-host stop/exit mechanism. */
-    if ((insn & 0x0f000000u) == 0x0f000000u) {
-        c->halted = true;
-        return true;
-    }
+    /* SWI/SVC enters Supervisor mode and branches to vector 0x08. */
+    if ((insn & 0x0f000000u) == 0x0f000000u)
+        return exception_entry(c, DDVM_ARM32_MODE_SVC, 0x08u, pc + 4u);
 
     return false; /* Unsupported instruction: caller can report the PC/opcode. */
 }

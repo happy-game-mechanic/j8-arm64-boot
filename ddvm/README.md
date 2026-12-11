@@ -11,10 +11,13 @@ The first core supports a deliberately small A32 subset:
 - Immediate operands and common immediate/register barrel shifts.
 - B and BL branches.
 - Single byte/word loads and stores with immediate or shifted-register offsets.
-- SWI as a temporary guest halt/exit mechanism.
+- SWI/SVC exception entry at vector `0x08`, saving CPSR and banked return state.
+- User/System, FIQ, IRQ, Supervisor, Abort and Undefined register banking.
+- MRS/MSR CPSR/SPSR field access with basic privilege checks.
+- `MOVS PC,LR` exception return for a valid saved mode.
 - Bounds/alignment checks for guest instruction and data memory.
 
-Unsupported instructions return `false`; they are not silently treated as NOPs. The interpreter currently has one flat RAM array, little-endian accesses, User-mode CPSR initialization, no MMU, no exceptions/privileged modes, no coprocessors, and no hardware devices. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
+Unsupported instructions return `false`; they are not silently treated as NOPs. The interpreter currently has one flat RAM array, little-endian accesses, User-mode reset and partial privileged-mode/SVC support; no MMU, coprocessors, or hardware devices. IRQ/FIQ/Abort/Undefined exception sources and full architectural corner cases remain future work. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
 
 ## Build and test
 

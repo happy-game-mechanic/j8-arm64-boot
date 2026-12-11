@@ -70,6 +70,33 @@ static void test_rejects_wrapped_block_range(void) {
     assert(!ddvm_arm32_step(&cpu));
 }
 
+
+static void test_mode_banking_and_mrs_msr(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_SVC;
+    cpu.r[13] = 0x1300u;
+    cpu.r[14] = 0x13e0u;
+    cpu.r[8] = 0x8888u;
+    put32(memory, 0, 0xe321f010u); /* MSR CPSR_c,#User */
+    put32(memory, 4, 0xef000000u); /* SWI back into banked SVC mode */
+    put32(memory, 8, 0xe10f0000u); /* MRS r0,CPSR */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    cpu.r[13] = 0x1000u;
+    cpu.r[8] = 0xaaaa;
+    cpu.r[15] = 4;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+    assert(cpu.r[13] == 0x1300u && cpu.r[14] == 0x13e0u);
+    assert(cpu.r[8] == 0x8888u);
+    cpu.r[15] = 8;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.r[0] & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -102,7 +129,7 @@ int main(void) {
     cpu.r[5] = 1200;
     cpu.r[6] = 1200;
 
-    while (!cpu.halted) assert(ddvm_arm32_step(&cpu));
+    for (unsigned i = 0; i < 14u; ++i) assert(ddvm_arm32_step(&cpu));
 
     assert(cpu.r[0] == 6 && cpu.r[1] == 7);
     assert(cpu.r[2] == 42 && cpu.r[3] == 84);
@@ -110,12 +137,20 @@ int main(void) {
     assert(cpu.r[8] == 6 && cpu.r[9] == 7);
     assert(cpu.r[10] == 42 && cpu.r[11] == 84);
     assert(cpu.r[5] == 1216 && cpu.r[6] == 1216);
-    assert(cpu.r[15] == 56 && cpu.instructions == 14);
-    assert((cpu.cpsr & DDVM_ARM32_Z) != 0);
+    assert(cpu.r[15] == 8 && cpu.instructions == 14);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+    assert(cpu.r[14] == 56);
+    assert((cpu.spsr[3] & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert((cpu.spsr[3] & DDVM_ARM32_Z) != 0);
+    put32(memory, 8, 0xe1b0f00eu); /* MOVS pc,lr */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 56);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
     assert(get32(memory, 1024) == 10);
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_mode_banking_and_mrs_msr();
     test_block_addressing();
     test_rejects_wrapped_block_range();
 

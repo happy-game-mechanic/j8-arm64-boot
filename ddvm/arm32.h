@@ -8,6 +8,8 @@
 typedef struct {
     uint32_t r[16];
     uint32_t cpsr;
+    uint32_t spsr[6];
+    uint32_t banked[6][7];
     uint8_t *memory;
     size_t memory_size;
     bool halted;
@@ -18,6 +20,14 @@ typedef struct {
 #define DDVM_ARM32_Z UINT32_C(0x40000000)
 #define DDVM_ARM32_C UINT32_C(0x20000000)
 #define DDVM_ARM32_V UINT32_C(0x10000000)
+#define DDVM_ARM32_MODE_MASK UINT32_C(0x1f)
+#define DDVM_ARM32_MODE_USR UINT32_C(0x10)
+#define DDVM_ARM32_MODE_FIQ UINT32_C(0x11)
+#define DDVM_ARM32_MODE_IRQ UINT32_C(0x12)
+#define DDVM_ARM32_MODE_SVC UINT32_C(0x13)
+#define DDVM_ARM32_MODE_ABT UINT32_C(0x17)
+#define DDVM_ARM32_MODE_UND UINT32_C(0x1b)
+#define DDVM_ARM32_MODE_SYS UINT32_C(0x1f)
 
 bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);

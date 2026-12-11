@@ -244,6 +244,50 @@ static void test_mmu_sections(void) {
  assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
  assert(pa==va&&f.kind==DDVM_MMU_FAULT_NONE);
 }
+static void test_cpu_mmu_pipeline(void) {
+    static uint8_t mem[0x500000];
+    ddvm_arm32 cpu;
+    const uint32_t table = 0x4000u;
+    const uint32_t va_code = 0x00100000u;
+    const uint32_t pa_code = 0x00200000u;
+    const uint32_t va_data = 0x00300000u;
+    const uint32_t pa_data = 0x00400000u;
+    memset(mem, 0, sizeof(mem));
+    assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
+    /* Map code and data sections, privileged RWX / user RW, using domain 0. */
+    put32(mem, table + ((va_code >> 20) * 4u),
+          (pa_code & 0xfff00000u) | 2u | (1u << 10));
+    put32(mem, table + ((va_data >> 20) * 4u),
+          (pa_data & 0xfff00000u) | 2u | (1u << 10));
+    put32(mem, pa_code, 0xe5901000u); /* LDR r1,[r0] */
+    put32(mem, pa_code + 4u, 0xe5802004u); /* STR r2,[r0,#4] */
+    put32(mem, pa_data, 0x1234abcdu);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u; /* domain 0 client */
+    ddvm_arm32_reset(&cpu, va_code);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u;
+    cpu.r[0] = va_data;
+    cpu.r[2] = 0xfeedbeefu;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == 0x1234abcdu);
+    assert(cpu.r[15] == va_code + 4u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(get32(mem, pa_data + 4u) == 0xfeedbeefu);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_NONE);
+    /* An unmapped virtual fetch must enter Prefetch Abort and retain FAR/FSR. */
+    ddvm_arm32_reset(&cpu, 0x00500000u);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x0cu);
+    assert(cpu.mmu_fault.virtual_address == 0x00500000u);
+    assert(cpu.mmu_fault.fsr == 0x5u);
+}
+
 static void test_mmu_abort_routing(void) {
  static uint8_t mem[0x20000];ddvm_arm32 cpu;ddvm_mmu m={0};uint32_t pa=0;
  const uint32_t va=0x00400000u,table=0x4000u,l1=table+((va>>20)*4u);
@@ -316,6 +360,7 @@ int main(void) {
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
     test_mmu_sections();
+    test_cpu_mmu_pipeline();
     test_mmu_abort_routing();
 
     puts("DDVM ARM32 core tests: PASS");

@@ -4,7 +4,7 @@ TARGET32 := $(BUILD)/j8-hello-arm32.elf
 TARGET32_RAW_ELF := $(BUILD)/droiddiag-arm32-raw.elf
 TARGET32_RAW_BIN := $(BUILD)/droiddiag-arm32.bin
 CC := clang
-OBJCOPY := objcopy
+OBJCOPY := llvm-objcopy
 QEMU64 := qemu-system-aarch64
 QEMU32 := qemu-system-arm
 

@@ -1,0 +1,20 @@
+name: DDVM ARM32 Core
+
+on:
+  push:
+    branches:
+      - feature/ddvm-arm32-core
+    paths:
+      - "ddvm/**"
+      - ".github/workflows/ddvm.yml"
+  workflow_dispatch:
+
+jobs:
+  arm32-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ddvm-arm32-core
+      - name: Build and run ARM32 interpreter tests
+        run: make -C ddvm clean test

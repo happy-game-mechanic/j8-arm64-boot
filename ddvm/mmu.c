@@ -19,8 +19,16 @@ bool ddvm_mmu_translate(const ddvm_mmu *m,ddvm_memory_bus *b,uint32_t va,ddvm_mm
  if(f)memset(f,0,sizeof(*f));
  if(!m||!b||!pa||a>DDVM_MMU_WRITE)return false;
  if(!m->enabled){*pa=va;return true;}
- if((m->ttbcr&7u)!=0u){fault_set(f,DDVM_MMU_FAULT_CONFIGURATION,a,va,0x5u);return false;}
- uint32_t l1a=(m->ttbr0&UINT32_C(0xffffc000))|(((va>>20)&0xfffu)*4u),l1=0;
+ const unsigned n=m->ttbcr&7u;
+ /* Short-descriptor only: reject EAE, PD0/PD1, and reserved fields. */
+ if((m->ttbcr&~UINT32_C(0x7))!=0u){fault_set(f,DDVM_MMU_FAULT_CONFIGURATION,a,va,0x5u);return false;}
+ const bool use_ttbr1=n!=0u && (va>>(32u-n))!=0u;
+ const uint32_t table_base=use_ttbr1
+     ? (m->ttbr1&UINT32_C(0xffffc000))
+     : (m->ttbr0 & (UINT32_MAX << (14u-n)));
+ const uint32_t l1_index=use_ttbr1 ? ((va>>20)&0xfffu)
+                                      : ((va>>20)&(0xfffu>>n));
+ uint32_t l1a=table_base|(l1_index*4u),l1=0;
  if(!ddvm_bus_read(b,l1a,4u,DDVM_ACCESS_READ,&l1)){fault_set(f,DDVM_MMU_FAULT_EXTERNAL,a,va,0xcu);return false;}
  unsigned type=l1&3u,domain=(l1>>5)&15u,dm=(m->dacr>>(domain*2u))&3u;
  uint32_t desc=0,physical=0,translation_fsr=0,domain_fsr=0,permission_fsr=0;

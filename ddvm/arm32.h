@@ -71,8 +71,10 @@ typedef struct {
     uint32_t banked[6][7];
     ddvm_memory_bus bus;
     struct { uint32_t kind; uint32_t access; uint32_t virtual_address; uint32_t fsr; } mmu_fault;
-    bool mmu_enabled;
+    bool mmu_enabled; /* Compatibility override for SCTLR.M. */
+    uint32_t mmu_sctlr;
     uint32_t mmu_ttbr0;
+    uint32_t mmu_ttbr1;
     uint32_t mmu_ttbcr;
     uint32_t mmu_dacr;
     bool halted;
@@ -91,6 +93,9 @@ typedef struct {
 #define DDVM_ARM32_MODE_ABT UINT32_C(0x17)
 #define DDVM_ARM32_MODE_UND UINT32_C(0x1b)
 #define DDVM_ARM32_MODE_SYS UINT32_C(0x1f)
+
+#define DDVM_ARM32_SCTLR_M UINT32_C(0x00000001)
+#define DDVM_ARM32_SCTLR_A UINT32_C(0x00000002)
 
 bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);

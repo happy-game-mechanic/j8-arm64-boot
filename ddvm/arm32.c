@@ -148,7 +148,7 @@ static bool privileged(uint32_t cpsr);
 
 static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
                                    ddvm_mmu_access access, uint32_t *physical) {
-    ddvm_mmu mmu = {c->mmu_enabled, c->mmu_ttbr0, c->mmu_ttbcr, c->mmu_dacr};
+    ddvm_mmu mmu = {c->mmu_enabled || ((c->mmu_sctlr & DDVM_ARM32_SCTLR_M) != 0u), c->mmu_ttbr0, c->mmu_ttbr1, c->mmu_ttbcr, c->mmu_dacr};
     ddvm_mmu_fault fault;
     if (ddvm_mmu_translate(&mmu, &c->bus, address, access,
                            privileged(c->cpsr), physical, &fault))

@@ -215,6 +215,32 @@ static void test_cpu_bus_faults_enter_abort(void) {
 }
 
 
+static void test_mmu_ttbr_selection_and_n_alignment(void) {
+    static uint8_t mem[0x20000];
+    ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
+    const uint32_t va0=0x3ff12345u, va1=0x40012345u;
+    const uint32_t ttbr0=0x5000u, ttbr1=0x8000u;
+    const uint32_t l10=ttbr0+0x3ffu*4u, l11=ttbr1+0x400u*4u;
+    memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+    m.enabled=true; m.ttbcr=2u; m.ttbr0=ttbr0|0xfffu; m.ttbr1=ttbr1|0x3fffu; m.dacr=1u;
+    put32(mem,l10,0x00a00000u|2u|(3u<<10));
+    put32(mem,l11,0x00b00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,va0,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00a00000u|(va0&0xfffffu)));
+    assert(ddvm_mmu_translate(&m,&bus,va1,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00b00000u|(va1&0xfffffu)));
+    /* N=1: 8KB TTBR0 table, with VA[30:20] as its index. */
+    m.ttbcr=1u; m.ttbr0=0x6000u|0x1fffu;
+    put32(mem,0x6000u+0x7ffu*4u,0x00c00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,0x7ff00000u,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==0x00c00000u);
+    /* N=0: TTBR1 is disabled and TTBR0 returns to 16KB alignment. */
+    m.ttbcr=0u; m.ttbr0=0x4000u; m.ttbr1=0x8000u;
+    put32(mem,0x4000u+0x400u*4u,0x00d00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,va1,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00d00000u|(va1&0xfffffu)));
+}
 static void test_mmu_sections(void) {
  static uint8_t mem[0x20000]; ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault f; uint32_t pa=0;
  const uint32_t va=0x12345678u,table=0x4000u,domain=3u,l1=table+((va>>20)*4u);
@@ -399,6 +425,7 @@ int main(void) {
     test_exception_vectors_and_irq_masking();
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
+    test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_sections();
     test_mmu_small_pages();
     test_cpu_mmu_pipeline();

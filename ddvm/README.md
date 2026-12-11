@@ -52,3 +52,8 @@ The ARM32 interpreter now owns MMU enable/configuration state (TTBR0, TTBCR and 
 ## Milestone 8: coarse tables and 4 KB small pages
 
 The short-descriptor MMU now supports L1 coarse page-table descriptors and L2 4 KB small-page descriptors alongside existing 1 MB sections. Small-page translations use the L1 coarse-table base, the 8-bit L2 index, the 4 KB physical page base, per-page AP[2:0] permissions, and the small-page XN descriptor type. Page translation, domain, permission, and external L2 table-walk faults report short-descriptor FSR status values 0x7, 0xB, 0xF, and 0xE respectively. Section fault status values remain 0x5, 0x9, and 0xD. Large pages, supersections, TTBR1, TLBs, caches, AFE, WXN, and LPAE remain unsupported.
+
+
+## Milestone 9: TTBR0/TTBR1 selection and system-control enable
+
+The short-descriptor MMU implements TTBCR.N values 0–7 for selecting TTBR0 versus TTBR1. TTBR0 table sizing, base alignment, and first-level index width follow N; TTBR1 uses a 16 KB-aligned table and the full VA[31:20] index. N=0 always selects TTBR0. Unsupported TTBCR fields, including EAE and translation-table-walk-disable controls, are rejected as configuration faults. The CPU state exposes SCTLR.M and SCTLR.A definitions; SCTLR.M enables MMU translation, while the legacy mmu_enabled flag remains a compatibility override. SCTLR.A alignment-fault behavior and other SCTLR functions remain unimplemented.

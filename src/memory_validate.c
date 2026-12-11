@@ -53,6 +53,24 @@ static uint32_t align4(uint32_t value)
     return (value + 3U) & ~3U;
 }
 
+static int bytes_equal(const uint8_t *a, const char *b, uint32_t length)
+{
+    uint32_t i;
+    for (i = 0; i < length; ++i)
+        if (a[i] != (uint8_t)b[i])
+            return 0;
+    return 1;
+}
+
+static int string_equal(const char *a, const char *b)
+{
+    while (*a && *b && *a == *b) {
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
 static int add_range(struct range64 *ranges, uint32_t *count,
                      uint32_t capacity, uint64_t start, uint64_t size)
 {
@@ -176,12 +194,12 @@ static int parse_fdt(struct parser *state, const uint8_t *dtb,
             node->reg_len = 0;
             node->has_size = 0;
             node->is_memory = (name_len == 6U &&
-                               __builtin_memcmp(dtb + name_start, "memory", 6) == 0) ||
+                               bytes_equal(dtb + name_start, "memory", 6) == 0) ||
                               (name_len > 7U &&
-                               __builtin_memcmp(dtb + name_start, "memory@", 7) == 0);
+                               bytes_equal(dtb + name_start, "memory@", 7) == 0);
             node->is_reserved_container =
                 (name_len == 14U &&
-                 __builtin_memcmp(dtb + name_start, "reserved-memory", 14) == 0);
+                 bytes_equal(dtb + name_start, "reserved-memory", 14) == 0);
             node->is_reserved_child =
                 depth > 0 && nodes[depth - 1].is_reserved_container;
             node->disabled = 0;
@@ -227,22 +245,22 @@ static int parse_fdt(struct parser *state, const uint8_t *dtb,
                 return 0;
             node = &nodes[depth - 1];
 
-            if (name[0] == '#' && __builtin_strcmp(name, "#address-cells") == 0) {
+            if (name[0] == '#' && string_equal(name, "#address-cells") == 0) {
                 if (length != 4U) return 0;
                 node->child_ac = be32(value);
-            } else if (name[0] == '#' && __builtin_strcmp(name, "#size-cells") == 0) {
+            } else if (name[0] == '#' && string_equal(name, "#size-cells") == 0) {
                 if (length != 4U) return 0;
                 node->child_sc = be32(value);
-            } else if (__builtin_strcmp(name, "reg") == 0) {
+            } else if (string_equal(name, "reg") == 0) {
                 node->reg = value;
                 node->reg_len = length;
-            } else if (__builtin_strcmp(name, "size") == 0) {
+            } else if (string_equal(name, "size") == 0) {
                 node->has_size = 1;
-            } else if (__builtin_strcmp(name, "device_type") == 0) {
-                if (length >= 7U && __builtin_memcmp(value, "memory", 7) == 0)
+            } else if (string_equal(name, "device_type") == 0) {
+                if (length >= 7U && bytes_equal(value, "memory", 7) == 0)
                     node->is_memory = 1;
-            } else if (__builtin_strcmp(name, "status") == 0) {
-                if (length >= 9U && __builtin_memcmp(value, "disabled", 8) == 0)
+            } else if (string_equal(name, "status") == 0) {
+                if (length >= 9U && bytes_equal(value, "disabled", 8) == 0)
                     node->disabled = 1;
             }
             pos += align4(length);

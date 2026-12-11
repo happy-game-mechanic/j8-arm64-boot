@@ -57,3 +57,8 @@ The short-descriptor MMU now supports L1 coarse page-table descriptors and L2 4 
 ## Milestone 9: TTBR0/TTBR1 selection and system-control enable
 
 The short-descriptor MMU implements TTBCR.N values 0–7 for selecting TTBR0 versus TTBR1. TTBR0 table sizing, base alignment, and first-level index width follow N; TTBR1 uses a 16 KB-aligned table and the full VA[31:20] index. N=0 always selects TTBR0. Unsupported TTBCR fields, including EAE and translation-table-walk-disable controls, are rejected as configuration faults. The CPU state exposes SCTLR.M and SCTLR.A definitions; SCTLR.M enables MMU translation, while the legacy mmu_enabled flag remains a compatibility override. SCTLR.A alignment-fault behavior and other SCTLR functions remain unimplemented.
+
+
+## Milestone 10: SCTLR.A alignment faults
+
+The implemented SCTLR.A control checks alignment for supported word scalar loads/stores and LDM/STM accesses before translation or bus access. Alignment faults enter Data Abort, record the faulting virtual address, and report short-descriptor FSR status 0x1; store faults also set WnR (bit 11). Byte accesses are unaffected. With SCTLR.A clear, the existing physical-bus alignment behavior is unchanged. Halfword/doubleword instructions, unaligned-access emulation, and a complete SCTLR model remain outside this milestone.

@@ -215,6 +215,54 @@ static void test_cpu_bus_faults_enter_abort(void) {
 }
 
 
+static void test_sctlr_alignment_faults(void) {
+    uint8_t ram[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, ram, sizeof(ram)));
+
+    put32(ram, 0u, 0xe5901000u); /* LDR r1,[r0] */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.r[14] == 8u);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.virtual_address == 0x1001u);
+    assert(cpu.mmu_fault.fsr == 0x1u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(cpu.bus.fault.address == 0x1001u);
+
+    /* SCTLR.A=0 retains the existing bus-alignment abort path. */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = 0u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_NONE);
+
+    /* A block transfer faults before changing any destination register. */
+    put32(ram, 0u, 0xe8920003u); /* LDMIA r2,{r0,r1} */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[2] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.virtual_address == 0x1001u);
+    assert(cpu.mmu_fault.fsr == 0x1u);
+
+    /* Store alignment faults set DFSR.WnR (bit 11). */
+    put32(ram, 0u, 0xe5801000u); /* STR r1,[r0] */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.fsr == (0x1u | (1u << 11)));
+}
 static void test_mmu_ttbr_selection_and_n_alignment(void) {
     static uint8_t mem[0x20000];
     ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
@@ -425,6 +473,7 @@ int main(void) {
     test_exception_vectors_and_irq_masking();
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
+    test_sctlr_alignment_faults();
     test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_sections();
     test_mmu_small_pages();

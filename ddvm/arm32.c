@@ -160,6 +160,23 @@ static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
     return false;
 }
 
+static bool check_data_alignment(ddvm_arm32 *c, uint32_t address,
+                                  unsigned width, ddvm_access access,
+                                  uint32_t instruction_address) {
+    if (width <= 1u || !(c->mmu_sctlr & DDVM_ARM32_SCTLR_A) ||
+        (address & (width - 1u)) == 0u)
+        return true;
+    const bool write = access == DDVM_ACCESS_WRITE;
+    c->mmu_fault.kind = DDVM_MMU_FAULT_ALIGNMENT;
+    c->mmu_fault.access = write ? DDVM_MMU_WRITE : DDVM_MMU_READ;
+    c->mmu_fault.virtual_address = address;
+    c->mmu_fault.fsr = 0x1u | (write ? (1u << 11) : 0u);
+    c->bus.fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, access,
+                                    address, width};
+    (void)ddvm_arm32_raise_data_abort(c, instruction_address);
+    return false;
+}
+
 static bool read32(ddvm_arm32 *c, uint32_t address, uint32_t *value,
                    ddvm_access access) {
     uint32_t physical;
@@ -436,10 +453,12 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             : (int64_t)base - (int64_t)bytes + (pre ? 0 : 4);
         if (start_wide < 0 || start_wide > UINT32_MAX) return false;
         const uint32_t start = (uint32_t)start_wide;
+        const ddvm_access block_access = load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE;
+        if (!check_data_alignment(c, start, 4u, block_access, pc))
+            return true;
         if ((start & 3u) ||
             (!c->mmu_enabled &&
-             !range_mapped(&c->bus, start, bytes,
-                           load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE))) {
+             !range_mapped(&c->bus, start, bytes, block_access))) {
             (void)ddvm_arm32_raise_data_abort(c, pc);
             return true;
         }
@@ -605,6 +624,9 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         const uint32_t adjusted = up ? base + offset : base - offset;
         const uint32_t address = pre ? adjusted : base;
         const unsigned width = byte ? 1u : 4u;
+        const ddvm_access data_access = load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE;
+        if (!check_data_alignment(c, address, width, data_access, pc))
+            return true;
         if (load) {
             uint32_t value;
             uint32_t physical;

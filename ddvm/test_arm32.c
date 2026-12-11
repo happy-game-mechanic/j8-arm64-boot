@@ -441,13 +441,14 @@ static void test_cp15_system_control(void) {
     uint8_t mem[256]={0}; ddvm_arm32 cpu;
     assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
     ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
-    put32(mem,0u,0xee010f10u); /* MCR SCTLR */
-    put32(mem,4u,0xee025f10u); /* MCR r5 -> TTBR0 */
-    put32(mem,8u,0xee026f30u); /* MCR r6 -> TTBR1 */
-    put32(mem,12u,0xee027f50u); /* MCR r7 -> TTBCR */
-    put32(mem,16u,0xee038f10u); /* MCR r8 -> DACR */
+    put32(mem,0u,0xee025f10u); /* MCR r5 -> TTBR0 */
+    put32(mem,4u,0xee026f30u); /* MCR r6 -> TTBR1 */
+    put32(mem,8u,0xee027f50u); /* MCR r7 -> TTBCR */
+    put32(mem,12u,0xee038f10u); /* MCR r8 -> DACR */
+    put32(mem,16u,0xee010f10u); /* MCR SCTLR; enables MMU */
     put32(mem,20u,0xee111f10u); /* MRC SCTLR -> r1 */
     put32(mem,24u,0xee152f10u); /* MRC DFSR -> r2 */
+    put32(mem,0x4000u,2u|(3u<<10)); /* identity section keeps following fetches mapped */
     cpu.r[0]=DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A|0x100u;
     cpu.r[5]=0x4000u; cpu.r[6]=0x8000u; cpu.r[7]=1u; cpu.r[8]=0x55u; cpu.mmu_dfsr=0xdu;
     for(unsigned i=0;i<7u;i++)assert(ddvm_arm32_step(&cpu));

@@ -13,8 +13,16 @@ jobs:
   arm32-core:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: feature/ddvm-arm32-core
+      - name: Download source snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir source
+          curl --fail --location --silent --show-error \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            -o source.tar.gz
+          tar -xzf source.tar.gz --strip-components=1 -C source
       - name: Build and run ARM32 interpreter tests
-        run: make -C ddvm clean test
+        run: make -C source/ddvm clean test

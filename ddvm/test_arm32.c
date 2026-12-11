@@ -442,9 +442,9 @@ static void test_cp15_system_control(void) {
     assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
     ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
     put32(mem,0u,0xee010f10u); /* MCR SCTLR */
-    put32(mem,4u,0xee125f10u); /* MCR r5 -> TTBR0 */
-    put32(mem,8u,0xee126f30u); /* MCR r6 -> TTBR1 */
-    put32(mem,12u,0xee127f50u); /* MCR r7 -> TTBCR */
+    put32(mem,4u,0xee025f10u); /* MCR r5 -> TTBR0 */
+    put32(mem,8u,0xee026f30u); /* MCR r6 -> TTBR1 */
+    put32(mem,12u,0xee027f50u); /* MCR r7 -> TTBCR */
     put32(mem,16u,0xee038f10u); /* MCR r8 -> DACR */
     put32(mem,20u,0xee111f10u); /* MRC SCTLR -> r1 */
     put32(mem,24u,0xee152f10u); /* MRC DFSR -> r2 */

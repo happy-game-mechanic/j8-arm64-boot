@@ -258,7 +258,7 @@ static void test_cpu_mmu_pipeline(void) {
     put32(mem, table + ((va_code >> 20) * 4u),
           (pa_code & 0xfff00000u) | 2u | (3u << 10));
     put32(mem, table + ((va_data >> 20) * 4u),
-          (pa_data & 0xfff00000u) | 2u | (1u << 10));
+          (pa_data & 0xfff00000u) | 2u | (3u << 10));
     put32(mem, pa_code, 0xe5901000u); /* LDR r1,[r0] */
     put32(mem, pa_code + 4u, 0xe5802004u); /* STR r2,[r0,#4] */
     put32(mem, pa_data, 0x1234abcdu);

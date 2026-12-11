@@ -51,7 +51,7 @@ patch(
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0)
 \t\t\t\treturn ptn_entry.start;""",
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0) {
-\t\t\t\tdprintf(INFO, "J8MEM DDR_START=0x%08x%08x selected_entry=%u size=0x%08x%08x category=%u type=%u\n",
+\t\t\t\tdprintf(INFO, "J8MEM DDR_START=0x%08x%08x selected_entry=%u size=0x%08x%08x category=%u type=%u\\n",
 \t\t\t\t\t(uint32_t)(ptn_entry.start >> 32), (uint32_t)ptn_entry.start,
 \t\t\t\t\ti, (uint32_t)(ptn_entry.size >> 32), (uint32_t)ptn_entry.size,
 \t\t\t\t\tptn_entry.category, ptn_entry.type);
@@ -68,7 +68,7 @@ patch(
 \t\tif((ptn_entry.category == SDRAM) &&""",
     """\t\tsmem_get_ram_ptable_entry(&ptn_entry, index);
 
-\t\tdprintf(INFO, "J8MEM DTB_SOURCE[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u\n",
+\t\tdprintf(INFO, "J8MEM DTB_SOURCE[%u] start=0x%08x%08x size=0x%08x%08x category=%u type=%u\\n",
 \t\t\tindex, (uint32_t)(ptn_entry.start >> 32), (uint32_t)ptn_entry.start,
 \t\t\t(uint32_t)(ptn_entry.size >> 32), (uint32_t)ptn_entry.size,
 \t\t\tptn_entry.category, ptn_entry.type);
@@ -167,7 +167,7 @@ patch(
 \tif (boot_type & BOOT_ATAGS_COPY) {""",
     """\tfinal_cmdline = update_cmdline2(cmdline, boot_type);
 
-\tdprintf(INFO, "J8MEM HANDOFF kernel=0x%08x dtb=0x%08x machtype=0x%08x boot_type=0x%08x\n",
+\tdprintf(INFO, "J8MEM HANDOFF kernel=0x%08x dtb=0x%08x machtype=0x%08x boot_type=0x%08x\\n",
 \t\t(uint32_t)(uintptr_t)kernel, tags_phys, machtype, boot_type);
 
 \tif (boot_type & BOOT_ATAGS_COPY) {""",

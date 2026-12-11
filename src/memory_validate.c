@@ -198,8 +198,8 @@ static int parse_fdt(struct parser *state, const uint8_t *dtb,
                               (name_len > 7U &&
                                bytes_equal(dtb + name_start, "memory@", 7) == 0);
             node->is_reserved_container =
-                (name_len == 14U &&
-                 bytes_equal(dtb + name_start, "reserved-memory", 14) == 0);
+                (name_len == 15U &&
+                 bytes_equal(dtb + name_start, "reserved-memory", 15) == 0);
             node->is_reserved_child =
                 depth > 0 && nodes[depth - 1].is_reserved_container;
             node->disabled = 0;

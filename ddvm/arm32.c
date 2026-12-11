@@ -86,6 +86,65 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     const unsigned cond = insn >> 28;
     if (!condition_passed(c->cpsr, cond)) return true;
 
+    /* MUL / MLA: 32-bit multiply, optionally accumulating Rn. */
+    if ((insn & 0x0fc000f0u) == 0x00000090u) {
+        const bool accumulate = (insn & (1u << 21)) != 0;
+        const bool set_flags = (insn & (1u << 20)) != 0;
+        const unsigned rd = (insn >> 16) & 15u;
+        const unsigned rn = (insn >> 12) & 15u;
+        const unsigned rs = (insn >> 8) & 15u;
+        const unsigned rm = insn & 15u;
+        if (rd == 15u || rs == 15u || rm == 15u ||
+            (accumulate && rn == 15u)) return false;
+        uint32_t result = c->r[rm] * c->r[rs];
+        if (accumulate) result += c->r[rn];
+        c->r[rd] = result;
+        if (set_flags) set_nz(c, result);
+        return true;
+    }
+
+    /* LDM / STM: transfer a register list in ascending register order. */
+    if ((insn & 0x0e000000u) == 0x08000000u) {
+        const bool pre = (insn & (1u << 24)) != 0;
+        const bool up = (insn & (1u << 23)) != 0;
+        const bool writeback = (insn & (1u << 21)) != 0;
+        const bool load = (insn & (1u << 20)) != 0;
+        const unsigned rn = (insn >> 16) & 15u;
+        const uint32_t list = insn & 0xffffu;
+        if (rn == 15u || list == 0u) return false;
+        if (writeback && (list & (1u << rn))) return false;
+
+        unsigned count = 0;
+        for (unsigned reg = 0; reg < 16u; ++reg)
+            if (list & (1u << reg)) ++count;
+
+        const uint32_t base = c->r[rn];
+        const uint32_t bytes = (uint32_t)count * 4u;
+        const int64_t start_wide = up
+            ? (int64_t)base + (pre ? 4 : 0)
+            : (int64_t)base - (int64_t)bytes + (pre ? 0 : 4);
+        if (start_wide < 0 || start_wide > UINT32_MAX) return false;
+        const uint32_t start = (uint32_t)start_wide;
+        if ((start & 3u) || !range_ok(c, start, bytes)) return false;
+
+        uint32_t address = start;
+        for (unsigned reg = 0; reg < 16u; ++reg) {
+            if (!(list & (1u << reg))) continue;
+            if (load) {
+                const uint32_t value = read32(c, address);
+                if (reg == 15u) c->r[15] = value & ~3u;
+                else c->r[reg] = value;
+            } else {
+                const uint32_t value = reg == 15u ? pc + 8u : c->r[reg];
+                write32(c, address, value);
+            }
+            address += 4u;
+        }
+        if (writeback)
+            c->r[rn] = up ? base + bytes : base - bytes;
+        return true;
+    }
+
     /* ARM data-processing instructions and immediate/register operands. */
     if (((insn >> 26) & 3u) == 0u && ((insn >> 25) & 1u) <= 1u) {
         const bool immediate = ((insn >> 25) & 1u) != 0;

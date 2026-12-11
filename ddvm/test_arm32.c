@@ -12,15 +12,85 @@ static void put32(uint8_t *m, unsigned a, uint32_t v) {
     m[a + 3] = (uint8_t)(v >> 24);
 }
 
+static uint32_t get32(const uint8_t *m, unsigned a) {
+    return (uint32_t)m[a] | ((uint32_t)m[a + 1] << 8) |
+           ((uint32_t)m[a + 2] << 16) | ((uint32_t)m[a + 3] << 24);
+}
+
+static void test_block_addressing(void) {
+    static const struct {
+        unsigned pre;
+        unsigned up;
+        uint32_t start;
+        uint32_t final_base;
+    } modes[] = {
+        {0, 1, 1024, 1032}, /* IA */
+        {1, 1, 1028, 1032}, /* IB */
+        {0, 0, 1016, 1016}, /* DA */
+        {1, 0, 1016, 1016}  /* DB */
+    };
+
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        uint8_t memory[2048] = {0};
+        ddvm_arm32 cpu;
+        assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+        ddvm_arm32_reset(&cpu, 0);
+        cpu.r[4] = 1024;
+        cpu.r[0] = 0x11223344u;
+        cpu.r[1] = 0xaabbccddu;
+
+        const uint32_t stm = 0xe8000000u |
+            (modes[i].pre << 24) | (modes[i].up << 23) |
+            (1u << 21) | (4u << 16) | 3u;
+        put32(memory, 0, stm);
+        assert(ddvm_arm32_step(&cpu));
+        assert(get32(memory, modes[i].start) == 0x11223344u);
+        assert(get32(memory, modes[i].start + 4u) == 0xaabbccddu);
+        assert(cpu.r[4] == modes[i].final_base);
+
+        cpu.r[4] = 1024;
+        cpu.r[0] = 0;
+        cpu.r[1] = 0;
+        put32(memory, 4, stm | (1u << 20)); /* LDM */
+        cpu.r[15] = 4;
+        assert(ddvm_arm32_step(&cpu));
+        assert(cpu.r[0] == 0x11223344u);
+        assert(cpu.r[1] == 0xaabbccddu);
+        assert(cpu.r[4] == modes[i].final_base);
+    }
+}
+
+static void test_rejects_wrapped_block_range(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.r[4] = 0;
+    put32(memory, 0, 0xe9240003u); /* STMDB r4!,{r0,r1}: underflow */
+    assert(!ddvm_arm32_step(&cpu));
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
 
-    /* MOV r0,#7; ADD r1,r0,#5; SUBS r2,r1,#2; STR/LDR; CMP; SWI. */
+    /* Arithmetic, scalar memory, condition evaluation, MUL/MLA,
+       STMIA writeback, LDMIA writeback, then SWI. */
     const uint32_t program[] = {
-        0xe3a00007u, 0xe2801005u, 0xe2512002u,
-        0xe5832000u, 0xe5934000u, 0xe354000au,
-        0x1a000000u, 0xef000000u
+        0xe3a00007u, /* MOV r0,#7 */
+        0xe2801005u, /* ADD r1,r0,#5 */
+        0xe2512002u, /* SUBS r2,r1,#2 */
+        0xe5832000u, /* STR r2,[r3] */
+        0xe5934000u, /* LDR r4,[r3] */
+        0xe354000au, /* CMP r4,#10 */
+        0x1a000000u, /* BNE (not taken) */
+        0xe3a00006u, /* MOV r0,#6 */
+        0xe3a01007u, /* MOV r1,#7 */
+        0xe0020190u, /* MUL r2,r0,r1 */
+        0xe0232190u, /* MLA r3,r0,r1,r2 */
+        0xe8a5000fu, /* STMIA r5!,{r0-r3} */
+        0xe8b60f00u, /* LDMIA r6!,{r8-r11} */
+        0xef000000u  /* SWI */
     };
     for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
         put32(memory, i * 4u, program[i]);
@@ -29,17 +99,26 @@ int main(void) {
     assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
     ddvm_arm32_reset(&cpu, 0);
     cpu.r[3] = 1024;
+    cpu.r[5] = 1200;
+    cpu.r[6] = 1200;
 
     while (!cpu.halted) assert(ddvm_arm32_step(&cpu));
 
-    assert(cpu.r[0] == 7);
-    assert(cpu.r[1] == 12);
-    assert(cpu.r[2] == 10);
+    assert(cpu.r[0] == 6 && cpu.r[1] == 7);
+    assert(cpu.r[2] == 42 && cpu.r[3] == 84);
     assert(cpu.r[4] == 10);
-    assert(cpu.r[15] == 32);
-    assert(cpu.instructions == 8);
+    assert(cpu.r[8] == 6 && cpu.r[9] == 7);
+    assert(cpu.r[10] == 42 && cpu.r[11] == 84);
+    assert(cpu.r[5] == 1216 && cpu.r[6] == 1216);
+    assert(cpu.r[15] == 56 && cpu.instructions == 14);
     assert((cpu.cpsr & DDVM_ARM32_Z) != 0);
-    assert(memory[1024] == 10 && memory[1025] == 0);
+    assert(get32(memory, 1024) == 10);
+    assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
+    assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
+
+    test_block_addressing();
+    test_rejects_wrapped_block_range();
+
     puts("DDVM ARM32 core tests: PASS");
     return 0;
 }

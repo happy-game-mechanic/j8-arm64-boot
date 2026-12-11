@@ -42,9 +42,6 @@ patch(
     "J8MEM SMEM["
 )
 
-    "J8MEM SMEM["
-)
-
 patch(
     "platform/msm_shared/smem_ptable.c",
     """\t\t\tif ((ptn_entry.start & (MB-1)) == 0)

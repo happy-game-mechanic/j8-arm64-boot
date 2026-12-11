@@ -80,13 +80,15 @@ static void test_mode_banking_and_mrs_msr(void) {
     cpu.r[13] = 0x1300u;
     cpu.r[14] = 0x13e0u;
     cpu.r[8] = 0x8888u;
-    put32(memory, 0, 0xe321f010u); /* MSR CPSR_c,#User */
-    put32(memory, 4, 0xef000000u); /* SWI back into banked SVC mode */
+    put32(memory, 0, 0xe321f011u); /* MSR CPSR_c,#FIQ */
+    put32(memory, 4, 0xe321f013u); /* MSR CPSR_c,#SVC */
     put32(memory, 8, 0xe10f0000u); /* MRS r0,CPSR */
     assert(ddvm_arm32_step(&cpu));
-    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
-    cpu.r[13] = 0x1000u;
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_FIQ);
+    assert(cpu.r[8] == 0u);
     cpu.r[8] = 0xaaaa;
+    cpu.r[13] = 0xf1300u;
+    cpu.r[14] = 0xf13e0u;
     cpu.r[15] = 4;
     assert(ddvm_arm32_step(&cpu));
     assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);

@@ -70,6 +70,7 @@ typedef struct {
     uint32_t spsr[6];
     uint32_t banked[6][7];
     ddvm_memory_bus bus;
+    struct { uint32_t kind; uint32_t access; uint32_t virtual_address; uint32_t fsr; } mmu_fault;
     bool halted;
     uint64_t instructions;
 } ddvm_arm32;

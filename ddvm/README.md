@@ -35,3 +35,10 @@ make test
 ```
 
 The core is portable C and is intended to be reused by the Android NDK/JNI layer. Android packaging will be integrated separately using the existing WebGL Audacity Gradle/NDK setup as a reference; that repository is not modified.
+
+
+## Milestone 6: ARMv7 short-descriptor MMU foundation
+
+The separate MMU layer implements 1 MB section mappings through TTBR0 with TTBCR.N=0. It performs L1 descriptor reads through the guest physical bus, virtual-to-physical address formation, DACR domain checks, AP[2:0] privileged/user read-write permissions, section XN enforcement, and section translation (FSR 0x5), domain (0x9), permission (0xD), and external table-walk bus (0xC) fault reporting. MMU-disabled operation is identity translation. The CPU wrapper routes fetch faults to Prefetch Abort and data faults to Data Abort while retaining the fault record.
+
+This is a constrained subset, not a complete ARMv7-A MMU: TTBR1 selection and TTBCR.N other than zero, coarse/L2 page tables, large/small pages, supersections, AFE, TLBs, caches, WXN, LPAE, and automatic integration into all interpreter fetch/load/store paths remain unimplemented. Unsupported L1 descriptor types are reported as translation faults.

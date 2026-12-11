@@ -1,4 +1,5 @@
 #include "arm32.h"
+#include "mmu.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -213,6 +214,48 @@ static void test_cpu_bus_faults_enter_abort(void) {
     assert(cpu.bus.fault.access == DDVM_ACCESS_FETCH);
 }
 
+
+static void test_mmu_sections(void) {
+ static uint8_t mem[0x20000]; ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault f; uint32_t pa=0;
+ const uint32_t va=0x12345678u,table=0x4000u,domain=3u,l1=table+((va>>20)*4u);
+ memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+ assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+ m.enabled=true;m.ttbr0=table;m.dacr=1u<<(domain*2u);
+ put32(mem,l1,0x80000000u|2u|(domain<<5)|(1u<<10));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(pa==(0x80000000u|(va&0xfffffu)));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,true,&pa,&f));
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_PERMISSION&&f.fsr==0xdu);
+ put32(mem,l1,0x81000000u|2u|(domain<<5)|(2u<<10));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&f));
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
+ put32(mem,l1,0x82000000u|2u|(1u<<4)|(domain<<5)|(3u<<10));
+ m.dacr=3u<<(domain*2u);
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_FETCH,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_PERMISSION);
+ m.dacr=0;
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_DOMAIN&&f.fsr==0x9u);
+ put32(mem,l1,0);m.dacr=1u<<(domain*2u);
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_TRANSLATION&&f.fsr==0x5u);
+ m.enabled=false;
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
+ assert(pa==va&&f.kind==DDVM_MMU_FAULT_NONE);
+}
+static void test_mmu_abort_routing(void) {
+ static uint8_t mem[0x20000];ddvm_arm32 cpu;ddvm_mmu m={0};uint32_t pa=0;
+ const uint32_t va=0x00400000u,table=0x4000u,l1=table+((va>>20)*4u);
+ memset(mem,0,sizeof(mem));assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+ ddvm_arm32_reset(&cpu,0x100u);m.enabled=true;m.ttbr0=table;m.dacr=1u;put32(mem,l1,0);
+ assert(!ddvm_mmu_access_cpu(&cpu,&m,&cpu.bus,va,DDVM_MMU_FETCH,true,0x100u,&pa));
+ assert(cpu.r[15]==0x0cu&&cpu.r[14]==va+4u&&cpu.mmu_fault.fsr==0x5u);
+ ddvm_arm32_reset(&cpu,0x200u);
+ assert(!ddvm_mmu_access_cpu(&cpu,&m,&cpu.bus,va,DDVM_MMU_READ,true,0x200u,&pa));
+ assert(cpu.r[15]==0x10u&&cpu.r[14]==0x208u&&cpu.mmu_fault.fsr==0x5u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -272,6 +315,8 @@ int main(void) {
     test_exception_vectors_and_irq_masking();
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
+    test_mmu_sections();
+    test_mmu_abort_routing();
 
     puts("DDVM ARM32 core tests: PASS");
     return 0;

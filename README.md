@@ -1,2 +1,84 @@
-# j8-arm64-boot
-Experimental ARM64 bare-metal bootloader and minimal OS for the Samsung Galaxy J8 (SM-J810GF, Qualcomm Snapdragon 450). Starting with a 64-bit Hello World prototype, then developing hardware initialization, USB storage support, and a simple reboot interface.
+# DroidDiag Virtual Machine (DDVM)
+
+DDVM is a project-owned virtual machine. Its guest architecture is **ARM32 / AArch32**. The initial implementation is a portable C11 instruction interpreter; it does not depend on QEMU.
+
+## Milestone 1: ARM32 CPU interpreter
+
+The first core supports a deliberately small A32 subset:
+
+- ARM condition-code evaluation.
+- Data-processing operations: AND, EOR, SUB, ADD, TST, TEQ, CMP, ORR, MOV, BIC and MVN.
+- Immediate operands and common immediate/register barrel shifts.
+- B and BL branches.
+- Single byte/word loads and stores with immediate or shifted-register offsets.
+- SWI/SVC exception entry at vector `0x08`, saving CPSR and banked return state.
+- User/System, FIQ, IRQ, Supervisor, Abort and Undefined register banking.
+- MRS/MSR CPSR/SPSR field access with basic privilege checks.
+- `MOVS PC,LR` exception return for a valid saved mode.
+- Undefined Instruction, IRQ, Prefetch Abort and Data Abort entry helpers with A32 vectors, banked LR/SPSR state and IRQ masking semantics.
+- IRQ injection is gated by CPSR.I; exception helpers preserve the FIQ mask bit.
+- Bounds/alignment checks for guest instruction and data memory.
+
+Unsupported instruction encodings enter Undefined mode. The interpreter currently has one flat RAM array, little-endian accesses, User-mode reset and partial privileged-mode/SVC support; no MMU, coprocessors, or hardware devices. IRQ, Abort and Undefined exceptions can be entered through explicit injection APIs; unrecognized instruction encodings enter Undefined mode. Automatic bus-fault-to-Abort conversion, FIQ injection, precise asynchronous timing and full architectural corner cases remain future work. This is a CPU-core milestone, not yet a bootable PC or Linux-capable machine.
+
+## Milestone 5: guest memory bus
+
+The CPU now uses a guest physical-address bus with up to 16 non-overlapping regions. RAM and callback-backed MMIO are mapped separately; each region has read, write and execute permissions. Bus faults record kind, access type, address and width. Instruction-fetch faults enter Prefetch Abort; scalar data-transfer faults enter Data Abort. The legacy initializer maps its supplied buffer as flat RWX RAM for compatibility. This remains a simple physical bus: no MMU, caches, DMA, or device models are included. Multi-register transfer ranges are checked before transfer to avoid partial RAM updates on an unmapped range.
+
+## Build and test
+
+On Termux or a Linux host with a C11 compiler:
+
+```sh
+cd ddvm
+make test
+```
+
+The core is portable C and is intended to be reused by the Android NDK/JNI layer. Android packaging will be integrated separately using the existing WebGL Audacity Gradle/NDK setup as a reference; that repository is not modified.
+
+
+## Milestone 6: ARMv7 short-descriptor MMU foundation
+
+The separate MMU layer implements 1 MB section mappings through TTBR0 with TTBCR.N=0. It performs L1 descriptor reads through the guest physical bus, virtual-to-physical address formation, DACR domain checks, AP[2:0] privileged/user read-write permissions, section XN enforcement, and section translation (FSR 0x5), domain (0x9), permission (0xD), and external table-walk bus (0xC) fault reporting. MMU-disabled operation is identity translation. The CPU wrapper routes fetch faults to Prefetch Abort and data faults to Data Abort while retaining the fault record.
+
+This is a constrained subset, not a complete ARMv7-A MMU: TTBR1 selection and TTBCR.N other than zero, coarse/L2 page tables, large/small pages, supersections, AFE, TLBs, caches, WXN, LPAE, and automatic integration into all interpreter fetch/load/store paths remain unimplemented. Unsupported L1 descriptor types are reported as translation faults.
+
+
+## Milestone 7: CPU pipeline MMU integration
+
+The ARM32 interpreter now owns MMU enable/configuration state (TTBR0, TTBCR and DACR). Instruction fetches, scalar byte/word loads and stores, and individual LDM/STM transfers translate virtual addresses through the section MMU before physical-bus access. Translation faults are retained in the CPU fault record and the existing fetch/data-abort paths enter the architectural exception vectors. MMU-disabled operation remains identity-mapped. This integration inherits the Milestone 6 subset limitations: TTBR0 with TTBCR.N=0 and 1 MB sections only; no L2 page tables, TLB, cache, or complete ARMv7-A system-control register model.
+
+
+## Milestone 8: coarse tables and 4 KB small pages
+
+The short-descriptor MMU now supports L1 coarse page-table descriptors and L2 4 KB small-page descriptors alongside existing 1 MB sections. Small-page translations use the L1 coarse-table base, the 8-bit L2 index, the 4 KB physical page base, per-page AP[2:0] permissions, and the small-page XN descriptor type. Page translation, domain, permission, and external L2 table-walk faults report short-descriptor FSR status values 0x7, 0xB, 0xF, and 0xE respectively. Section fault status values remain 0x5, 0x9, and 0xD. Large pages, supersections, TTBR1, TLBs, caches, AFE, WXN, and LPAE remain unsupported.
+
+
+## Milestone 9: TTBR0/TTBR1 selection and system-control enable
+
+The short-descriptor MMU implements TTBCR.N values 0–7 for selecting TTBR0 versus TTBR1. TTBR0 table sizing, base alignment, and first-level index width follow N; TTBR1 uses a 16 KB-aligned table and the full VA[31:20] index. N=0 always selects TTBR0. Unsupported TTBCR fields, including EAE and translation-table-walk-disable controls, are rejected as configuration faults. The CPU state exposes SCTLR.M and SCTLR.A definitions; SCTLR.M enables MMU translation, while the legacy mmu_enabled flag remains a compatibility override. SCTLR.A alignment-fault behavior and other SCTLR functions remain unimplemented.
+
+
+## Milestone 10: SCTLR.A alignment faults
+
+The implemented SCTLR.A control checks alignment for supported word scalar loads/stores and LDM/STM accesses before translation or bus access. Alignment faults enter Data Abort, record the faulting virtual address, and report short-descriptor FSR status 0x1; store faults also set WnR (bit 11). Byte accesses are unaffected. With SCTLR.A clear, the existing physical-bus alignment behavior is unchanged. Halfword/doubleword instructions, unaligned-access emulation, and a complete SCTLR model remain outside this milestone.
+
+
+## Milestone 11: CP15 system-control register interface
+
+The ARM-state interpreter implements privileged CP15 MRC/MCR transfers for SCTLR (c1,c0,0), TTBR0/TTBR1/TTBCR (c2,c0,op2 0/1/2), and DACR (c3,c0,0). SCTLR writes currently model M and A only and clear the legacy host-side MMU override so guest SCTLR.M controls translation. MRC reads DFSR/IFSR (c5,c0,op2 0/1) and DFAR/IFAR (c6,c0,op2 0/2) from retained MMU fault state; fault registers are read-only in this subset. User-mode CP15 access and unsupported register tuples enter Undefined mode. MRC to r15 updates NZCV only. Cache, TLB maintenance, identification, and other CP15 registers remain unsupported.
+
+
+## Milestone 12: exception and fault-register integration
+
+CPU-side alignment faults now update DFSR/DFAR or IFSR/IFAR consistently. Failed guest physical-bus accesses are retained as synchronous external-abort status 0x8, with WnR set for data writes; the recorded FAR remains the guest virtual address while the bus fault separately retains the physical bus address. Instruction-fetch alignment and bus failures populate IFSR/IFAR before Prefetch Abort entry. Translation-table-walk failures retain their existing short-descriptor external-walk status values. CP15 reads expose the most recent corresponding fault. This remains a simplified synchronous fault model; asynchronous/external signaling and full ARM fault-status encodings are not modeled.
+
+
+## Milestone 13: timer and interrupt-controller foundation
+
+Added a programmable 32-bit one-shot virtual timer and a 32-line level-sensitive interrupt controller. Timer MMIO registers expose COUNT, COMPARE, CONTROL (enable and IRQ enable), and write-one-to-clear STATUS. Interrupt-controller MMIO exposes ENABLE, PENDING (write-one-to-set), and ACK (write-one-to-clear). The host scheduler advances the timer with `ddvm_timer_tick`; reaching COMPARE raises its configured IRQ. The host synchronizes the controller output to the CPU with `ddvm_arm32_set_irq_line`. Each CPU step injects an asserted unmasked IRQ before instruction fetch; CPSR.I masks delivery and the existing exception-return path resumes execution. This is a deterministic device foundation, not a cycle-accurate ARM generic timer or GIC: priority, FIQ, and nested-interrupt support are absent.
+
+
+## Milestone 14: memory-mapped UART console
+
+Added a DDVM-defined 16-byte UART register window. DATA is byte-wide: guest writes call a host transmit callback, and host input is supplied through `ddvm_uart_receive` into a one-byte receive holding register. STATUS reports RX-ready and TX-ready; CONTROL enables the receive interrupt; IRQ_STATUS reports and clears the RX event. Reading DATA consumes the received byte and deasserts that event. Register accesses must be byte-wide. This is a minimal console device ABI, not a full 16550 UART; baud timing, FIFOs, framing, modem control, and transmit interrupts are not modeled.

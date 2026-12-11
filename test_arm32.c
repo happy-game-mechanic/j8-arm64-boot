@@ -1,0 +1,637 @@
+#include "arm32.h"
+#include "mmu.h"
+#include "devices.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+static void put32(uint8_t *m, unsigned a, uint32_t v) {
+    m[a] = (uint8_t)v;
+    m[a + 1] = (uint8_t)(v >> 8);
+    m[a + 2] = (uint8_t)(v >> 16);
+    m[a + 3] = (uint8_t)(v >> 24);
+}
+
+static uint32_t get32(const uint8_t *m, unsigned a) {
+    return (uint32_t)m[a] | ((uint32_t)m[a + 1] << 8) |
+           ((uint32_t)m[a + 2] << 16) | ((uint32_t)m[a + 3] << 24);
+}
+
+static void test_block_addressing(void) {
+    static const struct {
+        unsigned pre;
+        unsigned up;
+        uint32_t start;
+        uint32_t final_base;
+    } modes[] = {
+        {0, 1, 1024, 1032}, /* IA */
+        {1, 1, 1028, 1032}, /* IB */
+        {0, 0, 1020, 1016}, /* DA */
+        {1, 0, 1016, 1016}  /* DB */
+    };
+
+    for (unsigned i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        uint8_t memory[2048] = {0};
+        ddvm_arm32 cpu;
+        assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+        ddvm_arm32_reset(&cpu, 0);
+        cpu.r[4] = 1024;
+        cpu.r[0] = 0x11223344u;
+        cpu.r[1] = 0xaabbccddu;
+
+        const uint32_t stm = 0xe8000000u |
+            (modes[i].pre << 24) | (modes[i].up << 23) |
+            (1u << 21) | (4u << 16) | 3u;
+        put32(memory, 0, stm);
+        assert(ddvm_arm32_step(&cpu));
+        assert(get32(memory, modes[i].start) == 0x11223344u);
+        assert(get32(memory, modes[i].start + 4u) == 0xaabbccddu);
+        assert(cpu.r[4] == modes[i].final_base);
+
+        cpu.r[4] = 1024;
+        cpu.r[0] = 0;
+        cpu.r[1] = 0;
+        put32(memory, 4, stm | (1u << 20)); /* LDM */
+        cpu.r[15] = 4;
+        assert(ddvm_arm32_step(&cpu));
+        assert(cpu.r[0] == 0x11223344u);
+        assert(cpu.r[1] == 0xaabbccddu);
+        assert(cpu.r[4] == modes[i].final_base);
+    }
+}
+
+static void test_rejects_wrapped_block_range(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.r[4] = 0;
+    put32(memory, 0, 0xe9240003u); /* STMDB r4!,{r0,r1}: underflow */
+    assert(!ddvm_arm32_step(&cpu));
+}
+
+
+static void test_mode_banking_and_mrs_msr(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_SVC;
+    cpu.r[13] = 0x1300u;
+    cpu.r[14] = 0x13e0u;
+    cpu.r[8] = 0x8888u;
+    put32(memory, 0, 0xe321f011u); /* MSR CPSR_c,#FIQ */
+    put32(memory, 4, 0xe321f013u); /* MSR CPSR_c,#SVC */
+    put32(memory, 8, 0xe10f0000u); /* MRS r0,CPSR */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_FIQ);
+    assert(cpu.r[8] == 0u);
+    cpu.r[8] = 0xaaaa;
+    cpu.r[13] = 0xf1300u;
+    cpu.r[14] = 0xf13e0u;
+    cpu.r[15] = 4;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+    assert(cpu.r[13] == 0x1300u && cpu.r[14] == 0x13e0u);
+    assert(cpu.r[8] == 0x8888u);
+    cpu.r[15] = 8;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.r[0] & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+}
+
+
+static void test_exception_vectors_and_irq_masking(void) {
+    uint8_t memory[256] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0x40u);
+
+    /* Unimplemented coprocessor encoding takes Undefined vector. */
+    put32(memory, 0x40u, 0xee000010u);
+    cpu.cpsr = DDVM_ARM32_MODE_USR | DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x04u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    assert(cpu.r[14] == 0x44u);
+    assert(cpu.spsr[5] == (DDVM_ARM32_MODE_USR | DDVM_ARM32_C));
+    assert((cpu.cpsr & 0x80u) != 0);
+    assert((cpu.cpsr & 0x40u) == 0);
+
+    ddvm_arm32_reset(&cpu, 0x80u);
+    cpu.cpsr = DDVM_ARM32_MODE_SYS | 0x80u | DDVM_ARM32_V;
+    assert(!ddvm_arm32_raise_irq(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SYS);
+    cpu.cpsr &= ~0x80u;
+    cpu.r[15] = 0x84u;
+    assert(ddvm_arm32_raise_irq(&cpu));
+    assert(cpu.r[15] == 0x18u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
+    assert(cpu.r[14] == 0x88u);
+    assert(cpu.spsr[2] == (DDVM_ARM32_MODE_SYS | DDVM_ARM32_V));
+    assert((cpu.cpsr & 0x80u) != 0 && (cpu.cpsr & 0x40u) == 0);
+
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_USR | DDVM_ARM32_Z;
+    assert(ddvm_arm32_raise_prefetch_abort(&cpu, 0x100u));
+    assert(cpu.r[15] == 0x0cu && cpu.r[14] == 0x104u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.spsr[4] == (DDVM_ARM32_MODE_USR | DDVM_ARM32_Z));
+
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.cpsr = DDVM_ARM32_MODE_SYS | DDVM_ARM32_N;
+    assert(ddvm_arm32_raise_data_abort(&cpu, 0x200u));
+    assert(cpu.r[15] == 0x10u && cpu.r[14] == 0x208u);
+    assert(cpu.spsr[4] == (DDVM_ARM32_MODE_SYS | DDVM_ARM32_N));
+}
+
+
+typedef struct { uint32_t value; unsigned reads; unsigned writes; } test_mmio;
+static bool test_mmio_read(void *context, uint32_t offset, unsigned width,
+                           uint32_t *value) {
+    test_mmio *device = (test_mmio *)context;
+    (void)offset;
+    (void)width;
+    device->reads++;
+    *value = device->value;
+    return true;
+}
+static bool test_mmio_write(void *context, uint32_t offset, unsigned width,
+                            uint32_t value) {
+    test_mmio *device = (test_mmio *)context;
+    (void)offset;
+    (void)width;
+    device->writes++;
+    device->value = value;
+    return true;
+}
+
+static void test_memory_bus_regions_and_faults(void) {
+    uint8_t ram[256] = {0};
+    test_mmio device = {0};
+    ddvm_memory_bus bus;
+    uint32_t value = 0;
+    assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus, 0x1000u, ram, sizeof(ram),
+                            DDVM_MEM_READ | DDVM_MEM_WRITE));
+    assert(ddvm_bus_map_mmio(&bus, 0x2000u, 0x100u,
+                             DDVM_MEM_READ | DDVM_MEM_WRITE,
+                             &device, test_mmio_read, test_mmio_write));
+    assert(!ddvm_bus_map_ram(&bus, 0x1080u, ram, 16u, DDVM_MEM_READ));
+    assert(ddvm_bus_write(&bus, 0x1004u, 4u, 0x12345678u));
+    assert(ddvm_bus_read(&bus, 0x1004u, 4u, DDVM_ACCESS_READ, &value));
+    assert(value == 0x12345678u);
+    assert(!ddvm_bus_read(&bus, 0x1004u, 4u, DDVM_ACCESS_FETCH, &value));
+    assert(bus.fault.kind == DDVM_FAULT_PERMISSION);
+    assert(ddvm_bus_write(&bus, 0x2000u, 4u, 0xaabbccddu));
+    assert(ddvm_bus_read(&bus, 0x2000u, 4u, DDVM_ACCESS_READ, &value));
+    assert(value == 0xaabbccddu && device.reads == 1u && device.writes == 1u);
+    assert(!ddvm_bus_read(&bus, 0x3000u, 4u, DDVM_ACCESS_READ, &value));
+    assert(bus.fault.kind == DDVM_FAULT_UNMAPPED);
+    assert(!ddvm_bus_write(&bus, 0x1001u, 4u, 0u));
+    assert(bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(ddvm_bus_write(&bus, 0x2000u, 4u, 1u));
+}
+
+static void test_cpu_bus_faults_enter_abort(void) {
+    uint8_t ram[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, ram, sizeof(ram)));
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(ram, 0u, 0xe5901000u); /* LDR r1,[r0] */
+    cpu.r[0] = 0x1000u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.r[14] == 8u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_UNMAPPED);
+    assert(cpu.bus.fault.access == DDVM_ACCESS_READ);
+
+    ddvm_arm32_reset(&cpu, 0x1000u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x0cu);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.bus.fault.access == DDVM_ACCESS_FETCH);
+}
+
+
+static void test_sctlr_alignment_faults(void) {
+    uint8_t ram[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, ram, sizeof(ram)));
+
+    put32(ram, 0u, 0xe5901000u); /* LDR r1,[r0] */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.r[14] == 8u);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.virtual_address == 0x1001u);
+    assert(cpu.mmu_fault.fsr == 0x1u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(cpu.bus.fault.address == 0x1001u);
+
+    /* SCTLR.A=0 retains the existing bus-alignment abort path. */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = 0u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert(cpu.bus.fault.kind == DDVM_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_NONE);
+
+    /* A block transfer faults before changing any destination register. */
+    put32(ram, 0u, 0xe8920003u); /* LDMIA r2,{r0,r1} */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[2] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x10u);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.virtual_address == 0x1001u);
+    assert(cpu.mmu_fault.fsr == 0x1u);
+
+    /* Store alignment faults set DFSR.WnR (bit 11). */
+    put32(ram, 0u, 0xe5801000u); /* STR r1,[r0] */
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 0x1001u;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_A;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_ALIGNMENT);
+    assert(cpu.mmu_fault.fsr == (0x1u | (1u << 11)));
+}
+static void test_sctlr_m_enables_mmu_for_block_transfers(void) {
+    static uint8_t mem[0x500000];
+    ddvm_arm32 cpu;
+    const uint32_t table=0x4000u, va_code=0x00100000u, pa_code=0x00200000u;
+    const uint32_t va_data=0x00700000u, pa_data=0x00400000u;
+    memset(mem,0,sizeof(mem));
+    assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+    put32(mem,table+((va_code>>20)*4u),(pa_code&0xfff00000u)|2u|(3u<<10));
+    put32(mem,table+((va_data>>20)*4u),(pa_data&0xfff00000u)|2u|(3u<<10));
+    put32(mem,pa_code,0xe8920003u); /* LDMIA r2,{r0,r1} */
+    put32(mem,pa_data,0x11223344u);
+    put32(mem,pa_data+4u,0x55667788u);
+    cpu.mmu_sctlr=DDVM_ARM32_SCTLR_M;
+    cpu.mmu_ttbr0=table;
+    cpu.mmu_dacr=1u;
+    ddvm_arm32_reset(&cpu,va_code);
+    cpu.r[2]=va_data;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0]==0x11223344u && cpu.r[1]==0x55667788u);
+    assert(cpu.r[15]==va_code+4u);
+    assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_USR);
+}
+static void test_mmu_ttbr_selection_and_n_alignment(void) {
+    static uint8_t mem[0x20000];
+    ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
+    const uint32_t va0=0x3ff12345u, va1=0x40012345u;
+    const uint32_t ttbr0=0x5000u, ttbr1=0x8000u;
+    const uint32_t l10=ttbr0+0x3ffu*4u, l11=ttbr1+0x400u*4u;
+    memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+    m.enabled=true; m.ttbcr=2u; m.ttbr0=ttbr0|0xfffu; m.ttbr1=ttbr1|0x3fffu; m.dacr=1u;
+    put32(mem,l10,0x00a00000u|2u|(3u<<10));
+    put32(mem,l11,0x00b00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,va0,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00a00000u|(va0&0xfffffu)));
+    assert(ddvm_mmu_translate(&m,&bus,va1,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00b00000u|(va1&0xfffffu)));
+    /* N=1: 8KB TTBR0 table, with VA[30:20] as its index. */
+    m.ttbcr=1u; m.ttbr0=0x6000u|0x1fffu;
+    put32(mem,0x6000u+0x7ffu*4u,0x00c00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,0x7ff00000u,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==0x00c00000u);
+    /* N=0: TTBR1 is disabled and TTBR0 returns to 16KB alignment. */
+    m.ttbcr=0u; m.ttbr0=0x4000u; m.ttbr1=0x8000u;
+    put32(mem,0x4000u+0x400u*4u,0x00d00000u|2u|(3u<<10));
+    assert(ddvm_mmu_translate(&m,&bus,va1,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(0x00d00000u|(va1&0xfffffu)));
+}
+static void test_mmu_sections(void) {
+ static uint8_t mem[0x20000]; ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault f; uint32_t pa=0;
+ const uint32_t va=0x12345678u,table=0x4000u,domain=3u,l1=table+((va>>20)*4u);
+ memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+ assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+ m.enabled=true;m.ttbr0=table;m.dacr=1u<<(domain*2u);
+ put32(mem,l1,0x80000000u|2u|(domain<<5)|(1u<<10));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(pa==(0x80000000u|(va&0xfffffu)));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,true,&pa,&f));
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_PERMISSION&&f.fsr==0xdu);
+ put32(mem,l1,0x81000000u|2u|(domain<<5)|(2u<<10));
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&f));
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
+ put32(mem,l1,0x82000000u|2u|(1u<<4)|(domain<<5)|(3u<<10));
+ m.dacr=3u<<(domain*2u);
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_FETCH,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_PERMISSION);
+ m.dacr=0;
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_DOMAIN&&f.fsr==0x9u);
+ put32(mem,l1,0);m.dacr=1u<<(domain*2u);
+ assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&f));
+ assert(f.kind==DDVM_MMU_FAULT_TRANSLATION&&f.fsr==0x5u);
+ m.enabled=false;
+ assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&f));
+ assert(pa==va&&f.kind==DDVM_MMU_FAULT_NONE);
+}
+
+static void test_mmu_small_pages(void) {
+    static uint8_t mem[0x20000];
+    ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault fault; uint32_t pa=0;
+    const uint32_t va=0x12345abcu, table=0x4000u, l2table=0x9000u, phys=0xa000u;
+    const uint32_t l1=table+((va>>20)&0xfffu)*4u;
+    const uint32_t l2=l2table+((va>>12)&0xffu)*4u;
+    memset(mem,0,sizeof(mem)); assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus,0,mem,sizeof(mem),DDVM_MEM_READ|DDVM_MEM_WRITE));
+    m.enabled=true;m.ttbr0=table;m.dacr=1u;
+    put32(mem,l1,(l2table&0xfffffc00u)|1u); /* coarse table, domain 0 */
+    put32(mem,l2,(phys&0xfffff000u)|(3u<<4)|2u); /* small page, AP=011 */
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(pa==(phys|(va&0xfffu)));
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&fault));
+    /* AP=010: user read-only, privileged read/write. */
+    put32(mem,l2,(phys&0xfffff000u)|(2u<<4)|2u);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,false,&pa,&fault));
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,false,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_PERMISSION&&fault.fsr==0xfu);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_WRITE,true,&pa,&fault));
+    /* XN small page descriptor. */
+    put32(mem,l2,(phys&0xfffff000u)|(3u<<4)|3u);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_FETCH,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_PERMISSION&&fault.fsr==0xfu);
+    assert(ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    /* Domain denial is a page-domain fault. */
+    m.dacr=0;
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_DOMAIN&&fault.fsr==0xbu);
+    /* Missing L2 descriptor is a page-translation fault. */
+    m.dacr=1u;put32(mem,l2,0);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_TRANSLATION&&fault.fsr==0x7u);
+    /* A coarse descriptor with an inaccessible L2 table reports external walk fault. */
+    put32(mem,l1,0x30000u|1u);
+    assert(!ddvm_mmu_translate(&m,&bus,va,DDVM_MMU_READ,true,&pa,&fault));
+    assert(fault.kind==DDVM_MMU_FAULT_EXTERNAL&&fault.fsr==0xeu);
+}
+
+static void test_cpu_mmu_pipeline(void) {
+    static uint8_t mem[0x500000];
+    ddvm_arm32 cpu;
+    const uint32_t table = 0x4000u;
+    const uint32_t va_code = 0x00100000u;
+    const uint32_t pa_code = 0x00200000u;
+    const uint32_t va_data = 0x00300000u;
+    const uint32_t pa_data = 0x00400000u;
+    memset(mem, 0, sizeof(mem));
+    assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
+    /* Map code and data sections, privileged RWX / user RW, using domain 0. */
+    put32(mem, table + ((va_code >> 20) * 4u),
+          (pa_code & 0xfff00000u) | 2u | (3u << 10));
+    put32(mem, table + ((va_data >> 20) * 4u),
+          (pa_data & 0xfff00000u) | 2u | (3u << 10));
+    put32(mem, pa_code, 0xe5901000u); /* LDR r1,[r0] */
+    put32(mem, pa_code + 4u, 0xe5802004u); /* STR r2,[r0,#4] */
+    put32(mem, pa_data, 0x1234abcdu);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u; /* domain 0 client */
+    ddvm_arm32_reset(&cpu, va_code);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u;
+    cpu.r[0] = va_data;
+    cpu.r[2] = 0xfeedbeefu;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == 0x1234abcdu);
+    assert(cpu.r[15] == va_code + 4u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(get32(mem, pa_data + 4u) == 0xfeedbeefu);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_NONE);
+    /* An unmapped virtual fetch must enter Prefetch Abort and retain FAR/FSR. */
+    ddvm_arm32_reset(&cpu, 0x00500000u);
+    cpu.mmu_enabled = true;
+    cpu.mmu_ttbr0 = table;
+    cpu.mmu_dacr = 1u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x0cu);
+    assert(cpu.mmu_fault.virtual_address == 0x00500000u);
+    assert(cpu.mmu_fault.fsr == 0x5u);
+}
+
+static void test_mmu_abort_routing(void) {
+ static uint8_t mem[0x20000];ddvm_arm32 cpu;ddvm_mmu m={0};uint32_t pa=0;
+ const uint32_t va=0x00400000u,table=0x4000u,l1=table+((va>>20)*4u);
+ memset(mem,0,sizeof(mem));assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+ ddvm_arm32_reset(&cpu,0x100u);m.enabled=true;m.ttbr0=table;m.dacr=1u;put32(mem,l1,0);
+ assert(!ddvm_mmu_access_cpu(&cpu,&m,&cpu.bus,va,DDVM_MMU_FETCH,true,0x100u,&pa));
+ assert(cpu.r[15]==0x0cu&&cpu.r[14]==va+4u&&cpu.mmu_fault.fsr==0x5u);
+ ddvm_arm32_reset(&cpu,0x200u);
+ assert(!ddvm_mmu_access_cpu(&cpu,&m,&cpu.bus,va,DDVM_MMU_READ,true,0x200u,&pa));
+ assert(cpu.r[15]==0x10u&&cpu.r[14]==0x208u&&cpu.mmu_fault.fsr==0x5u);
+}
+
+
+static void test_cp15_system_control(void) {
+    uint8_t mem[0x5000]={0}; ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+    ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
+    put32(mem,0u,0xee025f10u); /* MCR r5 -> TTBR0 */
+    put32(mem,4u,0xee026f30u); /* MCR r6 -> TTBR1 */
+    put32(mem,8u,0xee027f50u); /* MCR r7 -> TTBCR */
+    put32(mem,12u,0xee038f10u); /* MCR r8 -> DACR */
+    put32(mem,16u,0xee010f10u); /* MCR SCTLR; enables MMU */
+    put32(mem,20u,0xee111f10u); /* MRC SCTLR -> r1 */
+    put32(mem,24u,0xee152f10u); /* MRC DFSR -> r2 */
+    put32(mem,0x4000u,2u|(3u<<10)); /* identity section keeps following fetches mapped */
+    cpu.r[0]=DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A|0x100u;
+    cpu.r[5]=0x4000u; cpu.r[6]=0x8000u; cpu.r[7]=1u; cpu.r[8]=0x55u; cpu.mmu_dfsr=0xdu;
+    for(unsigned i=0;i<7u;i++)assert(ddvm_arm32_step(&cpu));
+    assert(cpu.mmu_sctlr==(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A));
+    assert(!cpu.mmu_enabled && cpu.mmu_ttbr0==0x4000u && cpu.mmu_ttbr1==0x8000u);
+    assert(cpu.mmu_ttbcr==1u && cpu.mmu_dacr==0x55u);
+    assert(cpu.r[1]==(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A));
+    assert(cpu.r[2]==0xdu);
+    ddvm_arm32_reset(&cpu,0u); put32(mem,0u,0xee111f10u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==4u && (cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_UND);
+    ddvm_arm32_reset(&cpu,0u); cpu.cpsr=DDVM_ARM32_MODE_SVC;
+    put32(mem,0u,0xee111f30u); /* unsupported c1,c1,1 */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==4u && (cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_UND);
+}
+
+
+static void test_cp15_fault_register_integration(void) {
+    uint8_t mem[128]={0}; ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
+
+    /* Unmapped data read: Data Abort and external-abort DFSR/DFAR. */
+    ddvm_arm32_reset(&cpu,0u);
+    put32(mem,0u,0xe5901000u); /* LDR r1,[r0] */
+    cpu.r[0]=0x1000u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==0x10u);
+    assert(cpu.mmu_dfsr==0x8u && cpu.mmu_dfar==0x1000u);
+    assert(cpu.mmu_fault.kind==DDVM_MMU_FAULT_EXTERNAL);
+    assert(cpu.mmu_fault.access==DDVM_MMU_READ);
+    put32(mem,0x10u,0xee152f10u); /* MRC DFSR -> r2 */
+    put32(mem,0x14u,0xee163f10u); /* MRC DFAR -> r3 */
+    assert(ddvm_arm32_step(&cpu) && ddvm_arm32_step(&cpu));
+    assert(cpu.r[2]==0x8u && cpu.r[3]==0x1000u);
+
+    /* Unmapped data write sets DFSR.WnR. */
+    ddvm_arm32_reset(&cpu,0u);
+    put32(mem,0u,0xe5801000u); /* STR r1,[r0] */
+    cpu.r[0]=0x1000u; cpu.r[1]=0x1234u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.mmu_dfsr==0x808u && cpu.mmu_dfar==0x1000u);
+
+    /* An unmapped instruction fetch records IFSR/IFAR. */
+    ddvm_arm32_reset(&cpu,0x1000u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==0x0cu);
+    assert(cpu.mmu_ifsr==0x8u && cpu.mmu_ifar==0x1000u);
+    assert(cpu.mmu_fault.kind==DDVM_MMU_FAULT_EXTERNAL);
+
+    /* SCTLR.A alignment abort updates the CP15 data-fault pair. */
+    ddvm_arm32_reset(&cpu,0u);
+    put32(mem,0u,0xe5901000u); /* LDR r1,[r0] */
+    cpu.mmu_sctlr=DDVM_ARM32_SCTLR_A;
+    cpu.r[0]=0x101u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15]==0x10u);
+    assert(cpu.mmu_dfsr==0x1u && cpu.mmu_dfar==0x101u);
+
+}
+
+
+static void test_timer_irq_controller_and_cpu_delivery(void) {
+ uint8_t memory[256]={0};ddvm_arm32 cpu;ddvm_irq_controller ic;ddvm_virtual_timer timer;
+ assert(ddvm_arm32_init(&cpu,memory,sizeof(memory)));ddvm_irqc_init(&ic);
+ ddvm_timer_init(&timer,&ic,3u);assert(ddvm_devices_map(&cpu.bus,&timer,&ic,0x1000u,0x2000u));
+ assert(ddvm_bus_write(&cpu.bus,0x1004u,4u,5u));
+ assert(ddvm_bus_write(&cpu.bus,0x1008u,4u,DDVM_TIMER_ENABLE|DDVM_TIMER_IRQ_ENABLE));
+ assert(ddvm_irqc_set_enabled(&ic,3u,true));
+ ddvm_timer_tick(&timer,4u);assert(!ddvm_irqc_irq_asserted(&ic));
+ ddvm_timer_tick(&timer,1u);assert(timer.status&DDVM_TIMER_STATUS_IRQ);assert(ddvm_irqc_irq_asserted(&ic));
+ ddvm_arm32_reset(&cpu,0u);cpu.cpsr=DDVM_ARM32_MODE_SVC;
+ ddvm_arm32_set_irq_line(&cpu,ddvm_irqc_irq_asserted(&ic));put32(memory,0u,0xe1a00000u);
+ assert(ddvm_arm32_step(&cpu));assert(cpu.r[15]==0x18u);
+ assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_IRQ);
+ assert(cpu.r[14]==4u);assert(cpu.spsr[2]==DDVM_ARM32_MODE_SVC);
+ assert(ddvm_bus_write(&cpu.bus,0x2008u,4u,UINT32_C(1)<<3));
+ assert(!ddvm_irqc_irq_asserted(&ic));ddvm_arm32_set_irq_line(&cpu,false);
+ put32(memory,0x18u,0xe25ef004u); /* SUBS pc,lr,#4: architectural IRQ return */
+ assert(ddvm_arm32_step(&cpu));
+ assert(cpu.r[15]==0u);assert((cpu.cpsr&DDVM_ARM32_MODE_MASK)==DDVM_ARM32_MODE_SVC);
+}
+
+
+typedef struct { uint8_t bytes[16]; size_t count; } uart_capture;
+static bool capture_uart_tx(void *context,uint8_t value) {
+ uart_capture *c=context;if(!c||c->count>=sizeof(c->bytes))return false;
+ c->bytes[c->count++]=value;return true;
+}
+static void test_uart_mmio_console_and_irq(void) {
+ uint8_t memory[256]={0};ddvm_arm32 cpu;ddvm_irq_controller ic;ddvm_uart uart;
+ uart_capture capture={{0},0};
+ assert(ddvm_arm32_init(&cpu,memory,sizeof(memory)));ddvm_irqc_init(&ic);
+ ddvm_uart_init(&uart,&ic,5u,&capture,capture_uart_tx);
+ assert(ddvm_uart_map(&cpu.bus,&uart,0x3000u));
+ assert(ddvm_bus_write(&cpu.bus,0x3000u,1u,'D'));
+ assert(ddvm_bus_write(&cpu.bus,0x3000u,1u,'D'));
+ assert(capture.count==2u&&capture.bytes[0]=='D'&&capture.bytes[1]=='D');
+ assert(ddvm_bus_write(&cpu.bus,0x3008u,1u,DDVM_UART_CONTROL_RX_IRQ));
+ assert(ddvm_irqc_set_enabled(&ic,5u,true));
+ assert(ddvm_uart_receive(&uart,'X'));assert(!ddvm_uart_receive(&uart,'Y'));
+ assert(ddvm_irqc_irq_asserted(&ic));uint32_t value=0;
+ assert(ddvm_bus_read(&cpu.bus,0x3004u,1u,DDVM_ACCESS_READ,&value));
+ assert(value==(DDVM_UART_STATUS_RX_READY|DDVM_UART_STATUS_TX_READY));
+ assert(ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value));
+ assert(value=='X'&&!uart.rx_ready);assert(!ddvm_irqc_irq_asserted(&ic));
+ assert(ddvm_bus_read(&cpu.bus,0x3000u,1u,DDVM_ACCESS_READ,&value)&&value==0u);
+ assert(!ddvm_bus_read(&cpu.bus,0x3004u,4u,DDVM_ACCESS_READ,&value));
+ assert(cpu.bus.fault.kind==DDVM_FAULT_DEVICE);
+}
+
+int main(void) {
+    uint8_t memory[4096];
+    memset(memory, 0, sizeof(memory));
+
+    /* Arithmetic, scalar memory, condition evaluation, MUL/MLA,
+       STMIA writeback, LDMIA writeback, then SWI. */
+    const uint32_t program[] = {
+        0xe3a00007u, /* MOV r0,#7 */
+        0xe2801005u, /* ADD r1,r0,#5 */
+        0xe2512002u, /* SUBS r2,r1,#2 */
+        0xe5832000u, /* STR r2,[r3] */
+        0xe5934000u, /* LDR r4,[r3] */
+        0xe354000au, /* CMP r4,#10 */
+        0x1a000000u, /* BNE (not taken) */
+        0xe3a00006u, /* MOV r0,#6 */
+        0xe3a01007u, /* MOV r1,#7 */
+        0xe0020190u, /* MUL r2,r0,r1 */
+        0xe0232190u, /* MLA r3,r0,r1,r2 */
+        0xe8a5000fu, /* STMIA r5!,{r0-r3} */
+        0xe8b60f00u, /* LDMIA r6!,{r8-r11} */
+        0xef000000u  /* SWI */
+    };
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+        put32(memory, i * 4u, program[i]);
+
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0);
+    cpu.r[3] = 1024;
+    cpu.r[5] = 1200;
+    cpu.r[6] = 1200;
+
+    for (unsigned i = 0; i < 14u; ++i) assert(ddvm_arm32_step(&cpu));
+
+    assert(cpu.r[0] == 6 && cpu.r[1] == 7);
+    assert(cpu.r[2] == 42 && cpu.r[3] == 84);
+    assert(cpu.r[4] == 10);
+    assert(cpu.r[8] == 6 && cpu.r[9] == 7);
+    assert(cpu.r[10] == 42 && cpu.r[11] == 84);
+    assert(cpu.r[5] == 1216 && cpu.r[6] == 1216);
+    assert(cpu.r[15] == 8 && cpu.instructions == 14);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+    assert(cpu.r[14] == 56);
+    assert((cpu.spsr[3] & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert((cpu.spsr[3] & DDVM_ARM32_Z) != 0);
+    put32(memory, 8, 0xe1b0f00eu); /* MOVS pc,lr */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 56);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert(get32(memory, 1024) == 10);
+    assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
+    assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
+
+    test_mode_banking_and_mrs_msr();
+    test_cp15_system_control();
+    test_cp15_fault_register_integration();
+    test_timer_irq_controller_and_cpu_delivery();
+    test_uart_mmio_console_and_irq();
+    test_block_addressing();
+    test_rejects_wrapped_block_range();
+    test_exception_vectors_and_irq_masking();
+    test_memory_bus_regions_and_faults();
+    test_cpu_bus_faults_enter_abort();
+    test_sctlr_alignment_faults();
+    test_sctlr_m_enables_mmu_for_block_transfers();
+    test_mmu_ttbr_selection_and_n_alignment();
+    test_mmu_sections();
+    test_mmu_small_pages();
+    test_cpu_mmu_pipeline();
+    test_mmu_abort_routing();
+
+    puts("DDVM ARM32 core tests: PASS");
+    return 0;
+}

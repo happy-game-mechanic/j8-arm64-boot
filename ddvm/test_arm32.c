@@ -172,7 +172,7 @@ static void test_memory_bus_regions_and_faults(void) {
     uint32_t value = 0;
     assert(ddvm_bus_init(&bus));
     assert(ddvm_bus_map_ram(&bus, 0x1000u, ram, sizeof(ram),
-                            DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC));
+                            DDVM_MEM_READ | DDVM_MEM_WRITE));
     assert(ddvm_bus_map_mmio(&bus, 0x2000u, 0x100u,
                              DDVM_MEM_READ | DDVM_MEM_WRITE,
                              &device, test_mmio_read, test_mmio_write));

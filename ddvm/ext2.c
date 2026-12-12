@@ -4,6 +4,7 @@
 #define GD_SIZE 32u
 #define COMPAT_JOURNAL 0x0004u
 #define COMPAT_RESIZE_INODE 0x0010u
+#define COMPAT_DIR_INDEX 0x0020u
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0003u
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
@@ -114,7 +115,7 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  c.inode_size<128u||c.inode_size>(1024u<<log)||(c.inode_size&(c.inode_size-1u))||
  c.first_data_block>c.block_count||
  c.reserved_blocks_count>c.block_count-c.first_data_block||c.free_blocks_count>c.block_count||
- c.free_inodes_count>c.inode_count||(c.feature_compat&(COMPAT_JOURNAL|COMPAT_RESIZE_INODE))||reserved_gdt_blocks!=0u||
+ c.free_inodes_count>c.inode_count||(c.feature_compat&(COMPAT_JOURNAL|COMPAT_RESIZE_INODE|COMPAT_DIR_INDEX))||reserved_gdt_blocks!=0u||
  (c.feature_incompat&~INCOMPAT_SUPPORTED)||(c.feature_ro_compat&~RO_SUPPORTED))return false;
  c.block_size=1024u<<log;
  if((c.block_size==1024u&&c.first_data_block!=1u)||(c.block_size!=1024u&&c.first_data_block!=0u)||

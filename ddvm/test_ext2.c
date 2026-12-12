@@ -535,15 +535,21 @@ static void indexed_directory_feature_tests(void){
  tree_make(disk,sizeof disk);p32(disk+1024u+100u,0x00000003u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
- /* DIR_INDEX (htree) changes directory block layout; this reader is linear-only. */
+ /* DIR_INDEX is a COMPAT flag (0x20), not a RO_COMPAT flag. */
+ tree_make(disk,sizeof disk);p32(disk+1024u+92u,0x00000020u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ /* Reject DIR_INDEX combined with otherwise supported sparse-super metadata. */
+ tree_make(disk,sizeof disk);p32(disk+1024u+92u,0x00000020u);
+ p32(disk+1024u+100u,0x00000001u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ /* Unknown RO_COMPAT flags remain rejected independently. */
  tree_make(disk,sizeof disk);p32(disk+1024u+100u,0x00000004u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
- /* Reject a combination containing the unsupported indexed-directory feature. */
- tree_make(disk,sizeof disk);p32(disk+1024u+100u,0x00000005u);
- assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
- assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
 }
+
 static void legacy_directory_entry_format_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  uint32_t ino=0u;size_t written=0u;

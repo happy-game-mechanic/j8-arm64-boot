@@ -475,7 +475,7 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;x[33]=3u;}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
- {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);}
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;

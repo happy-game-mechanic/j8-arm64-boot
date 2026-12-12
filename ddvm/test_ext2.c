@@ -178,7 +178,7 @@ static void inode_allocation_tests(void){
 }
 static void indirect_block_allocation_tests(void){
  uint8_t disk[256u*1024u],out[16];ddvm_block_device dev;ddvm_ext2_fs fs;
- ddvm_ext2_inode *unused;size_t got=0u;
+ size_t got=0u;
  tree_make(disk,sizeof disk);
  uint8_t *inode=disk+5u*1024u+3u*128u;
  p32(inode+4u,13u*1024u);p32(inode+28u,28u);p32(inode+40u+12u*4u,11u);

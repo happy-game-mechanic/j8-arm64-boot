@@ -103,24 +103,21 @@ static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
  if(bit>=f->block_size*8u||!ddvm_ext2_read_block(f,g.block_bitmap,bitmap,sizeof(bitmap)))return false;
  return (bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
 }
-static bool read_pointer_block(const ddvm_ext2_fs*f,uint32_t block,uint32_t*ptrs){
- return block_allocated(f,block)&&ddvm_ext2_read_block(f,block,ptrs,f->block_size);
-}
 static bool data_block_raw(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){
  uint32_t per=f->block_size/4u,ptrs[1024],n=logical;
  if(n<12u){*out=ino->block[n];return *out==0u||*out<f->block_count;}
  n-=12u;
- if(n<per){if(!ino->block[12]){*out=0;return true;}if(!read_pointer_block(f,ino->block[12],ptrs))return false;*out=ptrs[n];return *out==0u||*out<f->block_count;}
+ if(n<per){if(!ino->block[12]){*out=0;return true;}if(!ddvm_ext2_read_block(f,ino->block[12],ptrs,sizeof(ptrs)))return false;*out=ptrs[n];return *out==0u||*out<f->block_count;}
  n-=per;
  if(n<per*per){uint32_t first;if(!ino->block[13]){*out=0;return true;}
- if(!read_pointer_block(f,ino->block[13],ptrs))return false;
- first=ptrs[n/per];if(first==0u){*out=0;return true;}if(first>=f->block_count||!read_pointer_block(f,first,ptrs))return false;
+ if(!ddvm_ext2_read_block(f,ino->block[13],ptrs,sizeof(ptrs)))return false;
+ first=ptrs[n/per];if(first==0u){*out=0;return true;}if(first>=f->block_count||!ddvm_ext2_read_block(f,first,ptrs,sizeof(ptrs)))return false;
  *out=ptrs[n%per];return *out==0u||*out<f->block_count;}
  n-=per*per;
  if(n>=per*per*per||!ino->block[14]){*out=0;return !ino->block[14];}
- if(!read_pointer_block(f,ino->block[14],ptrs))return false;
- uint32_t a=ptrs[n/(per*per)];if(!a){*out=0;return true;}if(a>=f->block_count||!read_pointer_block(f,a,ptrs))return false;
- uint32_t z=ptrs[(n/per)%per];if(!z){*out=0;return true;}if(z>=f->block_count||!read_pointer_block(f,z,ptrs))return false;
+ if(!ddvm_ext2_read_block(f,ino->block[14],ptrs,sizeof(ptrs)))return false;
+ uint32_t a=ptrs[n/(per*per)];if(!a){*out=0;return true;}if(a>=f->block_count||!ddvm_ext2_read_block(f,a,ptrs,sizeof(ptrs)))return false;
+ uint32_t z=ptrs[(n/per)%per];if(!z){*out=0;return true;}if(z>=f->block_count||!ddvm_ext2_read_block(f,z,ptrs,sizeof(ptrs)))return false;
  *out=ptrs[n%per];return *out==0u||*out<f->block_count;
 }
 static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){

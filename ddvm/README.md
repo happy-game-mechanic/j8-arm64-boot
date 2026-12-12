@@ -222,8 +222,3 @@ The inode reader now rejects records with a zero link count or a nonzero deletio
 ## Milestone 39: ext2 data-block allocation integrity
 
 Every non-sparse data block returned by inode block mapping is now checked against the block bitmap of its owning block group before file contents or directory entries are read. The group and bitmap bit are derived with bounded arithmetic and validated against the actual final-group extent. A reference to a free or out-of-group data block is rejected, including directory blocks and file data blocks. Synthetic fixtures now mark their used filesystem blocks allocated; regression tests clear a regular-file data block bit and a directory data block bit and verify that reads and path traversal fail. This validates mapped data blocks; validation of indirect-pointer metadata blocks is a separate follow-up. The filesystem remains read-only.
-
-
-## Milestone 40: ext2 indirect-pointer block allocation integrity
-
-Single-, double-, and triple-indirect pointer blocks are now checked against their owning block-group allocation bitmap before they are read. Every level of an indirect tree must reference an allocated in-range metadata block; sparse zero pointers remain valid. Regression tests exercise a single-indirect file read and independently clear the pointer-block and referenced data-block allocation bits, verifying that both corrupt references are rejected. This complements M39 data-block validation; the reader remains read-only.

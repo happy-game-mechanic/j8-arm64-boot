@@ -106,7 +106,7 @@ static void symlink_edge_tests(void){
  edge_dirent(sub,&pos,8u,"relslow",7u,16u);edge_dirent(sub,&pos,9u,"absslow",7u,16u);
  edge_dirent(sub,&pos,10u,"chain1",7u,16u);edge_dirent(sub,&pos,11u,"chain2",7u,16u);
  edge_dirent(sub,&pos,12u,"loop1",7u,16u);edge_dirent(sub,&pos,13u,"loop2",7u,16u);
- edge_dirent(sub,&pos,14u,"badnul",7u,16u);edge_dirent(sub,&pos,15u,"empty",7u,(uint16_t)(1024u-pos));
+ edge_dirent(sub,&pos,14u,"badnul",7u,16u);edge_dirent(sub,&pos,0u,"",0u,(uint16_t)(1024u-pos));
  disk[15u*1024u]='d';disk[15u*1024u+1u]=0u;disk[15u*1024u+2u]='a';
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
  assert(!ddvm_ext2_read_inode(&fs,15u,&ino));

@@ -440,6 +440,8 @@ static void acl_block_header_validation_tests(void){
   p32(x+56u,4u);p32(x+60u,0u);p32(x+1016u,1u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Keep the default-ACL value disjoint from later access-ACL fixtures. */
+ {uint8_t*x=disk+13u*1024u;p16(x+50u,1000u);p32(x+1000u,1u);}
  /* ACL values require ext2 ACL version 1. */
  {uint8_t*x=disk+13u*1024u;p32(x+1020u,2u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

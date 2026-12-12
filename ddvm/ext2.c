@@ -252,13 +252,20 @@ static bool read_pointer_block(const ddvm_ext2_fs*f,uint32_t block,uint32_t*ptrs
  return block_allocated(f,block)&&ddvm_ext2_read_block(f,block,ptrs,f->block_size);
 }
 static bool indirect_leaf_data_overlap(const ddvm_ext2_fs*f,uint32_t left,uint32_t right){
- uint8_t a[4096],b[4096];
+ uint8_t a[4096],b[4096];uint32_t seen[2048]={0};
  if(!block_allocated(f,left)||!block_allocated(f,right)||
     !ddvm_ext2_read_block(f,left,a,sizeof(a))||!ddvm_ext2_read_block(f,right,b,sizeof(b)))return false;
  for(uint32_t i=0u;i<f->block_size/4u;i++){
   uint32_t x=rd32(a+i*4u);if(!x)continue;
-  for(uint32_t j=0u;j<f->block_size/4u;j++)
-   if(x==rd32(b+j*4u))return true;
+  uint32_t slot=(x*2654435761u)&2047u;
+  while(seen[slot]&&seen[slot]!=x)slot=(slot+1u)&2047u;
+  seen[slot]=x;
+ }
+ for(uint32_t i=0u;i<f->block_size/4u;i++){
+  uint32_t x=rd32(b+i*4u);if(!x)continue;
+  uint32_t slot=(x*2654435761u)&2047u;
+  while(seen[slot]&&seen[slot]!=x)slot=(slot+1u)&2047u;
+  if(seen[slot]==x)return true;
  }
  return false;
 }

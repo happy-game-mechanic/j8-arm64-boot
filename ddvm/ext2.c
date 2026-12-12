@@ -125,8 +125,8 @@ static bool read_symlink(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,char*out
  if(!f||!ino||!out||cap==0u||(ino->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_SYMLINK||
     ino->size==0u||ino->size>=cap||ino->size>4096u)return false;
  if(ino->blocks_512==0u&&ino->size<=60u){
-  const uint8_t *raw=(const uint8_t*)ino->block;
-  for(uint32_t i=0;i<ino->size;i++)out[i]=(char)raw[i];
+  for(uint32_t i=0;i<ino->size;i++)
+   out[i]=(char)(uint8_t)(ino->block[i/4u]>>((i%4u)*8u));
  }else{
   size_t got=0u;
   if(!ddvm_ext2_read_file(f,ino,0u,out,ino->size,&got)||got!=ino->size)return false;

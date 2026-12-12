@@ -33,22 +33,25 @@ static void make_ext2(uint8_t *fs) {
     uint8_t *sb=fs+1024u, *gd=fs+2048u;
     memset(fs,0,FS_BYTES);
     put32(sb,16u); put32(sb+4u,64u); put32(sb+12u,57u);
-    put32(sb+16u,12u); put32(sb+20u,1u);
+    put32(sb+16u,6u); put32(sb+20u,1u);
     put32(sb+24u,0u); put32(sb+28u,0u);
     put32(sb+32u,63u); put32(sb+36u,63u); put32(sb+40u,16u);
     put16(sb+56u,DDVM_EXT2_SUPER_MAGIC); put16(sb+58u,1u); put16(sb+60u,1u);
     put32(sb+76u,1u); put32(sb+84u,11u); put16(sb+88u,128u);
     put32(sb+96u,2u);
     put32(gd,3u); put32(gd+4u,4u); put32(gd+8u,5u);
-    put16(gd+12u,57u); put16(gd+14u,12u); put16(gd+16u,1u);
+    put16(gd+12u,57u); put16(gd+14u,6u); put16(gd+16u,1u);
     for(uint32_t block=1u;block<=6u;block++) {
         uint32_t bit=block-1u;
         fs[3u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));
     }
     for(uint32_t bit=63u;bit<8192u;bit++)
         fs[3u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));
+    for(uint32_t bit=0u;bit<10u;bit++)
+        fs[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));
     for(uint32_t bit=16u;bit<8192u;bit++)
         fs[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));
+    put16(fs+5u*1024u+128u,0x41edu);
     fs[20u*1024u]=0x5au;
 }
 static void make_mbr(uint8_t *disk) {

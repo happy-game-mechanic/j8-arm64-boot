@@ -312,3 +312,8 @@ Corrected the DIR_INDEX feature check to use its ext2-defined COMPAT feature wor
 ## Milestone 58: ext2 clean-state and error-policy validation
 
 Mount now requires the ext2 superblock state to be exactly VALID_FS (clean). Filesystems marked with errors or an unknown state are rejected because DDVM does not run journal recovery or filesystem repair before reading metadata. The superblock error-handling policy is also validated against the three ext2-defined values: continue, remount read-only, and panic. Synthetic host and guest fixtures now declare a clean filesystem and a valid error policy. Regression tests cover clean-state acceptance, dirty/unknown state rejection, acceptance of all defined error policies, and rejection of zero or out-of-range policies. The reader remains strictly read-only.
+
+
+## Milestone 59: ext2 reserved-inode boundary validation
+
+Mount validates the superblock's first non-reserved inode number. Dynamic-revision filesystems must place it between ext2's reserved inode range (starting at inode 11) and the filesystem's inode count. Revision-zero filesystems use the ext2 default of inode 11. Regression tests cover the valid lower and upper bounds and reject values below the reserved range, zero, and values beyond the inode table. This prevents malformed superblock metadata from redefining reserved inode numbering outside the filesystem's valid range.

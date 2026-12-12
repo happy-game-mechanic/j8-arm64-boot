@@ -110,11 +110,11 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  if(rev>1u)return false;
  c.inode_size=rev?rd16(s+88):128u;c.feature_compat=rev?rd32(s+92):0;
  c.feature_incompat=rev?rd32(s+96):0;c.feature_ro_compat=rev?rd32(s+100):0;
- reserved_gdt_blocks=rev?rd16(s+206):0u;uint16_t state=rd16(s+58),errors=rd16(s+60);
+ reserved_gdt_blocks=rev?rd16(s+206):0u;uint32_t first_inode=rev?rd32(s+84):11u;uint16_t state=rd16(s+58),errors=rd16(s+60);
  if(log>2u||!c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||
  c.inode_size<128u||c.inode_size>(1024u<<log)||(c.inode_size&(c.inode_size-1u))||
  c.first_data_block>c.block_count||
- c.reserved_blocks_count>c.block_count-c.first_data_block||state!=1u||errors<1u||errors>3u||c.free_blocks_count>c.block_count||
+ c.reserved_blocks_count>c.block_count-c.first_data_block||first_inode<11u||first_inode>c.inode_count||state!=1u||errors<1u||errors>3u||c.free_blocks_count>c.block_count||
  c.free_inodes_count>c.inode_count||(c.feature_compat&(COMPAT_JOURNAL|COMPAT_RESIZE_INODE|COMPAT_DIR_INDEX))||reserved_gdt_blocks!=0u||
  (c.feature_incompat&~INCOMPAT_SUPPORTED)||(c.feature_ro_compat&~RO_SUPPORTED))return false;
  c.block_size=1024u<<log;

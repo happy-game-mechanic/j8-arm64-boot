@@ -361,3 +361,8 @@ GPT discovery now compares the primary and backup partition-entry arrays byte-fo
 ## Milestone 68: GPT partition-name UTF-16 validation
 
 GPT partition entries now require a well-formed UTF-16LE name. Validation accepts ordinary BMP code units and correctly paired surrogate code units, rejects isolated or malformed surrogates, and requires all code units after the first NUL terminator to be zero. Empty names and names occupying all 36 code units remain valid. Regression tests cover valid BMP and supplementary characters plus malformed surrogate and padding cases; CRCs are refreshed so each rejection exercises name validation. Discovery remains read-only.
+
+
+## Milestone 69: GPT partition-attribute reserved-bit validation
+
+GPT partition entries now reject nonzero reserved attribute bits 3 through 47. The defined low attribute bits and type-specific high bits 48 through 63 remain accepted. Regression tests exercise each defined low bit, the full low-bit combination, representative type-specific high bits, and reserved bits at the lower, middle, and upper boundaries. CRCs are refreshed for each fixture so the tests reach semantic attribute validation. Discovery remains read-only.

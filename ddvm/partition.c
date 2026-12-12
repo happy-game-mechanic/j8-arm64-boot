@@ -247,6 +247,7 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
         const uint64_t start = le64(entry + 32u);
         const uint64_t end = le64(entry + 40u);
         if (bytes_zero(entry + 16u, 16u) || !gpt_name_valid(entry + 56u) ||
+            (le64(entry + 48u) & 0x0000fffffffffff8ULL) != 0u ||
             start < first_usable ||
             end < start || end > last_usable || end >= d->sector_count)
             return false;

@@ -122,6 +122,28 @@ static void gpt_backup_header_tests(ddvm_block_device *d,uint8_t *disk,
 #undef REJECT_BACKUP_CHANGE
 }
 
+static void gpt_partition_attribute_tests(ddvm_block_device *d,uint8_t *disk,
+                                           uint32_t *first,uint32_t *count) {
+    uint8_t *attributes = disk + 2u * 512u + 48u;
+    /* The three defined low bits and all type-specific high bits are valid. */
+    const uint64_t accepted[] = {
+        0u, 1u, 2u, 4u, 7u, 0x0001000000000000ULL,
+        0x8000000000000000ULL
+    };
+    for (unsigned i = 0; i < sizeof(accepted) / sizeof(accepted[0]); ++i) {
+        make_gpt(disk); put64(attributes, accepted[i]); refresh_gpt_crc(disk);
+        assert(ddvm_gpt_find_linux_partition(d,first,count));
+    }
+#define REJECT_GPT_ATTRIBUTE(bit) do { \
+    make_gpt(disk); put64(attributes, 1ULL << (bit)); refresh_gpt_crc(disk); \
+    assert(!ddvm_gpt_find_linux_partition(d,first,count)); \
+} while (0)
+    REJECT_GPT_ATTRIBUTE(3u);
+    REJECT_GPT_ATTRIBUTE(16u);
+    REJECT_GPT_ATTRIBUTE(47u);
+#undef REJECT_GPT_ATTRIBUTE
+}
+
 static void gpt_partition_name_tests(ddvm_block_device *d,uint8_t *disk,
                                       uint32_t *first,uint32_t *count) {
     uint8_t *name = disk + 2u * 512u + 56u;
@@ -202,6 +224,7 @@ int main(void) {
     assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     gpt_integrity_tests(&d,disk,&first,&count);
     gpt_partition_name_tests(&d,disk,&first,&count);
+    gpt_partition_attribute_tests(&d,disk,&first,&count);
     gpt_backup_header_tests(&d,disk,&first,&count);
     gpt_header_integrity_tests(&d,disk,&first,&count);
     puts("DDVM MBR/GPT partition tests passed"); return 0;

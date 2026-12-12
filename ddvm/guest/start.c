@@ -2,7 +2,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, ls, stat, disk, file, verify, exit\n";
+static const char help[] = "Commands: help, version, ls [path], stat [path], disk, file, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -39,7 +39,7 @@ static void print(const char *text) {
 }
 
 void _start(void) {
-    char command[24];
+    char command[280];
     print(banner);
     for (;;) {
         uint32_t used = 0u;
@@ -59,21 +59,31 @@ void _start(void) {
             command[used++] = input;
         }
         command[used] = '\0';
+
+        char *argument = command;
+        while (*argument && *argument != ' ') ++argument;
+        if (*argument == ' ') {
+            *argument++ = '\0';
+            while (*argument == ' ') ++argument;
+        } else {
+            argument = (char *)0;
+        }
+
         if (equal(command, "help")) print(help);
         else if (equal(command, "version")) print(version);
         else if (equal(command, "ls")) {
-            static const char root[] = "/";
+            const char *path = argument ? argument : "/";
             char listing[256];
-            const int32_t count = ddvm_dir_list(root, listing, sizeof(listing));
+            const int32_t count = ddvm_dir_list(path, listing, sizeof(listing));
             if (count >= 0) (void)ddvm_write(1u, listing, (uint32_t)count);
             else print(list_fail);
         } else if (equal(command, "stat")) {
-            static const char path[] = "/docs/hello.txt";
+            const char *path = argument ? argument : "/docs/hello.txt";
             uint32_t metadata[5] = {0u,0u,0u,0u,0u};
             const int32_t count = ddvm_file_stat(path, metadata);
-            const int ok = count == 20 && metadata[0] == 4u &&
-                           (metadata[1] & 0170000u) == 0100000u &&
-                           metadata[2] != 0u;
+            const uint32_t type = metadata[1] & 0170000u;
+            const int ok = count == 20 &&
+                           (type == 0100000u || type == 0040000u);
             print(ok ? stat_pass : stat_fail);
         } else if (equal(command, "disk")) {
             unsigned char sector[512];

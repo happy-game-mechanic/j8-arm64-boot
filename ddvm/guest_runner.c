@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct { char bytes[512]; size_t length; uint32_t fd; } guest_capture;
+typedef struct { char bytes[1024]; size_t length; uint32_t fd; } guest_capture;
 static bool capture_guest_output(void *context, uint32_t fd, const uint8_t *data, size_t length) {
     guest_capture *capture = (guest_capture *)context;
     if (!capture || length > sizeof(capture->bytes) - capture->length) return false;
@@ -35,7 +35,7 @@ static size_t run_guest_commands(ddvm_machine *machine, const char *input,
         }
         if (!ddvm_machine_step(machine)) {
             fprintf(stderr,
-                    "DDVM guest step failed: pc=%08x cpsr=%08x stop=%u exception=%u exception_pc=%08x\\n",
+                    "DDVM guest step failed: pc=%08x cpsr=%08x stop=%u exception=%u exception_pc=%08x\n",
                     machine->cpu.r[15], machine->cpu.cpsr,
                     (unsigned)machine->stop_reason,
                     (unsigned)machine->last_exception,
@@ -105,8 +105,8 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(machine.reset_entry == 0x1038u);
     assert(ddvm_machine_start(&machine) && machine.cpu.r[13] == 0x11000u);
-    const char first[] = "help\nversion\nls\nstat\ndisk\nfile\nexit\n";
-    const size_t first_count = run_guest_commands(&machine, first, 300000u);
+    const char first[] = "help\nversion\nls\nls /docs\nls /docs/hello.txt\nstat\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
+    const size_t first_count = run_guest_commands(&machine, first, 500000u);
     assert(first_count == sizeof(first) - 1u);
     assert(memcmp(disk + DDVM_BLOCK_SECTOR_SIZE, "\xa5\xa4\xa7\xa6", 4u) == 0);
     assert(ddvm_machine_start(&machine));
@@ -116,16 +116,19 @@ int main(int argc, char **argv) {
     assert(output.fd == 1u && output.length < sizeof(output.bytes));
     output.bytes[output.length] = '\0';
     assert(strstr(output.bytes, "DroidDiag DDVM console\n") != NULL);
-    assert(strstr(output.bytes, "Commands: help, version, ls, stat, disk, file, verify, exit\n") != NULL);
+    assert(strstr(output.bytes, "Commands: help, version, ls [path], stat [path], disk, file, verify, exit\n") != NULL);
     assert(strstr(output.bytes, "docs\n") != NULL);
+    assert(strstr(output.bytes, "hello.txt\n") != NULL);
+    assert(strstr(output.bytes, "Directory list: FAIL\n") != NULL);
     assert(strstr(output.bytes, "File metadata: PASS\n") != NULL);
+    assert(strstr(output.bytes, "File metadata: FAIL\n") != NULL);
     assert(strstr(output.bytes, "DroidDiag guest 0.1 (ARM32)\n") != NULL);
     assert(strstr(output.bytes, "Disk read/write: PASS\n") != NULL);
     assert(strstr(output.bytes, "DDVM ext2 file read: PASS\n") != NULL);
     assert(strstr(output.bytes, "Disk persistence: PASS\n") != NULL);
     assert(strstr(output.bytes, "Disk read/write: FAIL\n") == NULL);
     assert(strstr(output.bytes, "Disk persistence: FAIL\n") == NULL);
-    printf("DDVM ARM32 guest block I/O and reset persistence: PASS (%zu + %zu input bytes)\n",
+    printf("DDVM ARM32 guest filesystem path navigation and block persistence: PASS (%zu + %zu input bytes)\n",
            first_count, second_count);
     free(disk); free(ram); free(elf); return 0;
 }

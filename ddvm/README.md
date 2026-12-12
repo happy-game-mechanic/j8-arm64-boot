@@ -307,3 +307,8 @@ Mount now reads the superblock's reserved-GDT block count and explicitly rejects
 ## Milestone 57: ext2 feature-flag namespace correctness
 
 Corrected the DIR_INDEX feature check to use its ext2-defined COMPAT feature word and bit (0x20), rather than treating 0x04 in the RO_COMPAT word as DIR_INDEX. Since DDVM currently supports linear directory traversal only, a filesystem advertising DIR_INDEX is rejected at mount. Tests now cover DIR_INDEX alone, DIR_INDEX combined with SPARSE_SUPER, continued acceptance of supported SPARSE_SUPER/LARGE_FILE flags, and independent rejection of an unknown RO_COMPAT bit. Existing JOURNAL and RESIZE_INODE rejection remains unchanged. This closes a feature-flag classification gap without expanding the supported filesystem formats.
+
+
+## Milestone 58: ext2 clean-state and error-policy validation
+
+Mount now requires the ext2 superblock state to be exactly VALID_FS (clean). Filesystems marked with errors or an unknown state are rejected because DDVM does not run journal recovery or filesystem repair before reading metadata. The superblock error-handling policy is also validated against the three ext2-defined values: continue, remount read-only, and panic. Synthetic host and guest fixtures now declare a clean filesystem and a valid error policy. Regression tests cover clean-state acceptance, dirty/unknown state rejection, acceptance of all defined error policies, and rejection of zero or out-of-range policies. The reader remains strictly read-only.

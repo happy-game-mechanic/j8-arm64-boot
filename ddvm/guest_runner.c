@@ -42,7 +42,7 @@ static void make_ext2_fixture(uint8_t*d){
  const uint32_t bs=1024u;uint8_t*s=d+1024u,*g=d+2048u;
  const char file[]="DDVM ext2 file read: PASS\n";memset(d,0,64u*512u);
  put32(s,16u);put32(s+4u,32u);put32(s+12u,20u);put32(s+16u,12u);put32(s+20u,1u);
- put32(s+24u,0u);put32(s+32u,31u);put32(s+40u,16u);put16(s+56u,0xef53u);
+ put32(s+24u,0u);put32(s+32u,31u);put32(s+40u,16u);put16(s+56u,0xef53u);put16(s+58u,1u);put16(s+60u,1u);
  put32(s+76u,1u);put32(s+84u,11u);put16(s+88u,128u);put32(s+96u,2u);
  put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,20u);put16(g+14u,12u);put16(g+16u,1u);
  for(uint32_t block=3u;block<=8u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}

@@ -182,3 +182,8 @@ The guest shell maintains a working directory and implements `pwd` and `cd [path
 ## Milestone 31: streamed guest file display
 
 The guest shell adds `cat <path>`. It resolves relative paths against the current working directory and accepts absolute paths. File contents are fetched through the existing read-only SVC #5 in eight-byte chunks and written to the console as they arrive, so file size is not limited by a whole-file guest buffer. A zero-byte read ends the stream; invalid paths, directories, and failed output are reported as errors. Integration tests exercise relative and absolute paths, multi-chunk output, and rejection of a directory and a missing file. No filesystem metadata is modified.
+
+
+## Milestone 32: read-only ext2 symbolic-link resolution
+
+The ext2 inode reader recognizes symbolic-link inodes, including fast links stored inline in the inode and slower links stored in data blocks. Path lookup follows relative links from their containing directory and absolute links from the filesystem root, including links in intermediate path components. Resolution is bounded to 16 link traversals and rejects empty, oversized, malformed, or cyclic link chains. File reads remain read-only. Tests cover relative and absolute fast links.

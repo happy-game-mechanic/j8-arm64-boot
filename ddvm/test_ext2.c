@@ -36,7 +36,12 @@ static void tree_make(uint8_t *disk, size_t size) {
  p32(d,3u);p16(d+4u,12u);d[6]=1u;d[7]=2u;d[8]='.';
  p32(d+12u,2u);p16(d+16u,12u);d[18]=2u;d[19]=2u;memcpy(d+20u,"..",2u);
  p32(d+24u,4u);p16(d+28u,12u);d[30]=4u;d[31]=1u;memcpy(d+32u,"data",4u);
- p32(d+36u,5u);p16(d+40u,(uint16_t)(bs-36u));d[42]=3u;d[43]=1u;memcpy(d+44u,"big",3u);
+ p32(d+36u,5u);p16(d+40u,12u);d[42]=3u;d[43]=1u;memcpy(d+44u,"big",3u);
+ p32(d+48u,6u);p16(d+52u,12u);d[54]=3u;d[55]=7u;memcpy(d+56u,"rel",3u);
+ p32(d+60u,7u);p16(d+64u,(uint16_t)(bs-60u));d[66]=3u;d[67]=7u;memcpy(d+68u,"abs",3u);
+ uint8_t *rel=disk+5u*bs+640u,*abs=disk+5u*bs+768u;
+ p16(rel,DDVM_EXT2_MODE_SYMLINK|0777u);p32(rel+4u,4u);p16(rel+26u,1u);memcpy(rel+40u,"data",4u);
+ p16(abs,DDVM_EXT2_MODE_SYMLINK|0777u);p32(abs+4u,9u);p16(abs+26u,1u);memcpy(abs+40u,"/sub/data",9u);
  memcpy(disk+8u*bs,payload,sizeof(payload)-1u);
  memset(disk+9u*bs,65,bs);memset(disk+10u*bs,66,bs);
 }

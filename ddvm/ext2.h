@@ -9,6 +9,7 @@
 #define DDVM_EXT2_MODE_TYPE 0170000u
 #define DDVM_EXT2_MODE_REG 0100000u
 #define DDVM_EXT2_MODE_DIR 0040000u
+#define DDVM_EXT2_MODE_SYMLINK 0120000u
 typedef struct { uint32_t block_bitmap,inode_bitmap,inode_table; uint16_t free_blocks_count,free_inodes_count,used_dirs_count; } ddvm_ext2_group;
 typedef struct {
  const ddvm_block_device *device;

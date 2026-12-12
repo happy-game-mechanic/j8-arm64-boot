@@ -327,3 +327,8 @@ Mount now validates the primary superblock's `s_block_group_nr` field and requir
 ## Milestone 61: ext2 fragment-geometry validation
 
 Mount now requires the ext2 fragment-size logarithm to equal the block-size logarithm and the fragments-per-group count to equal blocks-per-group. DDVM supports block-sized fragments only; mismatched fragment geometry is rejected instead of being silently interpreted as ordinary block geometry. Synthetic fixtures encode matching geometry for 1 KiB, 2 KiB, and 4 KiB filesystems. Regression tests reject smaller, oversized, and otherwise mismatched fragment settings. Filesystem access remains strictly read-only.
+
+
+## Milestone 62: partition-aware ext2 machine-mount regression coverage
+
+Added an end-to-end machine-storage test for the existing automatic filesystem discovery path. It verifies direct ext2 mounting from an unpartitioned block device, ext2 mounting from a primary MBR Linux partition, and ext2 mounting from a GPT Linux filesystem partition after the protective MBR is encountered. Each partition case checks the bounded partition-device geometry, confirms that the mounted filesystem references the partition view rather than the whole disk, and reads a known block from within the partition. This locks down the read-only storage discovery path without changing partition parsing, writing disk metadata, or formatting media.

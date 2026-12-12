@@ -202,3 +202,8 @@ Path lookup and directory listing now share strict ext2 directory-entry validati
 ## Milestone 35: ext2 directory-entry and inode consistency
 
 Every live directory entry is now checked against its referenced inode. Stale or unsupported inode references are rejected, and nonzero ext2 directory-entry file types must agree with the inode mode. The ext2 unknown file type value (zero) remains accepted when the referenced inode is valid. Both path lookup and directory listing use this shared validation. Tests cover directory/file type mismatches, unknown-type compatibility, and references to unused inodes. Filesystem access remains read-only.
+
+
+## Milestone 36: ext2 block-group metadata consistency
+
+Group descriptors are now validated against their own block-group boundaries, not merely the overall volume. Block and inode bitmaps must be distinct, lie within the owning group, and not overlap the complete inode-table extent. The inode-table extent is calculated with 64-bit arithmetic from the actual inode count in each group and must fit entirely inside that group. Corrupt descriptors with duplicate bitmap pointers, an inode table extending beyond its group, or a bitmap overlapping the inode table are rejected at mount/read-group time. The reader remains read-only; allocation-bitmap verification of individual file data blocks is not yet implemented.

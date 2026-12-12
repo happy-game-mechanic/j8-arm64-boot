@@ -20,9 +20,24 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
  const uint8_t*p=buf+in;out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
  out->inode_table=rd32(p+8);out->free_blocks_count=rd16(p+12);
  out->free_inodes_count=rd16(p+14);out->used_dirs_count=rd16(p+16);
- return out->block_bitmap>=f->first_data_block&&out->block_bitmap<f->block_count&&
- out->inode_bitmap>=f->first_data_block&&out->inode_bitmap<f->block_count&&
- out->inode_table>=f->first_data_block&&out->inode_table<f->block_count;
+ uint64_t group_start=(uint64_t)f->first_data_block+(uint64_t)g*f->blocks_per_group;
+ uint64_t group_end=group_start+f->blocks_per_group;
+ uint64_t inode_first=(uint64_t)g*f->inodes_per_group;
+ uint64_t group_inodes=f->inode_count-inode_first;
+ uint64_t table_bytes,table_blocks,table_end;
+ if(group_end>f->block_count)group_end=f->block_count;
+ if(group_inodes>f->inodes_per_group)group_inodes=f->inodes_per_group;
+ table_bytes=group_inodes*f->inode_size;
+ table_blocks=(table_bytes+f->block_size-1u)/f->block_size;
+ table_end=(uint64_t)out->inode_table+table_blocks;
+ if(group_start>=group_end||out->block_bitmap<group_start||out->block_bitmap>=group_end||
+    out->inode_bitmap<group_start||out->inode_bitmap>=group_end||
+    out->inode_table<group_start||table_blocks==0u||table_end>group_end||
+    out->block_bitmap==out->inode_bitmap||
+    ((uint64_t)out->block_bitmap>=out->inode_table&&(uint64_t)out->block_bitmap<table_end)||
+    ((uint64_t)out->inode_bitmap>=out->inode_table&&(uint64_t)out->inode_bitmap<table_end))
+  return false;
+ return true;
 }
 bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,rev;uint64_t bg,ig,gtb,gtbl;

@@ -5,6 +5,7 @@
 #include "devices.h"
 #include "blockdev.h"
 #include "ext2.h"
+#include "partition.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -56,6 +57,7 @@ typedef enum {
 typedef struct {
     ddvm_arm32 cpu;
     ddvm_block_device block_device;
+    ddvm_block_device partition_device;
     ddvm_ext2_fs ext2_fs;
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;

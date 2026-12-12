@@ -59,9 +59,24 @@ bool ddvm_machine_init(ddvm_machine *machine,
         !ddvm_block_device_init(&machine->block_device, config->block_storage,
                                 config->block_storage_size))
         return false;
-    if (machine->block_device.initialized)
+    if (machine->block_device.initialized) {
         machine->filesystem_mounted = ddvm_ext2_mount(&machine->ext2_fs,
                                                        &machine->block_device);
+        if (!machine->filesystem_mounted) {
+            uint32_t first_sector = 0u, sector_count = 0u;
+            if (ddvm_mbr_find_linux_partition(&machine->block_device,
+                                              &first_sector, &sector_count)) {
+                const size_t offset = (size_t)first_sector * DDVM_BLOCK_SECTOR_SIZE;
+                const size_t length = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
+                if (ddvm_block_device_init(&machine->partition_device,
+                                           machine->block_device.storage + offset,
+                                           length))
+                    machine->filesystem_mounted =
+                        ddvm_ext2_mount(&machine->ext2_fs,
+                                        &machine->partition_device);
+            }
+        }
+    }
     if (!ddvm_bus_init(&machine->cpu.bus) ||
         !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
                           (uint32_t)config->ram_size,

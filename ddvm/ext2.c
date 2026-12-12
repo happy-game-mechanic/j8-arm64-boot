@@ -91,7 +91,19 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
         (out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_DIR||
         ((out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK && out->size<=4096u);
 }
-static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){
+static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
+ ddvm_ext2_group g;uint8_t bitmap[4096];uint32_t group,bit;uint64_t start,end;
+ if(!f||!f->mounted||block<f->first_data_block||block>=f->block_count)return false;
+ group=(block-f->first_data_block)/f->blocks_per_group;
+ if(group>=f->group_count||!ddvm_ext2_read_group(f,group,&g))return false;
+ start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
+ end=start+f->blocks_per_group;if(end>f->block_count)end=f->block_count;
+ if(block<start||block>=end)return false;
+ bit=(uint32_t)((uint64_t)block-start);
+ if(bit>=f->block_size*8u||!ddvm_ext2_read_block(f,g.block_bitmap,bitmap,sizeof(bitmap)))return false;
+ return (bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
+}
+static bool data_block_raw(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){
  uint32_t per=f->block_size/4u,ptrs[1024],n=logical;
  if(n<12u){*out=ino->block[n];return *out==0u||*out<f->block_count;}
  n-=12u;
@@ -107,6 +119,11 @@ static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t l
  uint32_t a=ptrs[n/(per*per)];if(!a){*out=0;return true;}if(a>=f->block_count||!ddvm_ext2_read_block(f,a,ptrs,sizeof(ptrs)))return false;
  uint32_t z=ptrs[(n/per)%per];if(!z){*out=0;return true;}if(z>=f->block_count||!ddvm_ext2_read_block(f,z,ptrs,sizeof(ptrs)))return false;
  *out=ptrs[n%per];return *out==0u||*out<f->block_count;
+}
+static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){
+ uint32_t block;if(!out||!data_block_raw(f,ino,logical,&block))return false;
+ if(block&&!block_allocated(f,block))return false;
+ *out=block;return true;
 }
 bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t offset,void*out,size_t cap,size_t*read_out){
  uint8_t block[4096];uint8_t*dst=(uint8_t*)out;size_t total=0;

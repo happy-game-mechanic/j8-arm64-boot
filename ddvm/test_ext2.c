@@ -5,6 +5,7 @@
 static void p16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void p32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
 static void mark_inode(uint8_t *disk,uint32_t ino){uint32_t bit=ino-1u;disk[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
+static void mark_block(uint8_t *disk,uint32_t block){uint32_t bit=block-1u;disk[3u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
 static void image_make(uint8_t*x,size_t n,uint32_t bs){
  uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
@@ -22,6 +23,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  p32(s+76u,1u);p32(s+84u,11u);p16(s+88u,128u);
  p32(g,3u);p32(g+4u,4u);p32(g+8u,5u);p16(g+12u,50u);p16(g+14u,12u);p16(g+16u,1u);
  for(uint32_t ino=2u;ino<=7u;ino++)mark_inode(disk,ino);
+ for(uint32_t block=3u;block<=10u;block++)mark_block(disk,block);
  uint8_t *root=disk+5u*bs+128u;
  p16(root,DDVM_EXT2_MODE_DIR|0755u);p32(root+4u,bs);p16(root+26u,2u);p32(root+28u,2u);p32(root+40u,6u);
  uint8_t *sub=disk+5u*bs+256u;
@@ -76,6 +78,7 @@ static void symlink_edge_tests(void){
  p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+32u,63u);p32(sb+40u,24u);
  p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);
  p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
+ for(uint32_t block=3u;block<=15u;block++)mark_block(disk,block);
  edge_inode(disk,2u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,8u,0u);
  edge_inode(disk,3u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,9u,0u);
  edge_inode(disk,4u,DDVM_EXT2_MODE_REG|0644u,19u,2u,10u,0u);
@@ -173,6 +176,21 @@ static void inode_allocation_tests(void){
  assert(!ddvm_ext2_read_inode(&fs,4u,&inode));assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
  assert(!ddvm_ext2_list_path(&fs,"/sub",listing,sizeof listing,&written)&&written==0u);
 }
+static void data_block_allocation_tests(void){
+ uint8_t disk[256u*1024u],out[64];ddvm_block_device dev;ddvm_ext2_fs fs;
+ size_t got=0u;uint32_t number=0u;
+ tree_make(disk,sizeof disk);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(ddvm_ext2_read_path(&fs,"/sub/data",0u,out,sizeof out,&got)&&got==19u);
+ disk[3u*1024u+((8u-1u)/8u)]&=(uint8_t)~(1u<<((8u-1u)%8u));
+ assert(!ddvm_ext2_read_path(&fs,"/sub/data",0u,out,sizeof out,&got));
+ tree_make(disk,sizeof disk);
+ disk[3u*1024u+((7u-1u)/8u)]&=(uint8_t)~(1u<<((7u-1u)%8u));
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_lookup(&fs,"/sub",&number));
+}
 static void inode_lifetime_metadata_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  ddvm_ext2_inode inode;uint32_t number=0u;size_t written=0u;
@@ -254,6 +272,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();directory_inode_consistency_tests();
+ symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();directory_inode_consistency_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

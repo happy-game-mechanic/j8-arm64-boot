@@ -217,3 +217,8 @@ The inode reader now checks the owning block group's inode bitmap before exposin
 ## Milestone 38: ext2 inode lifetime metadata validation
 
 The inode reader now rejects records with a zero link count or a nonzero deletion-time field before exposing inode metadata. These values indicate an unlinked or deleted inode and must not be treated as a live file, directory, or symbolic link by this offline read-only reader. Because directory-entry validation resolves each referenced inode, path lookup and directory listing also reject entries that point to such stale inode records. Regression tests independently corrupt the link count and deletion-time field and verify rejection by direct inode reads, nested path lookup, and directory listing. No inode or filesystem metadata is modified.
+
+
+## Milestone 39: ext2 data-block allocation integrity
+
+Every non-sparse data block returned by inode block mapping is now checked against the block bitmap of its owning block group before file contents or directory entries are read. The group and bitmap bit are derived with bounded arithmetic and validated against the actual final-group extent. A reference to a free or out-of-group data block is rejected, including directory blocks and file data blocks. Synthetic fixtures now mark their used filesystem blocks allocated; regression tests clear a regular-file data block bit and a directory data block bit and verify that reads and path traversal fail. This validates mapped data blocks; validation of indirect-pointer metadata blocks is a separate follow-up. The filesystem remains read-only.

@@ -145,3 +145,10 @@ This is not yet inode lookup, directory traversal, path resolution, or guest-vis
 The ext2 reader resolves inode numbers, traverses directory entries, resolves absolute and root-relative paths (including `.` and `..`), and reads regular-file data through direct and indirect block pointers. Sparse file blocks are returned as zeroes. File reads support offsets, bounded lengths and EOF. The machine attempts a read-only ext2 mount over its existing virtual block device; a non-ext2 disk remains usable for raw block I/O.
 
 The guest ABI adds SVC #5: r0 points to a NUL-terminated guest path (maximum 255 bytes plus terminator), r1 is a writable guest RAM destination, r2 is the file offset, and r3 is the maximum byte count (at most 4096). Success returns bytes read in r0, including zero at EOF; invalid paths, unmounted filesystems, invalid buffers and unsupported file types return -1. The syscall does not write filesystem metadata or expose host pointers. The guest console's `file` command reads `/docs/hello.txt` from the synthetic ext2 disk used by the integration runner.
+
+
+## Milestone 25: validation against real ext2 images
+
+The host test suite now also mounts filesystem images produced by `mke2fs`, rather than relying only on synthetic byte fixtures. CI creates clean ext2 images with 1, 2 and 4 KiB blocks, populates nested directories and a 6,000-byte file using `debugfs`, then checks mount geometry, multi-group traversal where applicable, nested path lookup, file contents, reads crossing filesystem-block boundaries, EOF, missing paths, and rejection of directory-as-file reads. A checksum before and after the complete read test verifies that mounting and reading leave every image byte unchanged.
+
+Run `make real-ext2-test` on a Linux/Termux environment that has `mke2fs` and `debugfs` installed. The test creates disposable images under the system temporary directory; it does not format or access host disks or USB devices. This remains a read-only ext2 implementation, not ext3 journal replay, ext4, filesystem repair, or write support.

@@ -337,3 +337,7 @@ Added an end-to-end machine-storage test for the existing automatic filesystem d
 ## Milestone 63: GPT partition-entry integrity regression coverage
 
 Expanded the GPT parser regression suite to exercise the existing table-integrity rules for duplicated unique partition GUIDs, multiple Linux filesystem entries, overlapping partition extents across different partition types, and nonzero data in an unused entry. Each malformed-table case recomputes the entry-array and header CRCs so rejection specifically exercises semantic validation rather than merely failing a checksum. The parser implementation and on-disk data remain unchanged.
+
+## Milestone 64: GPT header-integrity regression coverage
+
+Expanded partition-parser tests to cover GPT primary-header invariants independently of CRC failure. The suite now rejects unsupported revision and header-size values, a nonzero reserved field, incorrect current/backup LBA values, invalid usable-LBA ranges, a zero disk GUID, partition-entry arrays outside the permitted metadata area, empty or oversized entry counts, and unsupported entry sizes. The test recomputes the header CRC for structurally sized headers; invalid header sizes are rejected by the parser's pre-CRC bounds check. The parser and disk-writing behavior are unchanged; all tests use in-memory fixtures.

@@ -34,6 +34,38 @@ static void refresh_gpt_crc(uint8_t *disk) {
     put32(h+16u,0u);
     put32(h+16u,crc32(h,92u));
 }
+
+static void refresh_header_crc(uint8_t *disk) {
+    uint8_t *h=disk+512u;
+    const uint32_t size=(uint32_t)h[12u] | ((uint32_t)h[13u]<<8) |
+                        ((uint32_t)h[14u]<<16) | ((uint32_t)h[15u]<<24);
+    put32(h+16u,0u);
+    put32(h+16u,crc32(h,size<=DDVM_BLOCK_SECTOR_SIZE?size:92u));
+}
+static void gpt_header_integrity_tests(ddvm_block_device *d,uint8_t *disk,
+                                      uint32_t *first,uint32_t *count) {
+    uint8_t *h=disk+512u;
+#define REJECT_HEADER_CHANGE(statement) do { \
+    make_gpt(disk); statement; refresh_header_crc(disk); \
+    assert(!ddvm_gpt_find_linux_partition(d,first,count)); \
+} while (0)
+    REJECT_HEADER_CHANGE(put32(h+8u,0x00020000u));
+    REJECT_HEADER_CHANGE(put32(h+12u,91u));
+    REJECT_HEADER_CHANGE(put32(h+12u,513u));
+    REJECT_HEADER_CHANGE(put32(h+20u,1u));
+    REJECT_HEADER_CHANGE(put64(h+24u,2u));
+    REJECT_HEADER_CHANGE(put64(h+32u,126u));
+    REJECT_HEADER_CHANGE(put64(h+40u,127u));
+    REJECT_HEADER_CHANGE(put64(h+48u,33u));
+    REJECT_HEADER_CHANGE(put64(h+48u,127u));
+    REJECT_HEADER_CHANGE(memset(h+56u,0,16u));
+    REJECT_HEADER_CHANGE(put64(h+72u,127u));
+    REJECT_HEADER_CHANGE(put32(h+80u,0u));
+    REJECT_HEADER_CHANGE(put32(h+80u,129u));
+    REJECT_HEADER_CHANGE(put32(h+84u,256u));
+#undef REJECT_HEADER_CHANGE
+}
+
 static void gpt_integrity_tests(ddvm_block_device *d,uint8_t *disk,
                                 uint32_t *first,uint32_t *count) {
     uint8_t *entries=disk+2u*512u;
@@ -84,5 +116,6 @@ int main(void) {
     put32(disk+512u+16u,crc32(disk+512u,92u));
     assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     gpt_integrity_tests(&d,disk,&first,&count);
+    gpt_header_integrity_tests(&d,disk,&first,&count);
     puts("DDVM MBR/GPT partition tests passed"); return 0;
 }

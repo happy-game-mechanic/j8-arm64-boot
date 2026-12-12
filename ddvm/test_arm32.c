@@ -690,6 +690,11 @@ static void test_machine_elf32_loader(void) {
 
     uint8_t invalid[sizeof(elf)];
     memcpy(invalid, elf, sizeof(elf));
+    put32(invalid, 24u, 0x1108u); /* Entry points into executable BSS. */
+    assert(!ddvm_machine_load_elf32(&machine, invalid, sizeof(invalid)));
+    assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);
+
+    memcpy(invalid, elf, sizeof(elf));
     put16(invalid, 18u, 183u);
     assert(!ddvm_machine_load_elf32(&machine, invalid, sizeof(invalid)));
     assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);

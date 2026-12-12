@@ -213,7 +213,7 @@ bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
         if (vaddr < lowest) lowest = vaddr;
         if (segment_end > highest) highest = segment_end;
         if ((flags & 1u) != 0u && entry >= vaddr &&
-            (uint64_t)entry + 4u <= segment_end)
+            (uint64_t)entry + 4u <= (uint64_t)vaddr + filesz)
             entry_executable = true;
     }
 

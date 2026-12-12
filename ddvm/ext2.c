@@ -219,6 +219,9 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
   if((out->block[12]&&!validate_indirect_tree(f,out->block[12],1u,&budget,&allocated,ancestors,0u,out->block))||
      (out->block[13]&&!validate_indirect_tree(f,out->block[13],2u,&budget,&allocated,ancestors,0u,out->block))||
      (out->block[14]&&!validate_indirect_tree(f,out->block[14],3u,&budget,&allocated,ancestors,0u,out->block)))return false;
+  if((out->block[12]&&out->block[13]&&indirect_tree_data_overlap(f,out->block[12],1u,out->block[13],2u))||
+     (out->block[12]&&out->block[14]&&indirect_tree_data_overlap(f,out->block[12],1u,out->block[14],3u))||
+     (out->block[13]&&out->block[14]&&indirect_tree_data_overlap(f,out->block[13],2u,out->block[14],3u)))return false;
   uint32_t acl_block=rd32(p+104u);
   if(acl_block){
    if(!block_allocated(f,acl_block))return false;
@@ -277,6 +280,34 @@ static bool indirect_middle_data_overlap(const ddvm_ext2_fs*f,uint32_t left,uint
   uint32_t x=rd32(a+i*4u);if(!x)continue;
   for(uint32_t j=0u;j<f->block_size/4u;j++){
    uint32_t y=rd32(b+j*4u);if(y&&indirect_leaf_data_overlap(f,x,y))return true;
+  }
+ }
+ return false;
+}
+static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth){
+ uint8_t a[4096],b[4096];
+ if(left_depth==1u&&right_depth==1u)return indirect_leaf_data_overlap(f,left,right);
+ if(!block_allocated(f,left)||!block_allocated(f,right)||
+    !ddvm_ext2_read_block(f,left,a,sizeof(a))||!ddvm_ext2_read_block(f,right,b,sizeof(b)))return false;
+ if(left_depth==1u){
+  for(uint32_t j=0u;j<f->block_size/4u;j++){
+   uint32_t child=rd32(b+j*4u);
+   if(child&&indirect_tree_data_overlap(f,left,left_depth,child,right_depth-1u))return true;
+  }
+  return false;
+ }
+ if(right_depth==1u){
+  for(uint32_t i=0u;i<f->block_size/4u;i++){
+   uint32_t child=rd32(a+i*4u);
+   if(child&&indirect_tree_data_overlap(f,child,left_depth-1u,right,right_depth))return true;
+  }
+  return false;
+ }
+ for(uint32_t i=0u;i<f->block_size/4u;i++){
+  uint32_t x=rd32(a+i*4u);if(!x)continue;
+  for(uint32_t j=0u;j<f->block_size/4u;j++){
+   uint32_t y=rd32(b+j*4u);
+   if(y&&indirect_tree_data_overlap(f,x,left_depth-1u,y,right_depth-1u))return true;
   }
  }
  return false;

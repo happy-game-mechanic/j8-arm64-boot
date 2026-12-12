@@ -446,3 +446,8 @@ Inode validation now rejects an external-attribute (ACL) block that is also refe
 ## Milestone 90: ext2 ACL block filesystem-metadata exclusion
 
 Inode validation now rejects an external-attribute (ACL) block that aliases filesystem-owned metadata: primary or backup superblock/group-descriptor extents, block or inode bitmaps, or inode-table blocks in any group. Regression tests cover primary descriptor-table and bitmap aliases while retaining a valid allocated data-block control. The filesystem remains read-only.
+
+
+## Milestone 91: ext2 external-attribute header validation
+
+Inode validation now checks the on-disk ext2 external-attribute block header before accepting an ACL block. The read-only validator requires the ext2 xattr magic, a single reference, exactly one block, and zero reserved header words; shared xattr blocks remain unsupported by this conservative ownership model. Regression tests reject invalid magic, zero/shared reference counts, invalid block counts, and nonzero reserved fields while retaining valid xattr-block controls. The filesystem remains read-only.

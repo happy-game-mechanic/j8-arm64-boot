@@ -6,6 +6,7 @@ static void p16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void p32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
 static void mark_inode(uint8_t *disk,uint32_t ino){uint32_t bit=ino-1u;disk[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
 static void mark_block(uint8_t *disk,uint32_t block){uint32_t bit=block-1u;disk[3u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
+static void acl_header_make(uint8_t *disk,uint32_t block){uint8_t *p=disk+(size_t)block*1024u;p32(p,0xea020000u);p32(p+4u,1u);p32(p+8u,1u);}
 static void image_make(uint8_t*x,size_t n,uint32_t bs){
  uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
@@ -354,6 +355,33 @@ static void duplicate_indirect_tree_metadata_pointer_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
+static void acl_block_header_validation_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
+ uint8_t *raw;
+ /* A structurally valid, single-owner ext2 xattr block is accepted. */
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ p32(raw+104u,13u);p32(raw+28u,4u);mark_block(disk,13u);acl_header_make(disk,13u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Reject an invalid magic value. */
+ p32(disk+13u*1024u,0u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Reject zero and shared reference counts; sharing is not supported by this validator. */
+ p32(disk+13u*1024u,0xea020000u);p32(disk+13u*1024u+4u,0u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ p32(disk+13u*1024u+4u,2u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Exactly one block is required; reserved header words must be zero. */
+ p32(disk+13u*1024u+4u,1u);p32(disk+13u*1024u+8u,0u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ p32(disk+13u*1024u+8u,1u);p32(disk+13u*1024u+16u,1u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+}
 static void acl_block_indirect_alias_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
@@ -365,7 +393,7 @@ static void acl_block_indirect_alias_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A separate allocated ACL block is a valid control. */
- p32(raw+104u,13u);mark_block(disk,13u);
+ p32(raw+104u,13u);mark_block(disk,13u);acl_header_make(disk,13u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -382,7 +410,7 @@ static void acl_block_filesystem_metadata_alias_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* An ordinary allocated data block remains a valid ACL target. */
- p32(raw+104u,13u);mark_block(disk,13u);p32(raw+28u,4u);
+ p32(raw+104u,13u);mark_block(disk,13u);acl_header_make(disk,13u);p32(raw+28u,4u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -392,7 +420,7 @@ static void acl_block_cross_inode_alias_tests(void){
  /* An ACL block cannot also be another inode's direct data block. */
  tree_make(disk,sizeof disk);owner=disk+5u*1024u+3u*128u;other=disk+5u*1024u+4u*128u;
  p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
- p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);
+ p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);acl_header_make(disk,13u);
  p32(disk+11u*1024u,12u);
  p32(other+40u,13u);p32(other+44u,0u);p32(other+28u,2u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
@@ -400,7 +428,7 @@ static void acl_block_cross_inode_alias_tests(void){
  /* The same collision must be found through another inode's indirect tree. */
  tree_make(disk,sizeof disk);owner=disk+5u*1024u+3u*128u;other=disk+5u*1024u+4u*128u;
  p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
- p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);
+ p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);acl_header_make(disk,13u);
  p32(disk+11u*1024u,12u);
  p32(other+40u,0u);p32(other+44u,0u);p32(other+28u,4u);
  p32(other+40u+12u*4u,14u);mark_block(disk,14u);p32(disk+14u*1024u,13u);
@@ -1005,6 +1033,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

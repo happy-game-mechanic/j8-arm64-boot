@@ -228,7 +228,8 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
      (out->block[13]&&out->block[14]&&indirect_tree_data_overlap(f,out->block[13],2u,out->block[14],3u)))return false;
   uint32_t acl_block=rd32(p+104u);
   if(acl_block){
-   if(!block_allocated(f,acl_block)||block_is_filesystem_metadata(f,acl_block))return false;
+   if(!block_allocated(f,acl_block)||block_is_filesystem_metadata(f,acl_block)||
+      !acl_xattr_header_valid(f,acl_block))return false;
    for(unsigned i=0u;i<12u;i++)if(out->block[i]==acl_block)return false;
    if((out->block[12]&&indirect_tree_contains_block(f,out->block[12],1u,acl_block))||
       (out->block[13]&&indirect_tree_contains_block(f,out->block[13],2u,acl_block))||
@@ -332,6 +333,13 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
   else if(indirect_tree_contains_block(f,child,depth-1u,target))return true;
  }
  return false;
+}
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
+ uint8_t raw[4096];
+ if(!f||!f->mounted||!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
+ /* This read-only implementation accepts one-owner, single-block ext2 xattrs. */
+ return rd32(raw)==0xea020000u&&rd32(raw+4u)==1u&&rd32(raw+8u)==1u&&
+        rd32(raw+16u)==0u&&rd32(raw+20u)==0u&&rd32(raw+24u)==0u;
 }
 static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target){
  uint64_t descriptor_bytes=(uint64_t)f->group_count*GD_SIZE;

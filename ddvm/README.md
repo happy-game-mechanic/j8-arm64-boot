@@ -371,3 +371,7 @@ GPT partition entries now reject nonzero reserved attribute bits 3 through 47. T
 ## Milestone 70: GPT header reserved-area integrity
 
 GPT discovery now requires all bytes after each primary or backup header's declared HeaderSize through the end of its logical sector to be zero. The primary and backup headers must also declare the same HeaderSize. CRC-valid regression fixtures verify rejection of nonzero reserved-sector padding in either copy and of a backup copy whose declared size differs from the primary. Header extensions inside the declared size remain covered by the header CRC. Discovery remains read-only.
+
+## Milestone 71: ext2 backup-metadata isolation
+
+Mount now rejects block-group block bitmaps, inode bitmaps, and inode-table extents that overlap the backup superblock or backup group-descriptor table in groups that carry backup metadata. This is checked independently of allocation bits: marking a reserved backup-metadata block allocated cannot make it valid for another metadata structure. Regression tests construct allocated-but-overlapping bitmap and inode-table placements in a sparse-super image and verify mount rejection, while retaining valid layouts. The filesystem remains strictly read-only.

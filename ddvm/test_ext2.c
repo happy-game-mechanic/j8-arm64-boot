@@ -28,7 +28,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  for(uint32_t block=1u;block<=10u;block++)mark_block(disk,block);
  {uint8_t*bm=disk+3u*bs,*im=disk+4u*bs;for(uint32_t bit=63u;bit<bs*8u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=16u;bit<bs*8u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  uint8_t *root=disk+5u*bs+128u;
- p16(root,DDVM_EXT2_MODE_DIR|0755u);p32(root+4u,bs);p16(root+26u,2u);p32(root+28u,2u);p32(root+40u,6u);
+ p16(root,DDVM_EXT2_MODE_DIR|0755u);p32(root+4u,bs);p16(root+26u,3u);p32(root+28u,2u);p32(root+40u,6u);
  uint8_t *sub=disk+5u*bs+256u;
  p16(sub,DDVM_EXT2_MODE_DIR|0755u);p32(sub+4u,bs);p16(sub+26u,2u);p32(sub+28u,2u);p32(sub+40u,7u);
  uint8_t *file=disk+5u*bs+384u;
@@ -84,6 +84,7 @@ static void symlink_edge_tests(void){
  for(uint32_t block=1u;block<=15u;block++)mark_block(disk,block);
  {uint8_t*bm=disk+3u*1024u,*im=disk+4u*1024u;for(uint32_t bit=63u;bit<8192u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=24u;bit<8192u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  edge_inode(disk,2u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,8u,0u);
+ p16(disk+5u*1024u+1u*128u+26u,3u);
  edge_inode(disk,3u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,9u,0u);
  edge_inode(disk,4u,DDVM_EXT2_MODE_REG|0644u,19u,2u,10u,0u);
  edge_inode(disk,5u,DDVM_EXT2_MODE_REG|0644u,1500u,4u,11u,12u);
@@ -400,11 +401,29 @@ static void directory_link_count_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));
  assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
  assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
- /* Two links remain valid for both root and nested directories. */
+ /* Two links remain valid for a directory with no child directories. */
  tree_make(disk,sizeof disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
  assert(ddvm_ext2_lookup(&fs,"/sub",&ino)&&ino==3u);
+ assert(ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
+ /* The root has one child directory and therefore requires exactly three links. */
+ tree_make(disk,sizeof disk);p16(disk+5u*1024u+1u*128u+26u,2u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
+ assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ tree_make(disk,sizeof disk);p16(disk+5u*1024u+1u*128u+26u,4u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
+ assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ /* A nested directory with no child directories also requires exactly two links. */
+ tree_make(disk,sizeof disk);p16(disk+5u*1024u+2u*128u+26u,3u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/data",&ino));
+ assert(!ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
 }
 static void inode_lifetime_metadata_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;

@@ -396,3 +396,8 @@ Directory inode reads now reject zero-length directories and directory sizes tha
 ## Milestone 73: ext2 inode flag compatibility
 
 Inode reads now validate the ext2 inode flag word before interpreting the classic direct/indirect block map. Known flags that do not alter block mapping remain accepted, including ordinary access/immutability hints, the no-compression hint, and directory synchronization/top-directory hints. Compression-related flags, indexed-directory flags, alternate block-mapping features, and unknown flag bits are rejected rather than being misread as classic block pointers. Regression tests cover accepted file and directory flags plus malformed/unsupported flags through direct inode reads, path lookup, and directory listing. The filesystem remains strictly read-only.
+
+
+## Milestone 77: ext2 directory link-count consistency
+
+Directory scans now count immediate child directories and require the directory inode link count to equal two plus that count, accounting for the mandatory `.` and `..` links. The invariant is enforced by both path lookup and directory listing, including nested directories. Regression tests cover valid root and nested counts plus independently understated and overstated root and nested counts. Synthetic fixtures now encode the correct root link count when child directories are present. The filesystem remains strictly read-only.

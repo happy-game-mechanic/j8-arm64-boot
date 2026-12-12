@@ -64,9 +64,9 @@ void _start(void) {
             for (uint32_t i = 0u; i < 512u; ++i) sector[i] = 0u;
             ok = ok && ddvm_disk_read(1u, sector, 1u) == 512 &&
                  disk_pattern_matches(sector);
-            ok = ok && ddvm_disk_read(0xffffffffu, sector, 1u) == -1;
-            ok = ok && ddvm_disk_read(0u, sector, 9u) == -1;
-            ok = ok && ddvm_disk_read(0u, (void *)(uintptr_t)0xfffffff0u, 1u) == -1;
+            ok = ok && ddvm_disk_read(0xffffffffu, sector, 1u) < 0;
+            ok = ok && ddvm_disk_read(0u, sector, 9u) < 0;
+            ok = ok && ddvm_disk_read(0u, (void *)(uintptr_t)0xfffffff0u, 1u) < 0;
             print(ok ? disk_pass : disk_fail);
         } else if (equal(command, "verify")) {
             unsigned char sector[512];

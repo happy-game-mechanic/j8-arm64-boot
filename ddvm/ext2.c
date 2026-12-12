@@ -336,11 +336,43 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
  return false;
 }
 static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
- uint8_t raw[4096];
+ uint8_t raw[4096];uint16_t value_start[256],value_end[256];
+ uint32_t pos=32u,count=0u,terminator_end=0u;
  if(!f||!f->mounted||!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
- /* This read-only implementation accepts one-owner, single-block ext2 xattrs. */
- return rd32(raw)==0xea020000u&&rd32(raw+4u)==1u&&rd32(raw+8u)==1u&&
-        rd32(raw+16u)==0u&&rd32(raw+20u)==0u&&rd32(raw+24u)==0u;
+ /* Accept one-owner, one-block xattrs; h_hash is defined data, not reserved. */
+ if(rd32(raw)!=0xea020000u||rd32(raw+4u)!=1u||rd32(raw+8u)!=1u||
+    rd32(raw+16u)!=0u||rd32(raw+20u)!=0u||rd32(raw+24u)!=0u||
+    rd32(raw+28u)!=0u)return false;
+ for(;;){
+  uint8_t name_len,name_index;uint16_t value_offs;uint32_t value_block,value_size;
+  uint64_t name_end,entry_end;
+  if(pos>f->block_size-4u)return false;
+  if(rd32(raw+pos)==0u){terminator_end=pos+4u;break;}
+  if(count>=256u||pos>f->block_size-16u)return false;
+  name_len=raw[pos];name_index=raw[pos+1u];value_offs=rd16(raw+pos+2u);
+  value_block=rd32(raw+pos+4u);value_size=rd32(raw+pos+8u);
+  if(name_len==0u||name_index==0u||name_index>7u||value_block!=0u)return false;
+  name_end=(uint64_t)pos+16u+name_len;
+  entry_end=(name_end+3u)&~(uint64_t)3u;
+  if(entry_end>f->block_size||entry_end<=pos)return false;
+  for(uint32_t i=0u;i<name_len;i++)if(raw[pos+16u+i]==0u)return false;
+  for(uint64_t i=name_end;i<entry_end;i++)if(raw[i]!=0u)return false;
+  if(value_size){
+   uint64_t end=(uint64_t)value_offs+value_size;
+   if((value_offs&3u)!=0u||value_offs<32u||end>f->block_size)return false;
+   value_start[count]=value_offs;value_end[count]=(uint16_t)end;
+  }else{
+   if(value_offs!=0u)return false;
+   value_start[count]=value_end[count]=0u;
+  }
+  ++count;pos=(uint32_t)entry_end;
+ }
+ for(uint32_t i=0u;i<count;i++)if(value_end[i]){
+  if(value_start[i]<terminator_end)return false;
+  for(uint32_t j=0u;j<i;j++)if(value_end[j]&&
+     value_start[i]<value_end[j]&&value_start[j]<value_end[i])return false;
+ }
+ return true;
 }
 static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target){
  uint64_t descriptor_bytes=(uint64_t)f->group_count*GD_SIZE;

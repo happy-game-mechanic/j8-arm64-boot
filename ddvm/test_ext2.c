@@ -374,11 +374,34 @@ static void acl_block_header_validation_tests(void){
  p32(disk+13u*1024u+4u,2u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
- /* Exactly one block is required; reserved header words must be zero. */
+ /* Exactly one block is required; all four reserved header words must be zero. */
  p32(disk+13u*1024u+4u,1u);p32(disk+13u*1024u+8u,0u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  p32(disk+13u*1024u+8u,1u);p32(disk+13u*1024u+16u,1u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* h_hash is a defined field and may be nonzero; an empty list terminates at 32. */
+ p32(disk+13u*1024u+16u,0u);p32(disk+13u*1024u+12u,0x12345678u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* A well-formed entry has a padded name, terminator, and disjoint value area. */
+ {uint8_t*x=disk+13u*1024u;p32(x+12u,0u);x[32]=1u;x[33]=1u;
+  p16(x+34u,1020u);p32(x+40u,1u);x[48]=0u;x[1020]='v';}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Reject invalid name index, unterminated list, out-of-range and overlapping values. */
+ {uint8_t*x=disk+13u*1024u;x[33]=0u;}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;x[33]=1u;p16(x+34u,1024u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;p16(x+34u,1016u);p32(x+40u,16u);x[48]=0u;}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Nonzero reserved header word and a nonzero value-block pointer are unsupported. */
+ {uint8_t*x=disk+13u*1024u;p32(x+40u,1u);p32(x+28u,1u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
 }

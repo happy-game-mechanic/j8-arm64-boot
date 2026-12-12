@@ -451,3 +451,7 @@ Inode validation now rejects an external-attribute (ACL) block that aliases file
 ## Milestone 91: ext2 external-attribute header validation
 
 Inode validation now checks the on-disk ext2 external-attribute block header before accepting an ACL block. The read-only validator requires the ext2 xattr magic, a single reference, exactly one block, and zero reserved header words; shared xattr blocks remain unsupported by this conservative ownership model. Regression tests reject invalid magic, zero/shared reference counts, invalid block counts, and nonzero reserved fields while retaining valid xattr-block controls. The filesystem remains read-only.
+
+## Milestone 92: ext2 external-attribute entry and value integrity
+
+External-attribute block validation now parses the entry list after the 32-byte header and requires a bounded zero terminator. Each entry must have a supported nonzero name index, a nonempty NUL-free name, correctly aligned/padded entry storage, and an in-block value (external value blocks remain unsupported). Nonempty values must be aligned, lie wholly after the entry terminator and within the block, and not overlap another value. Empty values require a zero offset. All four reserved header words are checked; the defined header hash field is accepted rather than incorrectly treated as reserved. Regression tests cover a valid empty list and populated entry, nonzero header hash, invalid index, out-of-range value, nonzero value-block pointer, and reserved-header corruption. The filesystem remains strictly read-only.

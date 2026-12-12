@@ -33,7 +33,15 @@ static size_t run_guest_commands(ddvm_machine *machine, const char *input,
             assert(ddvm_machine_uart_receive(machine, (uint8_t)input[offset]));
             ++offset;
         }
-        assert(ddvm_machine_step(machine));
+        if (!ddvm_machine_step(machine)) {
+            fprintf(stderr,
+                    "DDVM guest step failed: pc=%08x cpsr=%08x stop=%u exception=%u exception_pc=%08x\\n",
+                    machine->cpu.r[15], machine->cpu.cpsr,
+                    (unsigned)machine->stop_reason,
+                    (unsigned)machine->last_exception,
+                    machine->last_exception_address);
+            return offset;
+        }
         ++steps;
     }
     assert(!machine->running && machine->stop_reason == DDVM_STOP_GUEST_EXIT);

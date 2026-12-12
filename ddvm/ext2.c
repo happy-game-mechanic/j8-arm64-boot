@@ -58,15 +58,25 @@ static bool group_bitmap_padding_valid(const ddvm_ext2_fs*f,uint32_t group,const
  return bitmap_tail_allocated(f,gd->block_bitmap,(uint32_t)blocks)&&
         bitmap_tail_allocated(f,gd->inode_bitmap,(uint32_t)inodes);
 }
-static bool primary_metadata_allocated(const ddvm_ext2_fs*f,uint64_t descriptor_blocks,const ddvm_ext2_group*gd){
- uint8_t bitmap[4096];uint64_t start=f->first_data_block;
- uint64_t metadata_blocks=1u+descriptor_blocks;
- if(!ddvm_ext2_read_block(f,gd->block_bitmap,bitmap,sizeof(bitmap)))return false;
- for(uint64_t i=0u;i<metadata_blocks;i++){
-  uint64_t block=start+i,bit=block-start;
-  if(block>=f->block_count||bit>=f->block_size*8u||
-     !(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
+static bool group_has_super(const ddvm_ext2_fs*f,uint32_t group){
+ if(!(f->feature_ro_compat&0x0001u))return true;
+ if(group<=1u)return true;
+ const uint32_t factors[3]={3u,5u,7u};
+ for(unsigned i=0u;i<3u;i++){
+  uint32_t n=group;
+  while(n>1u&&n%factors[i]==0u)n/=factors[i];
+  if(n==1u)return true;
  }
+ return false;
+}
+static bool backup_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,uint64_t descriptor_blocks,const ddvm_ext2_group*gd){
+ uint8_t bitmap[4096];uint64_t start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
+ uint64_t end=start+f->blocks_per_group,metadata_blocks=1u+descriptor_blocks;
+ if(end>f->block_count)end=f->block_count;
+ if(start>=end||metadata_blocks>end-start||
+    !ddvm_ext2_read_block(f,gd->block_bitmap,bitmap,sizeof(bitmap)))return false;
+ for(uint64_t bit=0u;bit<metadata_blocks;bit++)
+  if(bit>=f->block_size*8u||!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
  return true;
 }
 static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const ddvm_ext2_group*gd){
@@ -136,7 +146,7 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
    ddvm_ext2_group gd;
    if(!ddvm_ext2_read_group(&c,group,&gd)||!group_metadata_allocated(&c,group,&gd)||
       !group_bitmap_padding_valid(&c,group,&gd)||
-      (group==0u&&!primary_metadata_allocated(&c,gtbl,&gd)))return false;
+      (group_has_super(&c,group)&&!backup_metadata_allocated(&c,group,gtbl,&gd)))return false;
   }
  }
  *f=c;return true;

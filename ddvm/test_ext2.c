@@ -1229,7 +1229,7 @@ static void reserved_inode_boundary_tests(void){
  tree_make(disk,sizeof disk);p32(disk+1024u+84u,10u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
  tree_make(disk,sizeof disk);p32(disk+1024u+84u,0u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
  tree_make(disk,sizeof disk);p32(disk+1024u+84u,17u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
- tree_make(disk,sizeof disk);p32(disk+1024u+84u,16u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
+ tree_make(disk,sizeof disk);p32(disk+1024u+84u,16u);test_finalize_accounting(disk);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
 }
 
 static void superblock_state_policy_tests(void){

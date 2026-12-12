@@ -2,13 +2,14 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, disk, verify, exit\n";
+static const char help[] = "Commands: help, version, disk, file, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
 static const char disk_fail[] = "Disk read/write: FAIL\n";
 static const char verify_pass[] = "Disk persistence: PASS\n";
 static const char verify_fail[] = "Disk persistence: FAIL\n";
+static const char file_fail[] = "Filesystem read: FAIL\n";
 
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
@@ -68,6 +69,12 @@ void _start(void) {
             ok = ok && ddvm_disk_read(0u, sector, 9u) < 0;
             ok = ok && ddvm_disk_read(0u, (void *)(uintptr_t)0xfffffff0u, 1u) < 0;
             print(ok ? disk_pass : disk_fail);
+        } else if (equal(command, "file")) {
+            static const char path[] = "/docs/hello.txt";
+            char contents[64];
+            const int32_t count = ddvm_file_read(path, contents, 0u, sizeof(contents));
+            if (count > 0) (void)ddvm_write(1u, contents, (uint32_t)count);
+            else print(file_fail);
         } else if (equal(command, "verify")) {
             unsigned char sector[512];
             const int ok = ddvm_disk_read(1u, sector, 1u) == 512 &&

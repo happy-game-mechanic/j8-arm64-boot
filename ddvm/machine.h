@@ -4,6 +4,7 @@
 #include "arm32.h"
 #include "devices.h"
 #include "blockdev.h"
+#include "ext2.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -18,6 +19,7 @@
 #define DDVM_GUEST_SYSCALL_READ 2u
 #define DDVM_GUEST_SYSCALL_BLOCK_READ 3u
 #define DDVM_GUEST_SYSCALL_BLOCK_WRITE 4u
+#define DDVM_GUEST_SYSCALL_FILE_READ 5u
 #define DDVM_GUEST_IO_MAX 4096u
 #define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
 
@@ -54,6 +56,7 @@ typedef enum {
 typedef struct {
     ddvm_arm32 cpu;
     ddvm_block_device block_device;
+    ddvm_ext2_fs ext2_fs;
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;
     ddvm_uart uart;
@@ -68,6 +71,7 @@ typedef struct {
     uint32_t exit_status;
     ddvm_stop_reason stop_reason;
     ddvm_machine_exception last_exception;
+    bool filesystem_mounted;
     bool initialized;
     bool running;
 } ddvm_machine;

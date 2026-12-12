@@ -6,8 +6,8 @@ ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fn
 ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
 .PHONY: all test guest guest-test clean
 all: test_arm32 test_ext2
-test_arm32: arm32.c mmu.c devices.c blockdev.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h blockdev.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c machine.c test_arm32.c -o $@
+test_arm32: arm32.c mmu.c devices.c blockdev.c ext2.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h blockdev.h ext2.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c ext2.c machine.c test_arm32.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
 test: test_arm32 test_ext2
@@ -15,8 +15,8 @@ test: test_arm32 test_ext2
 	./test_ext2
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
-guest_runner: arm32.c mmu.c devices.c blockdev.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h machine.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c machine.c guest_runner.c -o $@
+guest_runner: arm32.c mmu.c devices.c blockdev.c ext2.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h ext2.h machine.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c ext2.c machine.c guest_runner.c -o $@
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
 guest-test: test guest.elf guest_runner

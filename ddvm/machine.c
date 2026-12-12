@@ -59,6 +59,9 @@ bool ddvm_machine_init(ddvm_machine *machine,
         !ddvm_block_device_init(&machine->block_device, config->block_storage,
                                 config->block_storage_size))
         return false;
+    if (machine->block_device.initialized)
+        machine->filesystem_mounted = ddvm_ext2_mount(&machine->ext2_fs,
+                                                       &machine->block_device);
     if (!ddvm_bus_init(&machine->cpu.bus) ||
         !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
                           (uint32_t)config->ram_size,
@@ -395,6 +398,43 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                     !ddvm_bus_write(&machine->cpu.bus, address, 1u, value))
                     return false;
                 result = 1u;
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_READ) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        const uint32_t offset = machine->cpu.r[2];
+        const uint32_t length = machine->cpu.r[3];
+        char path[256];
+        uint8_t buffer[DDVM_GUEST_IO_MAX];
+        bool terminated = false;
+        if (machine->filesystem_mounted && length <= sizeof(buffer) &&
+            guest_ram_range(machine, destination, length, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value))
+                    break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated) {
+                size_t count = 0u;
+                if (ddvm_ext2_read_path(&machine->ext2_fs, path, offset,
+                                        buffer, length, &count)) {
+                    bool copied = true;
+                    for (size_t i = 0; i < count; ++i) {
+                        if (!ddvm_bus_write(&machine->cpu.bus,
+                                            destination + (uint32_t)i,
+                                            1u, buffer[i])) {
+                            copied = false;
+                            break;
+                        }
+                    }
+                    if (copied) result = (uint32_t)count;
+                }
             }
         }
     } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ ||

@@ -138,3 +138,10 @@ The real ARM32 guest test writes a patterned sector, reads it back, checks inval
 Added a separate host-side ext2 reader over the existing caller-owned block device. Mounting validates the superblock, supported 1/2/4 KiB block sizes, inode and block counts, group geometry, backing-volume bounds, inode size, and filesystem feature flags. Journaling and unsupported incompatible or read-only-compatible features are rejected; no filesystem metadata is modified. Group descriptors are read through bounded filesystem-block access and their bitmap and inode-table references are checked against the volume. Tests use a synthetic ext2 image and cover valid mounting, descriptor and block reads, bad magic, unsupported features, invalid geometry, short buffers, and volumes larger than the backing device.
 
 This is not yet inode lookup, directory traversal, path resolution, or guest-visible file access; those are reserved for M24.
+
+
+## Milestone 24: read-only ext2 inode, path and guest file access
+
+The ext2 reader resolves inode numbers, traverses directory entries, resolves absolute and root-relative paths (including `.` and `..`), and reads regular-file data through direct and indirect block pointers. Sparse file blocks are returned as zeroes. File reads support offsets, bounded lengths and EOF. The machine attempts a read-only ext2 mount over its existing virtual block device; a non-ext2 disk remains usable for raw block I/O.
+
+The guest ABI adds SVC #5: r0 points to a NUL-terminated guest path (maximum 255 bytes plus terminator), r1 is a writable guest RAM destination, r2 is the file offset, and r3 is the maximum byte count (at most 4096). Success returns bytes read in r0, including zero at EOF; invalid paths, unmounted filesystems, invalid buffers and unsupported file types return -1. The syscall does not write filesystem metadata or expose host pointers. The guest console's `file` command reads `/docs/hello.txt` from the synthetic ext2 disk used by the integration runner.

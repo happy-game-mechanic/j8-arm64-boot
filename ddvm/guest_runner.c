@@ -62,7 +62,9 @@ int main(int argc,char**argv){
   .irqc_base=0x20100u,.uart_base=0x20200u,.timer_irq=4u,.uart_irq=5u,
   .guest_io_context=&output,.guest_write=capture_guest_output};
  ddvm_machine m;assert(ddvm_machine_init(&m,&cfg,0x1000u));ddvm_machine_stop(&m);
- assert(ddvm_machine_load_elf32(&m,elf,elf_size));assert(m.reset_entry==0x1038u);
+ assert(ddvm_machine_load_elf32(&m,elf,elf_size));
+ assert(m.reset_entry==((uint32_t)elf[24]|((uint32_t)elf[25]<<8)|
+                         ((uint32_t)elf[26]<<16)|((uint32_t)elf[27]<<24)));
  assert(ddvm_machine_start(&m)&&m.cpu.r[13]==0x11000u);
  const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\ncd ..\npwd\ncd /missing\npwd\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);

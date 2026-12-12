@@ -279,3 +279,7 @@ The mount-time read-only-compatible feature mask now excludes the ext2 directory
 ## Milestone 51: ext2 group descriptor accounting validation
 
 Mount now requires the block-group and inode-group geometries to agree, validates every group descriptor rather than only group zero, bounds each group's free-block and free-inode counters by its actual capacity, and ensures its used-directory count does not exceed allocated inodes. The sum of group free counters must match the superblock totals. Regression tests cover over-capacity counters, impossible used-directory counts, and superblock/group counter mismatches. The filesystem remains read-only.
+
+## Milestone 52: ext2 group metadata allocation integrity
+
+Mount now verifies the block-allocation bitmap for every group descriptor. Each group's block bitmap, inode bitmap, and every block occupied by its inode table must be marked allocated in that group's bitmap. Existing descriptor geometry checks ensure these metadata regions remain within their owning group and do not overlap one another. Regression tests verify valid metadata allocation and reject a bitmap that marks any of these metadata blocks free. The filesystem remains read-only.

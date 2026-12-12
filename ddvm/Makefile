@@ -7,13 +7,13 @@ ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-siz
 .PHONY: all test guest guest-test clean
 all: test_arm32
 test_arm32: arm32.c mmu.c devices.c blockdev.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c machine.c test_arm32.c -o $@
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c machine.c test_arm32.c -o $@
 test: test_arm32
 	./test_arm32
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
-guest_runner: arm32.c mmu.c devices.c machine.c guest_runner.c arm32.h mmu.h devices.h machine.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c machine.c guest_runner.c -o $@
+guest_runner: arm32.c mmu.c devices.c blockdev.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h machine.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c machine.c guest_runner.c -o $@
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
 guest-test: test_arm32 guest.elf guest_runner

@@ -89,7 +89,8 @@ static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t l
 }
 bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t offset,void*out,size_t cap,size_t*read_out){
  uint8_t block[4096];uint8_t*dst=(uint8_t*)out;size_t total=0;
- if(read_out)*read_out=0;if(!f||!f->mounted||!ino||(!out&&cap)||
+ if(read_out)*read_out=0;
+ if(!f||!f->mounted||!ino||(!out&&cap)||
  (ino->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG)return false;
  if(offset>=ino->size)return true;
  size_t want=ino->size-offset;if(want>cap)want=cap;
@@ -101,7 +102,8 @@ bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t
  else if(!ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
  else memcpy(dst+total,block+within,take);
  total+=take;}
- if(read_out)*read_out=total;return true;
+ if(read_out)*read_out=total;
+ return true;
 }
 static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,const char*name,size_t len,uint32_t*ino_out){
  uint8_t block[4096];if((dir->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
@@ -124,7 +126,8 @@ bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
  if(len==1u&&start[0]=='.'){}else if(len==2u&&start[0]=='.'&&start[1]=='.'){
  uint32_t parent;if(!dir_find(f,&cur,"..",2u,&parent)||!ddvm_ext2_read_inode(f,parent,&cur))return false;number=parent;
  }else{uint32_t child;if(!dir_find(f,&cur,start,len,&child)||!ddvm_ext2_read_inode(f,child,&cur))return false;number=child;}
- while(*p=='/')p++;if(*p&&(cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
+ while(*p=='/')p++;
+ if(*p&&(cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
  }
  *out=number;return true;
 }

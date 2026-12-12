@@ -344,8 +344,8 @@ static void duplicate_indirect_tree_metadata_pointer_tests(void){
  /* Block 11 is a double-indirect leaf and is illegally reused as a triple-indirect middle node. */
  p32(raw+28u,18u);p32(raw+40u+13u*4u,13u);p32(raw+40u+14u*4u,14u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);
- mark_block(disk,14u);mark_block(disk,15u);mark_block(disk,16u);mark_block(disk,17u);
- p32(disk+13u*1024u,11u);p32(disk+11u*1024u,16u);p32(disk+11u*1024u+4u,15u);
+ mark_block(disk,14u);mark_block(disk,15u);mark_block(disk,16u);mark_block(disk,17u);mark_block(disk,18u);
+ p32(disk+13u*1024u,11u);p32(disk+11u*1024u,16u);p32(disk+11u*1024u+4u,18u);
  p32(disk+14u*1024u,11u);p32(disk+15u*1024u,17u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));

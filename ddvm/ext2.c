@@ -8,7 +8,7 @@
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
- if(!f||!f->mounted||!f->device||!out||n<f->block_size||b>=f->block_count)return false;
+ if(!f||!f->mounted||!f->device||!out||n<f->block_size||b<f->first_data_block||b>=f->block_count)return false;
  uint32_t spb=f->block_size/512u;uint64_t first=(uint64_t)b*spb;
  return first+spb<=f->device->sector_count&&first<=UINT32_MAX&&ddvm_block_read(f->device,(uint32_t)first,spb,out);
 }
@@ -110,16 +110,18 @@ static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,const char*n
  for(uint32_t off=0;off<dir->size;){uint32_t phys;if(!data_block(f,dir,off/f->block_size,&phys))return false;
  if(phys){if(!ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
  uint32_t pos=off%f->block_size;
- while(pos<f->block_size&&off+pos-(off%f->block_size)<dir->size){
+ uint32_t dir_bytes=dir->size-(off-(off%f->block_size));
+ while(pos<f->block_size&&pos<dir_bytes){
  const uint8_t*p=block+pos;uint32_t child=rd32(p);uint16_t rec=rd16(p+4);uint8_t nl=p[6];
- if(rec<8u||(rec&3u)||pos+rec>f->block_size||nl>rec-8u)return false;
+ if(rec<8u||(rec&3u)||pos+rec>f->block_size||pos+rec>dir_bytes||nl>rec-8u||(child&&nl==0u))return false;
  if(child&&nl==len&&memcmp(p+8,name,len)==0){if(child>f->inode_count)return false;*ino_out=child;return true;}
  pos+=rec;
  }}off+=f->block_size-(off%f->block_size);if(off==0u)break;}
  return false;
 }
 bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
- ddvm_ext2_inode cur;uint32_t number=DDVM_EXT2_ROOT_INODE;if(!f||!f->mounted||!path||!out)return false;
+ ddvm_ext2_inode cur;uint32_t number=DDVM_EXT2_ROOT_INODE;size_t path_len=0;if(!f||!f->mounted||!path||!out)return false;
+ while(path[path_len]){if(++path_len>4096u)return false;}
  if(!ddvm_ext2_read_inode(f,number,&cur)||(cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
  const char*p=path;while(*p=='/')p++;
  while(*p){const char*start=p;size_t len=0;while(*p&&*p!='/'){if(++len>255u)return false;p++;}

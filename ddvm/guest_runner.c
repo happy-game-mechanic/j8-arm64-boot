@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
     assert(output.fd == 1u && output.length < sizeof(output.bytes));
     output.bytes[output.length] = '\0';
     assert(strstr(output.bytes, "DroidDiag DDVM console\n") != NULL);
-    assert(strstr(output.bytes, "Commands: help, version, disk, verify, exit\n") != NULL);
+    assert(strstr(output.bytes, "Commands: help, version, disk, file, verify, exit\n") != NULL);
     assert(strstr(output.bytes, "DroidDiag guest 0.1 (ARM32)\n") != NULL);
     assert(strstr(output.bytes, "Disk read/write: PASS\n") != NULL);
     assert(strstr(output.bytes, "DDVM ext2 file read: PASS\n") != NULL);

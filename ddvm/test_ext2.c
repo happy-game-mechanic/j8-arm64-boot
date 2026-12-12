@@ -26,6 +26,8 @@ static void tree_make(uint8_t *disk, size_t size) {
  p16(sub,DDVM_EXT2_MODE_DIR|0755u);p32(sub+4u,bs);p16(sub+26u,2u);p32(sub+28u,2u);p32(sub+40u,7u);
  uint8_t *file=disk+5u*bs+384u;
  p16(file,DDVM_EXT2_MODE_REG|0644u);p32(file+4u,(uint32_t)(sizeof(payload)-1u));p16(file+26u,1u);p32(file+28u,2u);p32(file+40u,8u);
+ uint8_t *big=disk+5u*bs+512u;
+ p16(big,DDVM_EXT2_MODE_REG|0644u);p32(big+4u,1500u);p16(big+26u,1u);p32(big+28u,4u);p32(big+40u,9u);p32(big+44u,10u);
  uint8_t *d=disk+6u*bs;
  p32(d,2u);p16(d+4u,12u);d[6]=1u;d[7]=2u;d[8]='.';
  p32(d+12u,2u);p16(d+16u,12u);d[18]=2u;d[19]=2u;memcpy(d+20u,"..",2u);
@@ -33,8 +35,10 @@ static void tree_make(uint8_t *disk, size_t size) {
  d=disk+7u*bs;
  p32(d,3u);p16(d+4u,12u);d[6]=1u;d[7]=2u;d[8]='.';
  p32(d+12u,2u);p16(d+16u,12u);d[18]=2u;d[19]=2u;memcpy(d+20u,"..",2u);
- p32(d+24u,4u);p16(d+28u,(uint16_t)(bs-24u));d[30]=4u;d[31]=1u;memcpy(d+32u,"data",4u);
+ p32(d+24u,4u);p16(d+28u,12u);d[30]=4u;d[31]=1u;memcpy(d+32u,"data",4u);
+ p32(d+36u,5u);p16(d+40u,(uint16_t)(bs-36u));d[42]=3u;d[43]=1u;memcpy(d+44u,"big",3u);
  memcpy(disk+8u*bs,payload,sizeof(payload)-1u);
+ memset(disk+9u*bs,65,bs);memset(disk+10u*bs,66,bs);
 }
 int main(void){
  uint8_t disk[256u*1024u],buf[4096];ddvm_block_device d;ddvm_ext2_fs f;ddvm_ext2_group g;
@@ -65,5 +69,9 @@ int main(void){
  memset(text,0,sizeof text);assert(ddvm_ext2_read_path(&f,"/sub/data",7u,text,5u,&got));
  assert(got==5u&&memcmp(text,"ext2 ",5u)==0);
  assert(ddvm_ext2_read_path(&f,"/sub/data",99u,text,sizeof text,&got)&&got==0u);
+ memset(text,0,sizeof text);assert(ddvm_ext2_read_path(&f,"/sub/big",1020u,text,16u,&got)&&got==16u);
+ for(size_t i=0;i<4u;i++){assert(text[i]==65);}
+ for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
+ assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
  puts("DDVM ext2 inode, directory, path and file-read tests: PASS");return 0;
 }

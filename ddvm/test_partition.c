@@ -22,6 +22,7 @@ static void make_gpt(uint8_t *disk) {
     mbr_entry(disk,0,0xeeu,1u,127u);
     memcpy(h,"EFI PART",8u); put32(h+8u,0x00010000u); put32(h+12u,92u);
     put64(h+24u,1u); put64(h+32u,127u); put64(h+40u,34u); put64(h+48u,126u);
+    for(unsigned i=0;i<16u;i++) h[56u+i]=(uint8_t)(0xa0u+i);
     put64(h+72u,2u); put32(h+80u,4u); put32(h+84u,128u);
     memcpy(e,guid,16u); for(unsigned i=0;i<16u;i++) e[16u+i]=(uint8_t)(i+1u);
     put64(e+32u,40u); put64(e+40u,79u);

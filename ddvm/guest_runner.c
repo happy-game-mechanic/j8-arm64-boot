@@ -3,7 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct { char bytes[128]; size_t length; uint32_t fd; } guest_capture;
+
+typedef struct { char bytes[512]; size_t length; uint32_t fd; } guest_capture;
 static bool capture_guest_output(void *context, uint32_t fd, const uint8_t *data, size_t length) {
     guest_capture *capture = (guest_capture *)context;
     if (!capture || length > sizeof(capture->bytes) - capture->length) return false;
@@ -43,13 +44,30 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(machine.reset_entry == 0x1000u);
     assert(ddvm_machine_start(&machine));
-    machine.cpu.r[13] = 0x10ff0u;
-    const ddvm_stop_reason reason = ddvm_machine_run(&machine, 1000u);
-    static const char expected[] = "DroidDiag ARM32 guest: hello from DDVM\n";
-    assert(reason == DDVM_STOP_GUEST_EXIT);
-    assert(machine.exit_status == 19u);
-    assert(output.fd == 1u && output.length == sizeof(expected) - 1u);
-    assert(memcmp(output.bytes, expected, sizeof(expected) - 1u) == 0);
-    printf("DDVM guest ELF: PASS (exit=%u, output=%zu bytes)\n", machine.exit_status, output.length);
+    assert(machine.cpu.r[13] == 0x10ff8u);
+
+    static const char input[] = "help\nversion\nexit\n";
+    size_t input_offset = 0u;
+    uint64_t steps = 0u;
+    while (machine.running && steps < 200000u) {
+        if (!machine.uart.rx_ready && input_offset < sizeof(input) - 1u) {
+            assert(ddvm_machine_uart_receive(&machine, (uint8_t)input[input_offset]));
+            ++input_offset;
+        }
+        assert(ddvm_machine_step(&machine));
+        ++steps;
+    }
+    assert(!machine.running);
+    assert(machine.stop_reason == DDVM_STOP_GUEST_EXIT);
+    assert(machine.exit_status == 0u);
+    assert(input_offset == sizeof(input) - 1u);
+    assert(output.fd == 1u);
+    output.bytes[output.length] = '\0';
+    assert(strstr(output.bytes, "DroidDiag DDVM console\n") != NULL);
+    assert(strstr(output.bytes, "Commands: help, version, exit\n") != NULL);
+    assert(strstr(output.bytes, "DroidDiag guest 0.1 (ARM32)\n") != NULL);
+    assert(strstr(output.bytes, "dd> ") != NULL);
+    printf("DDVM interactive guest console: PASS (%zu input bytes, %llu steps)\n",
+           input_offset, (unsigned long long)steps);
     free(ram); free(elf); return 0;
 }

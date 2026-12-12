@@ -257,6 +257,17 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
     ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
+    /* Establish an 8-byte-aligned AAPCS stack at the top of mapped RAM. */
+    uint64_t stack_end = 0u;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram) {
+            const uint64_t end = (uint64_t)region->base + region->size;
+            if (end > stack_end) stack_end = end;
+        }
+    }
+    if (stack_end != 0u)
+        machine->cpu.r[13] = (uint32_t)(stack_end & ~UINT64_C(7));
     machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
     machine->last_exception_address = 0u;
     machine->exit_status = 0u;

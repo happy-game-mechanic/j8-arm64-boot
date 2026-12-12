@@ -888,6 +888,27 @@ static void test_block_device_storage(void) {
     assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
 }
 
+static void test_branch_exchange(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe12fff1eu); /* BX lr */
+    cpu.r[14] = 0x20u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x20u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe12fff10u); /* BX r0 to unsupported Thumb state */
+    cpu.r[0] = 0x21u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x04u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    assert(cpu.r[14] == 0x04u);
+}
+
 static void test_reverse_subtract(void) {
     uint8_t memory[64] = {0};
     ddvm_arm32 cpu;
@@ -965,6 +986,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_branch_exchange();
     test_reverse_subtract();
     test_block_device_storage();
     test_pc_relative_literal_load();

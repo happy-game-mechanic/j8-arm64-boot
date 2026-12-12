@@ -492,6 +492,17 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     if (!condition_passed(c->cpsr, cond)) return true;
 
 
+    /* BX: branch to an ARM-state address through a register. Thumb
+       interworking is not implemented by this A32-only interpreter. */
+    if ((insn & 0x0ffffff0u) == 0x012fff10u) {
+        const unsigned rm = insn & 15u;
+        const uint32_t target = rm == 15u ? pc + 8u : c->r[rm];
+        if (target & 1u)
+            return ddvm_arm32_raise_undefined(c, pc);
+        c->r[15] = target & ~UINT32_C(3);
+        return true;
+    }
+
     /* CP15 system-control register transfers. */
     if ((insn & 0x0f000010u) == 0x0e000010u && ((insn >> 8) & 15u) == 15u)
         return cp15_transfer(c, insn, pc);

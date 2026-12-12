@@ -443,7 +443,7 @@ static void acl_block_header_validation_tests(void){
  /* Keep the default-ACL value disjoint from later access-ACL fixtures. */
  {uint8_t*x=disk+13u*1024u;p16(x+50u,80u);p32(x+80u,1u);}
  /* ACL values require ext2 ACL version 1. */
- {uint8_t*x=disk+13u*1024u;p32(x+88u,2u);}
+ {uint8_t*x=disk+13u*1024u;p32(x+1020u,2u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Unknown ACL tags and truncated ID-bearing entries are rejected. */

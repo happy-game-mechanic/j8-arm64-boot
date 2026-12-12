@@ -20,7 +20,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  uint8_t *s=disk+1024u,*g=disk+2048u;
  p32(s,16u);p32(s+4u,64u);p32(s+12u,50u);p32(s+16u,12u);p32(s+20u,1u);
  p32(s+24u,0u);p32(s+32u,63u);p32(s+40u,16u);p16(s+56u,DDVM_EXT2_SUPER_MAGIC);
- p32(s+76u,1u);p32(s+84u,11u);p16(s+88u,128u);
+ p32(s+76u,1u);p32(s+84u,11u);p16(s+88u,128u);p32(s+96u,2u);
  p32(g,3u);p32(g+4u,4u);p32(g+8u,5u);p16(g+12u,50u);p16(g+14u,12u);p16(g+16u,1u);
  for(uint32_t ino=2u;ino<=7u;ino++)mark_inode(disk,ino);
  for(uint32_t block=3u;block<=10u;block++)mark_block(disk,block);
@@ -76,7 +76,7 @@ static void symlink_edge_tests(void){
  uint8_t *sb=disk+1024u,*gd=disk+2048u;
  p32(sb,24u);p32(sb+4u,64u);p32(sb+12u,50u);p32(sb+16u,18u);
  p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+32u,63u);p32(sb+40u,24u);
- p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);
+ p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);p32(sb+96u,2u);
  p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
  for(uint32_t block=3u;block<=15u;block++)mark_block(disk,block);
  edge_inode(disk,2u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,8u,0u);
@@ -389,6 +389,30 @@ static void directory_inode_consistency_tests(void){
  assert(!ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
 }
 
+static void legacy_directory_entry_format_tests(void){
+ uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
+ uint32_t ino=0u;size_t written=0u;
+ tree_make(disk,sizeof disk);
+ /* Without FILETYPE, bytes 6-7 contain the 16-bit name length. */
+ p32(disk+1024u+96u,0u);
+ for(uint32_t block=6u;block<=7u;block++){
+  uint8_t *dir=disk+(size_t)block*1024u;
+  for(uint32_t pos=0u;pos<1024u;){
+   uint16_t rec=(uint16_t)(dir[pos+4u]|((uint16_t)dir[pos+5u]<<8));
+   dir[pos+7u]=0u;pos+=rec;
+  }
+ }
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(ddvm_ext2_lookup(&fs,"/sub/data",&ino)&&ino==4u);
+ assert(ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ assert(bytes_contain(listing,written,"sub\n",4u));
+ /* A nonzero high byte makes the legacy name length exceed 255. */
+ disk[6u*1024u+7u]=1u;
+ assert(!ddvm_ext2_lookup(&fs,"/sub/data",&ino));
+ written=0u;assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ assert(written==0u);
+}
 static void directory_dot_order_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  uint32_t ino=0u;size_t written=0u;
@@ -442,6 +466,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

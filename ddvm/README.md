@@ -259,3 +259,13 @@ Directory scans now require exactly one live `.` entry and exactly one live `..`
 ## Milestone 47: ext2 duplicate directory-name detection
 
 Directory scans now reject duplicate live names within the same directory. The check is applied during both path lookup and directory listing, including entries later in the directory so an earlier match cannot hide an ambiguous name. Deleted entries (inode zero) do not participate. Regression tests cover duplicate names in the root and a nested directory. Filesystem access remains read-only.
+
+
+## Milestone 48: ext2 directory special-entry ordering
+
+Directory validation requires the first record in the first directory block to be `.` and the immediately following record to be `..`. This enforces the ext2 directory layout convention in both path lookup and directory listing, in addition to uniqueness and inode-target checks. Regression tests swap the two leading names in root and nested directories and verify both lookup and listing reject them. Filesystem access remains read-only.
+
+
+## Milestone 49: legacy ext2 directory-entry format compatibility
+
+Directory parsing now follows the superblock's FILETYPE incompat feature flag. Filesystems with FILETYPE enabled use the one-byte name length and file-type fields; older ext2 filesystems without it use the original 16-bit name-length field and have no directory-entry file type. Legacy names longer than 255 bytes are rejected safely. Synthetic fixtures explicitly advertise FILETYPE when using typed entries, and regression tests verify valid legacy root/nested lookup and listing plus rejection of malformed 16-bit name lengths. Filesystem access remains read-only.

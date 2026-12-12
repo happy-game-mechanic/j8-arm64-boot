@@ -193,9 +193,12 @@ bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t
 }
 static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remaining,uint32_t self,
                              uint32_t*child_out,uint8_t*name_len_out){
- uint32_t child=rd32(p);uint16_t rec=rd16(p+4);uint8_t nl=p[6],type=p[7];
- uint32_t minimum=(8u+(uint32_t)nl+3u)&~3u;
- if(rec<8u||(rec&3u)||rec>remaining||minimum>rec||
+ uint32_t child=rd32(p);uint16_t rec=rd16(p+4);
+ uint16_t name_len;uint8_t nl,type;
+ if(f->feature_incompat&INCOMPAT_SUPPORTED){nl=p[6];type=p[7];name_len=nl;}
+ else{name_len=rd16(p+6);nl=(uint8_t)name_len;type=0u;}
+ uint32_t minimum=(8u+(uint32_t)name_len+3u)&~3u;
+ if(rec<8u||(rec&3u)||rec>remaining||name_len>255u||minimum>rec||
     (child&&(!nl||child>f->inode_count||type>7u)))return false;
  if(child){
   ddvm_ext2_inode inode;uint8_t actual_type;

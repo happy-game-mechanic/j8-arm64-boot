@@ -430,6 +430,24 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1000u);p16(x+54u,1003u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* POSIX ACL namespaces 2 and 3 legitimately use an empty attribute name. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);
+  x[32]=0u;x[33]=2u;p16(x+34u,1020u);p32(x+40u,4u);memcpy(x+1020u,"ACL!",4u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Access and default ACL keys are distinct namespaces despite empty names. */
+ {uint8_t*x=disk+13u*1024u;x[48]=0u;x[49]=3u;p16(x+50u,1016u);
+  p32(x+56u,0u);p32(x+60u,4u);memcpy(x+1016u,"DEF!",4u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Empty names are not valid in ordinary user attributes. */
+ {uint8_t*x=disk+13u*1024u;x[33]=1u;}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Repeating the empty ACL key in the same namespace is still a duplicate. */
+ {uint8_t*x=disk+13u*1024u;x[33]=2u;x[49]=2u;}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* External value blocks and nonzero reserved header words are unsupported. */
  {uint8_t*x=disk+13u*1024u;p32(x+36u,1u);p32(x+28u,0u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

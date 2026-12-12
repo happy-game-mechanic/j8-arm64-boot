@@ -352,7 +352,7 @@ static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
   if(count>=256u||pos>f->block_size-16u)return false;
   name_len=raw[pos];name_index=raw[pos+1u];value_offs=rd16(raw+pos+2u);
   value_block=rd32(raw+pos+4u);value_size=rd32(raw+pos+8u);
-  if(name_len==0u||name_index==0u||name_index>7u||value_block!=0u)return false;
+  if((name_len==0u&&name_index!=2u&&name_index!=3u)||name_index==0u||name_index>7u||value_block!=0u)return false;
   name_end=(uint64_t)pos+16u+name_len;
   entry_end=(name_end+3u)&~(uint64_t)3u;
   if(entry_end>f->block_size||entry_end<=pos)return false;

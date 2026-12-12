@@ -460,6 +460,10 @@ External-attribute block validation now parses the entry list after the 32-byte 
 
 External-attribute block parsing now rejects duplicate keys: two entries may not repeat the same name bytes under the same name-index namespace. The check is bounded by the existing 256-entry parser limit and compares only previously validated name ranges. Distinct names remain valid. Regression coverage accepts two distinct attributes and rejects a repeated (name index, name) pair. Filesystem access remains strictly read-only.
 
+## Milestone 95: ext2 POSIX ACL extended-attribute names
+
+The extended-attribute parser now accepts zero-length names only for the POSIX access-ACL and default-ACL namespaces (name indexes 2 and 3), matching ext2's namespace encoding. Empty names remain invalid for ordinary namespaces, and duplicate empty ACL keys within the same namespace are rejected. Regression coverage exercises valid access/default ACL keys, invalid empty user names, and duplicate ACL keys. Filesystem access remains strictly read-only.
+
 ## Milestone 94: ext2 extended-attribute value-range edge cases
 
 Expanded external-attribute regression coverage for canonical zero-length values (zero offset), rejection of zero-length entries with misleading nonzero offsets, value ranges that intrude into the entry list, adjacent non-overlapping values, and partially overlapping values across separate entries. These tests exercise the existing bounded range checks through inode loading; no filesystem writes are introduced.

@@ -5,7 +5,7 @@
 static void p16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void p32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
 static void image_make(uint8_t*x,size_t n,uint32_t bs){
- uint32_t first=bs==1024u?1u:0u,log=bs/1024u;
+ uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
  p32(s,16);p32(s+4,64);p32(s+12,50);p32(s+16,12);p32(s+20,first);
  p32(s+24,log);p32(s+32,64u-first);p32(s+40,16);p16(s+56,DDVM_EXT2_SUPER_MAGIC);

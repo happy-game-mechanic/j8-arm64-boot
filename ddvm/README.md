@@ -497,3 +497,8 @@ POSIX access ACL extended attributes are accepted only on regular files and dire
 ## E1: ext2 bitmap and inode accounting
 
 Filesystem mounting now derives each block group's free-block and free-inode totals directly from the valid bitmap bits and requires exact agreement with the group descriptor and superblock counters. Reserved inode numbers below `s_first_ino` must be marked allocated. The group descriptor's used-directory count is checked against the inode types of allocated inodes in that group. Regression fixtures now initialize reserved inode bits and derive their accounting fields from the fixture bitmaps and inode tables. The filesystem remains strictly read-only.
+
+
+## E2: ext2 file-size and block-map boundaries
+
+Inode validation now rejects nonzero direct or indirect block pointers whose logical block ranges begin at or beyond the file's declared end. The check uses 64-bit logical-block arithmetic and applies at the direct-to-single, single-to-double, and double-to-triple boundaries while preserving sparse holes inside the file. Regression coverage rejects stale direct pointers and indirect roots beyond EOF, and accepts a valid first single-indirect data block. The filesystem remains strictly read-only.

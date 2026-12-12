@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include <stddef.h>
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
@@ -79,6 +80,14 @@ static int disk_pattern_matches(const unsigned char *sector) {
         if(sector[i]!=(unsigned char)(i^0xa5u)) return 0;
     return 1;
 }
+/* Freestanding guest: provide the compiler's required memory primitive. */
+void *memset(void *destination, int value, size_t count) {
+    unsigned char *bytes = (unsigned char *)destination;
+    for (size_t i = 0u; i < count; ++i)
+        bytes[i] = (unsigned char)value;
+    return destination;
+}
+
 static void print(const char *text) { (void)ddvm_write(1u,text,length_of(text)); }
 
 void _start(void) {

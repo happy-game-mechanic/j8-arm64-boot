@@ -114,6 +114,11 @@ static void gpt_backup_header_tests(ddvm_block_device *d,uint8_t *disk,
     REJECT_BACKUP_CHANGE(put32(h+88u,0u));
     REJECT_BACKUP_CHANGE(put32(h+20u,1u));
     REJECT_BACKUP_CHANGE(entries[0] ^= 1u);
+    make_gpt(disk);
+    entries[0] ^= 1u;
+    put32(h+88u,crc32(entries,4u*128u));
+    put32(h+16u,0u); put32(h+16u,crc32(h,92u));
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
 #undef REJECT_BACKUP_CHANGE
 }
 

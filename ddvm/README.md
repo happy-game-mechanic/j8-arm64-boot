@@ -353,3 +353,7 @@ GPT discovery now validates the backup header and backup partition-entry array i
 
 
 M66 fixture correction: the machine-storage GPT fixture now includes a mirrored backup entry array and reciprocal backup header, matching the stricter GPT reader.
+
+## Milestone 67: exact GPT primary/backup entry-array agreement
+
+GPT discovery now compares the primary and backup partition-entry arrays byte-for-byte over the defined entry-array length, in addition to checking both array CRCs. This rejects divergent copies even if their CRC fields are made internally consistent. A regression test changes a backup copy, recomputes its CRC and header CRC, and verifies that the mismatch is still rejected.

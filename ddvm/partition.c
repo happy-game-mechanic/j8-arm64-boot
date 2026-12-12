@@ -92,9 +92,10 @@ static bool backup_gpt_valid(const ddvm_block_device *d, uint64_t backup_lba,
                              uint64_t first_usable, uint64_t last_usable,
                              const uint8_t *disk_guid, uint32_t entry_count,
                              uint32_t entry_size, uint32_t expected_entries_crc,
-                             uint64_t array_bytes, uint64_t array_sectors) {
+                             uint64_t primary_entries_lba, uint64_t array_bytes,
+                             uint64_t array_sectors) {
     uint8_t header[DDVM_BLOCK_SECTOR_SIZE], copy[DDVM_BLOCK_SECTOR_SIZE];
-    uint8_t sector[DDVM_BLOCK_SECTOR_SIZE];
+    uint8_t sector[DDVM_BLOCK_SECTOR_SIZE], primary_sector[DDVM_BLOCK_SECTOR_SIZE];
     if (backup_lba >= d->sector_count ||
         !ddvm_block_read(d, (uint32_t)backup_lba, 1u, header) ||
         memcmp(header, "EFI PART", 8u) != 0)
@@ -123,10 +124,15 @@ static bool backup_gpt_valid(const ddvm_block_device *d, uint64_t backup_lba,
     uint64_t remaining = array_bytes;
     for (uint64_t i = 0; i < array_sectors; ++i) {
         if (entries_lba + i >= d->sector_count ||
-            !ddvm_block_read(d, (uint32_t)(entries_lba + i), 1u, sector))
+            primary_entries_lba + i >= d->sector_count ||
+            !ddvm_block_read(d, (uint32_t)(entries_lba + i), 1u, sector) ||
+            !ddvm_block_read(d, (uint32_t)(primary_entries_lba + i), 1u,
+                             primary_sector))
             return false;
         const size_t take = remaining < DDVM_BLOCK_SECTOR_SIZE
                           ? (size_t)remaining : DDVM_BLOCK_SECTOR_SIZE;
+        if (memcmp(sector, primary_sector, take) != 0)
+            return false;
         crc = crc32_update(crc, sector, take);
         remaining -= take;
     }
@@ -200,7 +206,8 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     if ((entries_crc ^ 0xffffffffu) != expected_entries_crc ||
         !backup_gpt_valid(d, backup_lba, first_usable, last_usable,
                           header + 56u, entry_count, entry_size,
-                          expected_entries_crc, array_bytes, array_sectors))
+                          expected_entries_crc, entries_lba,
+                          array_bytes, array_sectors))
         return false;
     for (uint32_t i = 0; i < entry_count; ++i) {
         const uint64_t byte_offset = (uint64_t)i * entry_size;

@@ -66,6 +66,23 @@ static void gpt_header_integrity_tests(ddvm_block_device *d,uint8_t *disk,
 #undef REJECT_HEADER_CHANGE
 }
 
+
+static void gpt_protective_mbr_tests(ddvm_block_device *d,uint8_t *disk,
+                                     uint32_t *first,uint32_t *count) {
+    uint8_t *mbr = disk;
+#define REJECT_MBR_CHANGE(statement) do { \
+    make_gpt(disk); statement; \
+    assert(!ddvm_gpt_find_linux_partition(d,first,count)); \
+} while (0)
+    REJECT_MBR_CHANGE(mbr[510u] = 0u);
+    REJECT_MBR_CHANGE(mbr[446u+4u] = 0u);
+    REJECT_MBR_CHANGE(put32(mbr+446u+8u,2u));
+    REJECT_MBR_CHANGE(put32(mbr+446u+12u,126u));
+    REJECT_MBR_CHANGE(mbr[446u] = 0x80u);
+    REJECT_MBR_CHANGE(mbr_entry(mbr,1u,0x83u,40u,20u));
+#undef REJECT_MBR_CHANGE
+}
+
 static void gpt_integrity_tests(ddvm_block_device *d,uint8_t *disk,
                                 uint32_t *first,uint32_t *count) {
     uint8_t *entries=disk+2u*512u;
@@ -109,6 +126,7 @@ int main(void) {
     assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
     make_gpt(disk);
     assert(ddvm_gpt_find_linux_partition(&d,&first,&count)); assert(first==40u&&count==40u);
+    gpt_protective_mbr_tests(&d,disk,&first,&count);
     disk[512u+16u]^=1u; assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     make_gpt(disk); disk[2u*512u+32u]^=1u; assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     make_gpt(disk); put64(disk+2u*512u+32u,UINT64_MAX); 

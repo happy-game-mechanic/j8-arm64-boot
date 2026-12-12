@@ -888,6 +888,30 @@ static void test_block_device_storage(void) {
     assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
 }
 
+static void test_reverse_subtract(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[1] = 5u;
+    put32(memory, 0u, 0xe2612001u); /* RSB r2,r1,#1 */
+    put32(memory, 4u, 0xe2713001u); /* RSBS r3,r1,#1 */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == UINT32_C(0xfffffffc));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[3] == UINT32_C(0xfffffffc));
+    assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
+    assert((cpu.cpsr & (DDVM_ARM32_Z | DDVM_ARM32_C | DDVM_ARM32_V)) == 0u);
+
+    cpu.r[1] = UINT32_C(0x80000000);
+    cpu.r[15] = 8u;
+    put32(memory, 8u, 0xe2714000u); /* RSBS r4,r1,#0: signed overflow */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[4] == UINT32_C(0x80000000));
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V));
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -941,6 +965,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_reverse_subtract();
     test_block_device_storage();
     test_pc_relative_literal_load();
     test_mode_banking_and_mrs_msr();

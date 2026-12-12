@@ -685,6 +685,8 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         case 0x1: result = a ^ op2; break;                 /* EOR */
         case 0x2: result = a - op2; arithmetic = true; carry = a >= op2;
                   overflow = (((a ^ op2) & (a ^ result)) >> 31) != 0; break;
+        case 0x3: result = op2 - a; arithmetic = true; carry = op2 >= a;
+                  overflow = (((op2 ^ a) & (op2 ^ result)) >> 31) != 0; break; /* RSB */
         case 0x4: result = a + op2; arithmetic = true;
                   carry = (uint64_t)a + op2 > 0xffffffffu;
                   overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0; break;

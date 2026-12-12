@@ -12,6 +12,7 @@ static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out);
 
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level,const uint32_t direct[12]);
+static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){

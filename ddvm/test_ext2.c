@@ -350,7 +350,7 @@ static void duplicate_indirect_tree_metadata_pointer_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A distinct middle block and leaf retain valid, non-overlapping trees. */
- p32(disk+14u*1024u,12u);p32(disk+12u*1024u,15u);p32(raw+28u,16u);
+ p32(disk+14u*1024u,12u);p32(disk+12u*1024u,15u);p32(raw+28u,18u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }

@@ -74,6 +74,10 @@ static void gpt_header_integrity_tests(ddvm_block_device *d,uint8_t *disk,
     REJECT_HEADER_CHANGE(put32(h+80u,0u));
     REJECT_HEADER_CHANGE(put32(h+80u,129u));
     REJECT_HEADER_CHANGE(put32(h+84u,256u));
+    /* Bytes outside HeaderSize are reserved in the primary header sector. */
+    REJECT_HEADER_CHANGE(h[92u] = 1u);
+    /* The primary and backup copies must declare the same header size. */
+    REJECT_HEADER_CHANGE(put32(h+12u,96u));
 #undef REJECT_HEADER_CHANGE
 }
 
@@ -113,6 +117,12 @@ static void gpt_backup_header_tests(ddvm_block_device *d,uint8_t *disk,
     REJECT_BACKUP_CHANGE(put32(h+84u,256u));
     REJECT_BACKUP_CHANGE(put32(h+88u,0u));
     REJECT_BACKUP_CHANGE(put32(h+20u,1u));
+    /* Reserved bytes beyond the backup HeaderSize must remain zero. */
+    REJECT_BACKUP_CHANGE(h[92u] = 1u);
+    /* A CRC-valid but mismatched backup HeaderSize is still inconsistent. */
+    make_gpt(disk); put32(h+12u,96u); put32(h+16u,0u);
+    put32(h+16u,crc32(h,96u));
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
     REJECT_BACKUP_CHANGE(entries[0] ^= 1u);
     make_gpt(disk);
     entries[0] ^= 1u;

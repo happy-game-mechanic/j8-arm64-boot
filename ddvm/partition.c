@@ -115,6 +115,7 @@ static bool backup_gpt_valid(const ddvm_block_device *d, uint64_t backup_lba,
                              uint64_t first_usable, uint64_t last_usable,
                              const uint8_t *disk_guid, uint32_t entry_count,
                              uint32_t entry_size, uint32_t expected_entries_crc,
+                             uint32_t primary_header_size,
                              uint64_t primary_entries_lba, uint64_t array_bytes,
                              uint64_t array_sectors) {
     uint8_t header[DDVM_BLOCK_SECTOR_SIZE], copy[DDVM_BLOCK_SECTOR_SIZE];
@@ -124,8 +125,10 @@ static bool backup_gpt_valid(const ddvm_block_device *d, uint64_t backup_lba,
         memcmp(header, "EFI PART", 8u) != 0)
         return false;
     const uint32_t size = le32(header + 12u);
-    if (le32(header + 8u) != 0x00010000u || size < 92u ||
-        size > DDVM_BLOCK_SECTOR_SIZE || le32(header + 20u) != 0u ||
+    if (le32(header + 8u) != 0x00010000u || size != primary_header_size ||
+        size < 92u || size > DDVM_BLOCK_SECTOR_SIZE ||
+        !bytes_zero(header + size, DDVM_BLOCK_SECTOR_SIZE - size) ||
+        le32(header + 20u) != 0u ||
         le64(header + 24u) != backup_lba || le64(header + 32u) != 1u ||
         le64(header + 40u) != first_usable ||
         le64(header + 48u) != last_usable ||
@@ -188,6 +191,7 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     expected_header_crc = le32(header + 16u);
     if (le32(header + 8u) != 0x00010000u ||
         header_size < 92u || header_size > DDVM_BLOCK_SECTOR_SIZE ||
+        !bytes_zero(header + header_size, DDVM_BLOCK_SECTOR_SIZE - header_size) ||
         le32(header + 20u) != 0u || le64(header + 24u) != 1u ||
         le64(header + 32u) >= d->sector_count)
         return false;
@@ -229,7 +233,7 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     if ((entries_crc ^ 0xffffffffu) != expected_entries_crc ||
         !backup_gpt_valid(d, backup_lba, first_usable, last_usable,
                           header + 56u, entry_count, entry_size,
-                          expected_entries_crc, entries_lba,
+                          expected_entries_crc, header_size, entries_lba,
                           array_bytes, array_sectors))
         return false;
     for (uint32_t i = 0; i < entry_count; ++i) {

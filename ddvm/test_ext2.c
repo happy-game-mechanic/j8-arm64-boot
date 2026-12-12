@@ -400,8 +400,11 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1016u);p32(x+40u,16u);x[48]=0u;}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
- /* Nonzero reserved header word and a nonzero value-block pointer are unsupported. */
- {uint8_t*x=disk+13u*1024u;p32(x+40u,1u);p32(x+28u,1u);}
+ /* External value blocks and nonzero reserved header words are unsupported. */
+ {uint8_t*x=disk+13u*1024u;p32(x+36u,1u);p32(x+28u,0u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;p32(x+36u,0u);p32(x+28u,1u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
 }

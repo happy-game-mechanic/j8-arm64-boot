@@ -287,6 +287,7 @@ static bool indirect_middle_data_overlap(const ddvm_ext2_fs*f,uint32_t left,uint
 }
 static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth){
  uint8_t a[4096],b[4096];
+ if(left==right)return true;
  if(left_depth==1u&&right_depth==1u)return indirect_leaf_data_overlap(f,left,right);
  if(!block_allocated(f,left)||!block_allocated(f,right)||
     !ddvm_ext2_read_block(f,left,a,sizeof(a))||!ddvm_ext2_read_block(f,right,b,sizeof(b)))return false;

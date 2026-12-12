@@ -426,3 +426,8 @@ Inode validation now rejects repeated nonzero direct data-block pointers within 
 ## Milestone 82: ext2 duplicate indirect sibling-pointer rejection
 
 Indirect-block validation now rejects repeated nonzero child pointers within the same pointer block. This covers duplicate data-block references in single-indirect trees and duplicate metadata/data references at deeper levels, while retaining valid sparse entries. Regression coverage creates a single-indirect block with the same allocated data block in two entries and verifies inode validation rejects it even with matching sector accounting. The filesystem remains strictly read-only.
+
+
+## Milestone 87: ext2 cross-tree indirect metadata alias validation
+
+Cross-tree indirect-pointer validation now rejects a pointer block reused at any level between an inode's single-, double-, or triple-indirect trees, even when the reused block contains no duplicate data pointer. This closes the case where one tree's data-leaf block is reinterpreted as another tree's intermediate metadata block. Regression coverage constructs that cross-level alias and retains a valid control using distinct metadata blocks. The filesystem remains strictly read-only.

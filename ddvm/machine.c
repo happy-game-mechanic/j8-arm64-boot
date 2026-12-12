@@ -76,6 +76,45 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->uart_tx = config->uart_tx;
     machine->initialized = true;
     ddvm_arm32_reset(&machine->cpu, entry);
+    machine->running = true;
+    return true;
+}
+
+bool ddvm_machine_load_flat_image(ddvm_machine *machine, const void *image,
+                                  size_t image_size, uint32_t load_address,
+                                  uint32_t entry_offset) {
+    if (!machine || !machine->initialized || machine->running || !image ||
+        image_size < 4u || image_size > UINT32_MAX ||
+        (load_address & 3u) != 0u || (entry_offset & 3u) != 0u ||
+        entry_offset > image_size || image_size - entry_offset < 4u ||
+        (uint64_t)load_address + image_size > UINT64_C(0x100000000))
+        return false;
+
+    ddvm_memory_region *ram_region = NULL;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram && load_address >= region->base &&
+            (uint64_t)load_address + image_size <=
+                (uint64_t)region->base + region->size &&
+            (region->permissions & (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) ==
+                (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) {
+            ram_region = region;
+            break;
+        }
+    }
+    if (!ram_region)
+        return false;
+
+    const uint32_t entry = load_address + entry_offset;
+    if ((entry & 3u) != 0u)
+        return false;
+
+    /* All validation is complete before guest RAM is modified. */
+    memcpy(ram_region->ram + (load_address - ram_region->base),
+           image, image_size);
+    machine->image_load_address = load_address;
+    machine->image_size = (uint32_t)image_size;
+    machine->reset_entry = entry;
     return true;
 }
 
@@ -88,6 +127,23 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
     ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
+    machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
+    machine->last_exception_address = 0u;
+    machine->running = true;
+}
+
+bool ddvm_machine_start(ddvm_machine *machine) {
+    if (!machine || !machine->initialized)
+        return false;
+    ddvm_machine_reset(machine);
+    return true;
+}
+
+void ddvm_machine_stop(ddvm_machine *machine) {
+    if (!machine || !machine->initialized)
+        return;
+    machine->cpu.halted = true;
+    machine->running = false;
 }
 
 static void sync_irq(ddvm_machine *machine) {
@@ -95,12 +151,45 @@ static void sync_irq(ddvm_machine *machine) {
                             ddvm_irqc_irq_asserted(&machine->irqc));
 }
 
+static void capture_exception(ddvm_machine *machine, uint32_t old_mode,
+                              uint32_t old_pc) {
+    const uint32_t mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
+    const uint32_t vector = machine->cpu.r[15];
+    if (mode == old_mode)
+        return;
+
+    if (mode == DDVM_ARM32_MODE_SVC && vector == 0x08u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_SVC;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_UND && vector == 0x04u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_UNDEFINED;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_IRQ && vector == 0x18u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_IRQ;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_ABT && vector == 0x0cu) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT;
+        machine->last_exception_address = machine->cpu.mmu_ifar;
+    } else if (mode == DDVM_ARM32_MODE_ABT && vector == 0x10u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_DATA_ABORT;
+        machine->last_exception_address = machine->cpu.mmu_dfar;
+    }
+}
+
 bool ddvm_machine_step(ddvm_machine *machine) {
-    if (!machine || !machine->initialized)
+    if (!machine || !machine->initialized || !machine->running)
         return false;
 
     sync_irq(machine);
-    return ddvm_arm32_step(&machine->cpu);
+    const uint32_t old_mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
+    const uint32_t old_pc = machine->cpu.r[15];
+    const bool stepped = ddvm_arm32_step(&machine->cpu);
+    if (!stepped) {
+        machine->running = false;
+        return false;
+    }
+    capture_exception(machine, old_mode, old_pc);
+    return true;
 }
 
 void ddvm_machine_tick(ddvm_machine *machine, uint32_t ticks) {

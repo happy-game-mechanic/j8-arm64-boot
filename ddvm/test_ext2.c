@@ -387,7 +387,7 @@ static void acl_block_header_validation_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A well-formed entry has a padded name, terminator, and disjoint value area. */
  {uint8_t*x=disk+13u*1024u;p32(x+12u,0u);x[32]=1u;x[33]=1u;
-  p16(x+34u,1020u);p32(x+40u,1u);x[48]=0u;x[1020]='v';}
+  p16(x+34u,1020u);p32(x+40u,1u);x[48]='a';x[52]=0u;x[1020]='v';}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject invalid name index, unterminated list, out-of-range and overlapping values. */

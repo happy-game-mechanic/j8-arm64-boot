@@ -16,6 +16,7 @@ static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsign
 static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target);
 static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target);
 static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target);
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){

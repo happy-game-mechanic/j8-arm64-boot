@@ -564,13 +564,10 @@ static void group_descriptor_reserved_field_tests(void){
  tree_make(disk,sizeof disk);disk[2048u+18u]=1u;
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
- /* Reserved words at the beginning and end of the reserved area. */
- tree_make(disk,sizeof disk);disk[2048u+20u]=1u;
+ /* The three reserved words remain opaque for real-image compatibility. */
+ tree_make(disk,sizeof disk);disk[2048u+20u]=1u;disk[2048u+31u]=0x80u;
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
- assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
- tree_make(disk,sizeof disk);disk[2048u+31u]=0x80u;
- assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
- assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ assert(ddvm_ext2_mount(&fs,&dev));
  /* The same rule applies to descriptors in later block groups. */
  multi_group_make(disk,true);disk[2048u+32u+18u]=1u;
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

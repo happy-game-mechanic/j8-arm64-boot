@@ -22,7 +22,7 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
  uint32_t b=base+(uint32_t)(off/f->block_size),in=(uint32_t)(off%f->block_size);
  if(in+GD_SIZE>f->block_size||!ddvm_ext2_read_block(f,b,buf,sizeof(buf)))return false;
  const uint8_t*p=buf+in;
- for(unsigned i=18u;i<GD_SIZE;i++)if(p[i]!=0u)return false;
+ if(p[18]!=0u||p[19]!=0u)return false;
  out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
  out->inode_table=rd32(p+8);out->free_blocks_count=rd16(p+12);
  out->free_inodes_count=rd16(p+14);out->used_dirs_count=rd16(p+16);

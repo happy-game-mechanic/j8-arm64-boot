@@ -82,6 +82,7 @@ static void symlink_edge_tests(void){
  p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);p32(sb+96u,2u);
  p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
  for(uint32_t block=3u;block<=15u;block++)mark_block(disk,block);
+ {uint8_t*bm=disk+3u*1024u,*im=disk+4u*1024u;for(uint32_t bit=63u;bit<8192u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=24u;bit<8192u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  edge_inode(disk,2u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,8u,0u);
  edge_inode(disk,3u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,9u,0u);
  edge_inode(disk,4u,DDVM_EXT2_MODE_REG|0644u,19u,2u,10u,0u);

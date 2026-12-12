@@ -441,3 +441,8 @@ Inode validation now rejects an external-attribute (ACL) block that aliases any 
 ## Milestone 89: ext2 ACL block cross-inode ownership validation
 
 Inode validation now rejects an external-attribute (ACL) block that is also referenced as direct data or anywhere in another allocated inode's single-, double-, or triple-indirect tree. The ownership scan reads allocated inode records without recursively invoking full inode validation. Unreadable inode metadata fails closed when an ACL ownership check is required. Regression cases cover direct and indirect aliases from a second inode.
+
+
+## Milestone 90: ext2 ACL block filesystem-metadata exclusion
+
+Inode validation now rejects an external-attribute (ACL) block that aliases filesystem-owned metadata: primary or backup superblock/group-descriptor extents, block or inode bitmaps, or inode-table blocks in any group. Regression tests cover primary descriptor-table and bitmap aliases while retaining a valid allocated data-block control. The filesystem remains read-only.

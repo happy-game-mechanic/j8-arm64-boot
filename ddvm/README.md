@@ -207,3 +207,8 @@ Every live directory entry is now checked against its referenced inode. Stale or
 ## Milestone 36: ext2 block-group metadata consistency
 
 Group descriptors are now validated against their own block-group boundaries, not merely the overall volume. Block and inode bitmaps must be distinct, lie within the owning group, and not overlap the complete inode-table extent. The inode-table extent is calculated with 64-bit arithmetic from the actual inode count in each group and must fit entirely inside that group. Corrupt descriptors with duplicate bitmap pointers, an inode table extending beyond its group, or a bitmap overlapping the inode table are rejected at mount/read-group time. The reader remains read-only; allocation-bitmap verification of individual file data blocks is not yet implemented.
+
+
+## Milestone 37: ext2 inode-allocation integrity
+
+The inode reader now checks the owning block group's inode bitmap before exposing an inode. An inode whose allocation bit is clear is rejected, preventing stale inode-table contents from being accepted as a live file or directory. Directory lookup and listing inherit this check through shared inode validation. Synthetic fixtures mark their live inodes allocated, and regression tests clear a referenced inode's bit and verify that direct inode reads, path lookup, and directory listing reject it. This remains read-only; inode allocation and filesystem mutation are not implemented.

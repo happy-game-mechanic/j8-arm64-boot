@@ -70,10 +70,13 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  *f=c;return true;
 }
 bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*out){
- ddvm_ext2_group g;uint8_t block[4096];uint64_t index,byteoff;uint32_t b,off;
+ ddvm_ext2_group g;uint8_t block[4096],bitmap[4096];uint64_t index,byteoff;uint32_t b,off,bit;
  if(!f||!f->mounted||!out||number==0u||number>f->inode_count)return false;
  index=(uint64_t)(number-1u)/f->inodes_per_group;
  if(index>=f->group_count||!ddvm_ext2_read_group(f,(uint32_t)index,&g))return false;
+ bit=(number-1u)%f->inodes_per_group;
+ if(!ddvm_ext2_read_block(f,g.inode_bitmap,bitmap,sizeof(bitmap))||
+    !(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
  byteoff=(uint64_t)((number-1u)%f->inodes_per_group)*f->inode_size;
  b=g.inode_table+(uint32_t)(byteoff/f->block_size);off=(uint32_t)(byteoff%f->block_size);
  if(off+f->inode_size>f->block_size||b>=f->block_count||

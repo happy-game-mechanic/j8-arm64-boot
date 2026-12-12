@@ -4,6 +4,7 @@
 #include <string.h>
 static void p16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void p32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
+static void mark_inode(uint8_t *disk,uint32_t ino){uint32_t bit=ino-1u;disk[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
 static void image_make(uint8_t*x,size_t n,uint32_t bs){
  uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
@@ -20,6 +21,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  p32(s+24u,0u);p32(s+32u,63u);p32(s+40u,16u);p16(s+56u,DDVM_EXT2_SUPER_MAGIC);
  p32(s+76u,1u);p32(s+84u,11u);p16(s+88u,128u);
  p32(g,3u);p32(g+4u,4u);p32(g+8u,5u);p16(g+12u,50u);p16(g+14u,12u);p16(g+16u,1u);
+ for(uint32_t ino=2u;ino<=7u;ino++)mark_inode(disk,ino);
  uint8_t *root=disk+5u*bs+128u;
  p16(root,DDVM_EXT2_MODE_DIR|0755u);p32(root+4u,bs);p16(root+26u,2u);p32(root+28u,2u);p32(root+40u,6u);
  uint8_t *sub=disk+5u*bs+256u;
@@ -50,7 +52,7 @@ static void edge_inode(uint8_t *disk,uint32_t ino,uint16_t mode,uint32_t size,
                        uint32_t blocks512,uint32_t direct0,uint32_t direct1){
  const uint32_t bs=1024u;uint8_t *p=disk+5u*bs+(size_t)(ino-1u)*128u;
  memset(p,0,128u);p16(p,mode);p32(p+4u,size);p16(p+26u,1u);
- p32(p+28u,blocks512);p32(p+40u,direct0);p32(p+44u,direct1);
+ p32(p+28u,blocks512);p32(p+40u,direct0);p32(p+44u,direct1);mark_inode(disk,ino);
 }
 static void edge_fast(uint8_t *disk,uint32_t ino,const char *target){
  size_t n=strlen(target);uint8_t *p=disk+5u*1024u+(size_t)(ino-1u)*128u;
@@ -163,6 +165,14 @@ static void directory_validation_tests(void){
  assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
 }
 
+static void inode_allocation_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;uint32_t number=0u;size_t written=0u;char listing[2048];
+ tree_make(disk,sizeof disk);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
+ assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ disk[4u*1024u+((4u-1u)/8u)]&=(uint8_t)~(1u<<((4u-1u)%8u));
+ assert(!ddvm_ext2_read_inode(&fs,4u,&inode));assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
+ assert(!ddvm_ext2_list_path(&fs,"/sub",listing,sizeof listing,&written)&&written==0u);
+}
 static void directory_inode_consistency_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  uint32_t ino=0u;size_t written=0u;
@@ -229,6 +239,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_inode_consistency_tests();
+ symlink_edge_tests();directory_validation_tests();inode_allocation_tests();directory_inode_consistency_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

@@ -657,6 +657,11 @@ static void test_machine_guest_runtime_abi(void) {
     assert(!machine.running && machine.cpu.instructions == 3u);
 
     assert(ddvm_machine_start(&machine));
+    put32(ram, 0u, 0xe7f000f0u); /* Undefined instruction stops runtime. */
+    assert(ddvm_machine_run(&machine, 4u) == DDVM_STOP_GUEST_FAULT);
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_UNDEFINED);
+
+    assert(ddvm_machine_start(&machine));
     put32(ram, 0u, 0xef000063u);
     assert(ddvm_machine_run(&machine, 4u) == DDVM_STOP_BAD_SYSCALL);
 }

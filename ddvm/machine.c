@@ -406,8 +406,17 @@ bool ddvm_machine_step(ddvm_machine *machine) {
         return false;
     }
     capture_exception(machine, old_mode, old_pc);
-    if (machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC &&
-        machine->last_exception_address == old_pc && !guest_syscall(machine, old_pc)) {
+    if (machine->last_exception_address == old_pc &&
+        machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC) {
+        if (!guest_syscall(machine, old_pc)) {
+            machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+    } else if (machine->last_exception_address == old_pc &&
+               (machine->last_exception == DDVM_MACHINE_EXCEPTION_UNDEFINED ||
+                machine->last_exception == DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT ||
+                machine->last_exception == DDVM_MACHINE_EXCEPTION_DATA_ABORT)) {
         machine->stop_reason = DDVM_STOP_GUEST_FAULT;
         machine->running = false;
         machine->cpu.halted = true;
@@ -418,12 +427,13 @@ bool ddvm_machine_step(ddvm_machine *machine) {
 ddvm_stop_reason ddvm_machine_run(ddvm_machine *machine, uint64_t instruction_limit) {
     if (!machine || !machine->initialized || !machine->running || instruction_limit == 0u)
         return DDVM_STOP_REQUESTED;
-    const uint64_t start = machine->cpu.instructions;
-    while (machine->running && machine->cpu.instructions - start < instruction_limit) {
+    uint64_t steps = 0u;
+    while (machine->running && steps < instruction_limit) {
         if (!ddvm_machine_step(machine)) {
             if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_GUEST_FAULT;
             break;
         }
+        ++steps;
     }
     if (machine->running) {
         machine->running = false;

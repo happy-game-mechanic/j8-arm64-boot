@@ -411,3 +411,8 @@ When scanning a parent directory, DDVM now verifies that every immediate child d
 ## Milestone 79: ext2 directory inode uniqueness
 
 A directory inode may appear under only one live non-special name in its parent directory. Directory scans now reject a second entry that references an already-seen child directory inode, while preserving legitimate regular-file hard links. The check is enforced during path lookup and directory listing. Regression coverage constructs two distinct names for the same child directory inode and verifies both operations reject the malformed parent. The filesystem remains strictly read-only.
+
+
+## Milestone 80: ext2 reserved bad-block inode exclusion
+
+The ext2 bad-blocks inode (inode 1) is reserved filesystem metadata and must never be exposed as an ordinary live directory entry. Directory-entry validation now rejects inode 1 even if its inode bitmap bit and inode contents appear valid. Regression coverage constructs an allocated, otherwise well-formed inode 1 referenced by a root directory entry and verifies both path lookup and directory listing reject the filesystem. The filesystem remains strictly read-only.

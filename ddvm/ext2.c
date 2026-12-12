@@ -320,6 +320,7 @@ static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remain
     (child&&(!nl||child>f->inode_count||type>7u)))return false;
  if(child){
   ddvm_ext2_inode inode;uint8_t actual_type;
+  if(child==1u)return false; /* ext2 bad-blocks inode is reserved, never a live dirent target. */
   for(uint32_t i=0;i<nl;i++)if(p[8u+i]==0u||p[8u+i]=='/')return false;
   if(!ddvm_ext2_read_inode(f,child,&inode))return false;
   if(nl==1u&&p[8]=='.'&&child!=self)return false;

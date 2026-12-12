@@ -615,6 +615,97 @@ static void test_machine_integration(void) {
 }
 
 
+static void put16(uint8_t *m, unsigned a, uint16_t v) {
+    m[a] = (uint8_t)v;
+    m[a + 1u] = (uint8_t)(v >> 8);
+}
+
+static void test_machine_elf32_loader(void) {
+    uint8_t ram[4096];
+    uint8_t elf[0xa0] = {0};
+    machine_tx_capture capture = {{0}, 0};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .timer_base = 0x4000u, .irqc_base = 0x4100u, .uart_base = 0x4200u,
+        .timer_irq = 4u, .uart_irq = 5u,
+        .uart_tx_context = &capture, .uart_tx = machine_capture_tx
+    };
+    ddvm_machine machine;
+    memset(ram, 0xa5, sizeof(ram));
+    elf[0] = 0x7fu; elf[1] = 'E'; elf[2] = 'L'; elf[3] = 'F';
+    elf[4] = 1u; elf[5] = 1u; elf[6] = 1u;
+    put16(elf, 16u, 2u);
+    put16(elf, 18u, 40u);
+    put32(elf, 20u, 1u);
+    put32(elf, 24u, 0x1100u);
+    put32(elf, 28u, 52u);
+    put16(elf, 40u, 52u);
+    put16(elf, 42u, 32u);
+    put16(elf, 44u, 2u);
+
+    put32(elf, 52u, 1u);
+    put32(elf, 56u, 0x80u);
+    put32(elf, 60u, 0x1100u);
+    put32(elf, 64u, 0x1100u);
+    put32(elf, 68u, 8u);
+    put32(elf, 72u, 12u);
+    put32(elf, 76u, 5u);
+    put32(elf, 80u, 4u);
+    put32(elf, 0x80u, 0xe3a00048u);
+    put32(elf, 0x84u, 0xe5c10000u);
+
+    put32(elf, 84u, 1u);
+    put32(elf, 88u, 0x90u);
+    put32(elf, 92u, 0x1200u);
+    put32(elf, 96u, 0x1200u);
+    put32(elf, 100u, 4u);
+    put32(elf, 104u, 8u);
+    put32(elf, 108u, 6u);
+    put32(elf, 112u, 4u);
+    put32(elf, 0x90u, 0x12345678u);
+
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+    ddvm_machine_stop(&machine);
+    assert(ddvm_machine_load_elf32(&machine, elf, sizeof(elf)));
+    assert(machine.reset_entry == 0x1100u);
+    assert(machine.image_load_address == 0x1100u);
+    assert(machine.image_size == 0x108u);
+    assert(get32(ram, 0x100u) == 0xe3a00048u);
+    assert(get32(ram, 0x104u) == 0xe5c10000u);
+    assert(get32(ram, 0x108u) == 0u);
+    assert(get32(ram, 0x200u) == 0x12345678u);
+    assert(get32(ram, 0x204u) == 0u);
+
+    assert(ddvm_machine_start(&machine));
+    machine.cpu.r[1] = config.uart_base;
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(capture.count == 1u && capture.bytes[0] == 'H');
+
+    ddvm_machine_stop(&machine);
+    const uint32_t old_entry = machine.reset_entry;
+    const uint8_t old_byte = ram[0x100u];
+    assert(!ddvm_machine_load_elf32(&machine, elf, 40u));
+    assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);
+
+    uint8_t invalid[sizeof(elf)];
+    memcpy(invalid, elf, sizeof(elf));
+    put16(invalid, 18u, 183u);
+    assert(!ddvm_machine_load_elf32(&machine, invalid, sizeof(invalid)));
+    assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);
+
+    memcpy(invalid, elf, sizeof(elf));
+    put32(invalid, 64u, 0x5000u);
+    assert(!ddvm_machine_load_elf32(&machine, invalid, sizeof(invalid)));
+    assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);
+
+    memcpy(invalid, elf, sizeof(elf));
+    put32(invalid, 60u, 0x1ffcu);
+    put32(invalid, 64u, 0x1ffcu);
+    assert(!ddvm_machine_load_elf32(&machine, invalid, sizeof(invalid)));
+    assert(machine.reset_entry == old_entry && ram[0x100u] == old_byte);
+}
+
 static void test_machine_flat_image_loader(void) {
     uint8_t ram[4096];
     memset(ram, 0, sizeof(ram));
@@ -749,6 +840,7 @@ int main(void) {
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
     test_machine_integration();
+    test_machine_elf32_loader();
     test_machine_flat_image_loader();
     test_block_addressing();
     test_rejects_wrapped_block_range();

@@ -118,6 +118,134 @@ bool ddvm_machine_load_flat_image(ddvm_machine *machine, const void *image,
     return true;
 }
 
+
+static uint16_t read_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+static uint32_t read_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+typedef struct {
+    uint32_t offset, address, file_size, memory_size, flags;
+} ddvm_elf_segment;
+
+static ddvm_memory_region *find_load_ram(ddvm_machine *machine,
+                                         uint32_t address, uint32_t size,
+                                         bool executable) {
+    const uint64_t end = (uint64_t)address + size;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram && address >= region->base &&
+            end <= (uint64_t)region->base + region->size &&
+            (region->permissions & DDVM_MEM_WRITE) != 0u &&
+            (!executable || (region->permissions & DDVM_MEM_EXEC) != 0u))
+            return region;
+    }
+    return NULL;
+}
+
+bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
+                              size_t image_size) {
+    const uint8_t *bytes = (const uint8_t *)image;
+    ddvm_elf_segment segments[32];
+    size_t segment_count = 0u;
+    uint32_t entry, lowest = UINT32_MAX;
+    uint64_t highest = 0u;
+    bool entry_executable = false;
+
+    if (!machine || !machine->initialized || machine->running || !bytes ||
+        image_size < 52u || image_size > UINT32_MAX ||
+        bytes[0] != 0x7fu || bytes[1] != 'E' || bytes[2] != 'L' ||
+        bytes[3] != 'F' || bytes[4] != 1u || bytes[5] != 1u ||
+        bytes[6] != 1u || read_le16(bytes + 16u) != 2u ||
+        read_le16(bytes + 18u) != 40u || read_le32(bytes + 20u) != 1u ||
+        read_le16(bytes + 40u) != 52u ||
+        read_le16(bytes + 42u) != 32u)
+        return false;
+
+    entry = read_le32(bytes + 24u);
+    const uint32_t phoff = read_le32(bytes + 28u);
+    const uint16_t phnum = read_le16(bytes + 44u);
+    if ((entry & 3u) != 0u || phnum == 0u || phnum > 32u ||
+        (uint64_t)phoff + (uint64_t)phnum * 32u > image_size)
+        return false;
+
+    for (uint16_t i = 0; i < phnum; ++i) {
+        const uint8_t *ph = bytes + phoff + (size_t)i * 32u;
+        if (read_le32(ph) != 1u)
+            continue;
+
+        const uint32_t offset = read_le32(ph + 4u);
+        const uint32_t vaddr = read_le32(ph + 8u);
+        const uint32_t paddr = read_le32(ph + 12u);
+        const uint32_t filesz = read_le32(ph + 16u);
+        const uint32_t memsz = read_le32(ph + 20u);
+        const uint32_t flags = read_le32(ph + 24u);
+        const uint32_t align = read_le32(ph + 28u);
+        const uint64_t segment_end = (uint64_t)vaddr + memsz;
+
+        if (filesz > memsz || (uint64_t)offset + filesz > image_size ||
+            segment_end > UINT64_C(0x100000000) || vaddr != paddr ||
+            (align > 1u && ((align & (align - 1u)) != 0u ||
+                            (offset & (align - 1u)) !=
+                            (vaddr & (align - 1u)))) ||
+            (memsz != 0u && !find_load_ram(machine, vaddr, memsz,
+                                            (flags & 1u) != 0u)))
+            return false;
+
+        if (memsz == 0u)
+            continue;
+        if (segment_count >= sizeof(segments) / sizeof(segments[0]))
+            return false;
+        for (size_t j = 0; j < segment_count; ++j) {
+            const uint64_t other_end =
+                (uint64_t)segments[j].address + segments[j].memory_size;
+            if ((uint64_t)vaddr < other_end &&
+                (uint64_t)segments[j].address < segment_end)
+                return false;
+        }
+        segments[segment_count++] = (ddvm_elf_segment){
+            offset, vaddr, filesz, memsz, flags
+        };
+        if (vaddr < lowest) lowest = vaddr;
+        if (segment_end > highest) highest = segment_end;
+        if ((flags & 1u) != 0u && entry >= vaddr &&
+            (uint64_t)entry + 4u <= segment_end)
+            entry_executable = true;
+    }
+
+    if (segment_count == 0u || !entry_executable ||
+        highest - lowest > UINT32_MAX)
+        return false;
+
+    /* Recheck all segments before the first guest-memory write. */
+    for (size_t i = 0; i < segment_count; ++i) {
+        const ddvm_elf_segment *segment = &segments[i];
+        if (!find_load_ram(machine, segment->address, segment->memory_size,
+                           (segment->flags & 1u) != 0u))
+            return false;
+    }
+
+    for (size_t i = 0; i < segment_count; ++i) {
+        const ddvm_elf_segment *segment = &segments[i];
+        ddvm_memory_region *region = find_load_ram(
+            machine, segment->address, segment->memory_size,
+            (segment->flags & 1u) != 0u);
+        uint8_t *destination = region->ram + (segment->address - region->base);
+        memcpy(destination, bytes + segment->offset, segment->file_size);
+        memset(destination + segment->file_size, 0,
+               segment->memory_size - segment->file_size);
+    }
+
+    machine->image_load_address = lowest;
+    machine->image_size = (uint32_t)(highest - lowest);
+    machine->reset_entry = entry;
+    return true;
+}
+
 void ddvm_machine_reset(ddvm_machine *machine) {
     if (!machine || !machine->initialized)
         return;

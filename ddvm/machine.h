@@ -52,6 +52,7 @@ bool ddvm_machine_init(ddvm_machine *, const ddvm_machine_config *, uint32_t res
 bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,
                                   size_t image_size, uint32_t load_address,
                                   uint32_t entry_offset);
+bool ddvm_machine_load_elf32(ddvm_machine *, const void *image, size_t image_size);
 bool ddvm_machine_start(ddvm_machine *);
 void ddvm_machine_stop(ddvm_machine *);
 void ddvm_machine_reset(ddvm_machine *);

@@ -176,6 +176,27 @@ static void inode_allocation_tests(void){
  assert(!ddvm_ext2_read_inode(&fs,4u,&inode));assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
  assert(!ddvm_ext2_list_path(&fs,"/sub",listing,sizeof listing,&written)&&written==0u);
 }
+static void indirect_block_allocation_tests(void){
+ uint8_t disk[256u*1024u],out[16];ddvm_block_device dev;ddvm_ext2_fs fs;
+ ddvm_ext2_inode *unused;size_t got=0u;
+ tree_make(disk,sizeof disk);
+ uint8_t *inode=disk+5u*1024u+3u*128u;
+ p32(inode+4u,13u*1024u);p32(inode+28u,28u);p32(inode+40u+12u*4u,11u);
+ mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));memset(out,0,sizeof out);
+ assert(ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
+ assert(got==sizeof out);
+ disk[3u*1024u+((11u-1u)/8u)]&=(uint8_t)~(1u<<((11u-1u)%8u));
+ assert(!ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
+ tree_make(disk,sizeof disk);inode=disk+5u*1024u+3u*128u;
+ p32(inode+4u,13u*1024u);p32(inode+28u,28u);p32(inode+40u+12u*4u,11u);
+ mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ disk[3u*1024u+((12u-1u)/8u)]&=(uint8_t)~(1u<<((12u-1u)%8u));
+ assert(!ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
+}
 static void data_block_allocation_tests(void){
  uint8_t disk[256u*1024u],out[64],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  size_t got=0u,written=0u;uint32_t number=0u;
@@ -274,6 +295,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();directory_inode_consistency_tests();
+ symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

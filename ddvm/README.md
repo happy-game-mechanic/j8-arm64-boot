@@ -232,3 +232,7 @@ Single-, double-, and triple-indirect pointer blocks are now checked against the
 ## Milestone 41: ext2 inode block-pointer integrity
 
 The inode reader now validates every nonzero direct and indirect root pointer stored in an inode before exposing it. Pointers must be within the filesystem and marked allocated in their owning block group's bitmap, including nonzero direct pointers beyond the current EOF. Sparse zero pointers remain valid. Fast symbolic links are explicitly exempt because their inline target bytes occupy the i_block area and are not block addresses. Regression tests cover an unallocated out-of-EOF direct pointer and an out-of-range pointer, and verify that inode reads and file access reject them. Deeper indirect-tree entries remain validated when traversed. The filesystem remains read-only.
+
+## Milestone 42: ext2 complete indirect-tree integrity
+
+Inode validation now walks every nonzero entry in each single-, double-, and triple-indirect pointer tree, not only entries needed by the current file read. Every referenced data or child-pointer block must be in range and allocated in its owning block group's bitmap, including pointers beyond EOF and otherwise-unused branches. Traversal is bounded by the filesystem block count to reject pathological pointer graphs without unbounded recursion; sparse zero pointers remain valid. Tests corrupt unused single-indirect data entries and unused double-indirect child entries, and confirm valid sparse trees still mount and read. The filesystem remains read-only.

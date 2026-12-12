@@ -6,6 +6,7 @@
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0007u
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
+static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -94,6 +95,10 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  if(!(type==DDVM_EXT2_MODE_SYMLINK&&out->blocks_512==0u&&out->size<=60u)){
   for(unsigned i=0u;i<15u;i++)
    if(out->block[i]&&(out->block[i]>=f->block_count||!block_allocated(f,out->block[i])))return false;
+  uint32_t budget=f->block_count;
+  if((out->block[12]&&!validate_indirect_tree(f,out->block[12],1u,&budget))||
+     (out->block[13]&&!validate_indirect_tree(f,out->block[13],2u,&budget))||
+     (out->block[14]&&!validate_indirect_tree(f,out->block[14],3u,&budget)))return false;
  }
  return true;
 }
@@ -111,6 +116,19 @@ static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
 }
 static bool read_pointer_block(const ddvm_ext2_fs*f,uint32_t block,uint32_t*ptrs){
  return block_allocated(f,block)&&ddvm_ext2_read_block(f,block,ptrs,f->block_size);
+}
+static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget){
+ uint8_t raw[4096];
+ if(!f||!budget||depth==0u||depth>3u||!block_allocated(f,block)||
+    !ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
+ for(uint32_t i=0u;i<f->block_size/4u;i++){
+  uint32_t child=rd32(raw+i*4u);
+  if(!child)continue;
+  if(*budget==0u||child>=f->block_count||!block_allocated(f,child))return false;
+  --*budget;
+  if(depth>1u&&!validate_indirect_tree(f,child,depth-1u,budget))return false;
+ }
+ return true;
 }
 static bool data_block_raw(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out){
  uint32_t per=f->block_size/4u,ptrs[1024],n=logical;

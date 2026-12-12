@@ -357,3 +357,7 @@ M66 fixture correction: the machine-storage GPT fixture now includes a mirrored 
 ## Milestone 67: exact GPT primary/backup entry-array agreement
 
 GPT discovery now compares the primary and backup partition-entry arrays byte-for-byte over the defined entry-array length, in addition to checking both array CRCs. This rejects divergent copies even if their CRC fields are made internally consistent. A regression test changes a backup copy, recomputes its CRC and header CRC, and verifies that the mismatch is still rejected.
+
+## Milestone 68: GPT partition-name UTF-16 validation
+
+GPT partition entries now require a well-formed UTF-16LE name. Validation accepts ordinary BMP code units and correctly paired surrogate code units, rejects isolated or malformed surrogates, and requires all code units after the first NUL terminator to be zero. Empty names and names occupying all 36 code units remain valid. Regression tests cover valid BMP and supplementary characters plus malformed surrogate and padding cases; CRCs are refreshed so each rejection exercises name validation. Discovery remains read-only.

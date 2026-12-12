@@ -61,6 +61,29 @@ static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length) {
     }
     return crc;
 }
+static bool gpt_name_valid(const uint8_t *name) {
+    bool terminated = false;
+    for (unsigned i = 0; i < 36u; ++i) {
+        const uint16_t ch = (uint16_t)name[i * 2u] |
+                            ((uint16_t)name[i * 2u + 1u] << 8);
+        if (terminated) {
+            if (ch != 0u) return false;
+            continue;
+        }
+        if (ch == 0u) {
+            terminated = true;
+        } else if (ch >= 0xd800u && ch <= 0xdbffu) {
+            if (++i >= 36u) return false;
+            const uint16_t low = (uint16_t)name[i * 2u] |
+                                 ((uint16_t)name[i * 2u + 1u] << 8);
+            if (low < 0xdc00u || low > 0xdfffu) return false;
+        } else if (ch >= 0xdc00u && ch <= 0xdfffu) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool bytes_zero(const uint8_t *p, size_t n) {
     for (size_t i = 0; i < n; ++i) if (p[i] != 0u) return false;
     return true;
@@ -223,7 +246,8 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
         }
         const uint64_t start = le64(entry + 32u);
         const uint64_t end = le64(entry + 40u);
-        if (bytes_zero(entry + 16u, 16u) || start < first_usable ||
+        if (bytes_zero(entry + 16u, 16u) || !gpt_name_valid(entry + 56u) ||
+            start < first_usable ||
             end < start || end > last_usable || end >= d->sector_count)
             return false;
         for (uint32_t j = 0; j < i; ++j) {

@@ -122,6 +122,34 @@ static void gpt_backup_header_tests(ddvm_block_device *d,uint8_t *disk,
 #undef REJECT_BACKUP_CHANGE
 }
 
+static void gpt_partition_name_tests(ddvm_block_device *d,uint8_t *disk,
+                                      uint32_t *first,uint32_t *count) {
+    uint8_t *name = disk + 2u * 512u + 56u;
+    /* Valid BMP text and a valid UTF-16 surrogate pair remain accepted. */
+    make_gpt(disk); name[0] = 'L'; name[1] = 0u;
+    name[2] = 0xe9u; name[3] = 0u;
+    refresh_gpt_crc(disk);
+    assert(ddvm_gpt_find_linux_partition(d,first,count));
+    make_gpt(disk); name[0] = 0x3du; name[1] = 0xd8u;
+    name[2] = 0x00u; name[3] = 0xdeu;
+    refresh_gpt_crc(disk);
+    assert(ddvm_gpt_find_linux_partition(d,first,count));
+
+#define REJECT_GPT_NAME_CHANGE(statement) do { \
+    make_gpt(disk); statement; refresh_gpt_crc(disk); \
+    assert(!ddvm_gpt_find_linux_partition(d,first,count)); \
+} while (0)
+    /* Unpaired high/low surrogates, truncated pairs, and bad zero padding. */
+    REJECT_GPT_NAME_CHANGE(name[0] = 0x00u; name[1] = 0xd8u);
+    REJECT_GPT_NAME_CHANGE(name[0] = 0x00u; name[1] = 0xdeu);
+    REJECT_GPT_NAME_CHANGE(name[0] = 0x00u; name[1] = 0xd8u;
+                           name[2] = 'X'; name[3] = 0u);
+    REJECT_GPT_NAME_CHANGE(name[0] = 'A'; name[1] = 0u;
+                           name[2] = 0u; name[3] = 0u;
+                           name[4] = 'B'; name[5] = 0u);
+#undef REJECT_GPT_NAME_CHANGE
+}
+
 static void gpt_integrity_tests(ddvm_block_device *d,uint8_t *disk,
                                 uint32_t *first,uint32_t *count) {
     uint8_t *entries=disk+2u*512u;
@@ -173,6 +201,7 @@ int main(void) {
     put32(disk+512u+16u,crc32(disk+512u,92u));
     assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     gpt_integrity_tests(&d,disk,&first,&count);
+    gpt_partition_name_tests(&d,disk,&first,&count);
     gpt_backup_header_tests(&d,disk,&first,&count);
     gpt_header_integrity_tests(&d,disk,&first,&count);
     puts("DDVM MBR/GPT partition tests passed"); return 0;

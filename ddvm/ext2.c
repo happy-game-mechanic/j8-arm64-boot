@@ -63,12 +63,30 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  (uint64_t)c.block_count*(c.block_size/512u)>d->sector_count)return false;
  bg=((uint64_t)c.block_count-c.first_data_block+c.blocks_per_group-1u)/c.blocks_per_group;
  ig=((uint64_t)c.inode_count+c.inodes_per_group-1u)/c.inodes_per_group;
- if(!bg||bg>UINT32_MAX||ig>bg||c.blocks_per_group>c.block_size*8u||
+ if(!bg||bg>UINT32_MAX||ig!=bg||c.blocks_per_group>c.block_size*8u||
  c.inodes_per_group>c.block_size*8u)return false;
  c.group_count=(uint32_t)bg;gtb=bg*GD_SIZE;gtbl=(gtb+c.block_size-1u)/c.block_size;
  if((uint64_t)c.first_data_block+1u+gtbl>c.block_count)return false;
  c.device=d;c.mounted=true;
- {ddvm_ext2_group first;if(!ddvm_ext2_read_group(&c,0,&first))return false;}
+ {
+  uint64_t free_blocks=0u,free_inodes=0u;
+  for(uint32_t group=0u;group<c.group_count;group++){
+   ddvm_ext2_group gd;
+   uint64_t block_start=(uint64_t)c.first_data_block+(uint64_t)group*c.blocks_per_group;
+   uint64_t inode_start=(uint64_t)group*c.inodes_per_group;
+   uint64_t group_blocks=c.block_count-block_start;
+   uint64_t group_inodes=c.inode_count-inode_start;
+   if(group_blocks>c.blocks_per_group)group_blocks=c.blocks_per_group;
+   if(group_inodes>c.inodes_per_group)group_inodes=c.inodes_per_group;
+   if(!ddvm_ext2_read_group(&c,group,&gd)||
+      gd.free_blocks_count>group_blocks||
+      gd.free_inodes_count>group_inodes||
+      gd.used_dirs_count>group_inodes-gd.free_inodes_count)return false;
+   free_blocks+=gd.free_blocks_count;
+   free_inodes+=gd.free_inodes_count;
+  }
+  if(free_blocks!=c.free_blocks_count||free_inodes!=c.free_inodes_count)return false;
+ }
  *f=c;return true;
 }
 bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*out){

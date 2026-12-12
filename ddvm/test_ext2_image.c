@@ -37,11 +37,15 @@ int main(int argc, char **argv) {
     assert(fs.block_size == block_size);
     if (block_size < 4096u) assert(fs.group_count >= 2u);
     else assert(fs.group_count >= 1u);
+    for (uint32_t group = 0u; group < fs.group_count; ++group) {
+        ddvm_ext2_group descriptor;
+        assert(ddvm_ext2_read_group(&fs, group, &descriptor));
+    }
 
     uint32_t inode = 0u;
     assert(ddvm_ext2_lookup(&fs, "/docs/nested/hello.txt", &inode));
     assert(inode > DDVM_EXT2_ROOT_INODE);
-    uint8_t contents[6000];
+    uint8_t contents[60000];
     size_t count = 0u;
     assert(ddvm_ext2_read_path(&fs, "/docs/nested/hello.txt", 0u,
                                contents, sizeof(contents), &count));
@@ -50,10 +54,10 @@ int main(int argc, char **argv) {
 
     uint8_t boundary[32];
     assert(ddvm_ext2_read_path(&fs, "/docs/nested/hello.txt",
-                               block_size - 7u, boundary, sizeof(boundary), &count));
+                               12u * block_size - 7u, boundary, sizeof(boundary), &count));
     assert(count == sizeof(boundary));
     for (size_t i = 0; i < count; ++i) assert(boundary[i] == (uint8_t)'A');
-    assert(ddvm_ext2_read_path(&fs, "/docs/nested/hello.txt", 6000u,
+    assert(ddvm_ext2_read_path(&fs, "/docs/nested/hello.txt", 60000u,
                                boundary, sizeof(boundary), &count));
     assert(count == 0u);
     assert(!ddvm_ext2_lookup(&fs, "/docs/nested/missing", &inode));

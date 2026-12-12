@@ -3,7 +3,7 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/ddvm-real-ext2.XXXXXX")
 payload="$work/payload.bin"
-dd if=/dev/zero bs=6000 count=1 2>/dev/null | tr '\000' 'A' > "$payload"
+dd if=/dev/zero bs=60000 count=1 2>/dev/null | tr '\000' 'A' > "$payload"
 for block_size in 1024 2048 4096; do
     image="$work/ext2-${block_size}.img"
     truncate -s 40M "$image"

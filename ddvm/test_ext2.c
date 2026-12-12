@@ -684,7 +684,7 @@ static void acl_block_cross_inode_alias_tests(void){
  uint8_t *owner,*other;
  /* An ACL block cannot also be another inode's direct data block. */
  tree_make(disk,sizeof disk);owner=disk+5u*1024u+3u*128u;other=disk+5u*1024u+4u*128u;
- p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
+ p32(owner+4u,13u*1024u);p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
  p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);acl_header_make(disk,13u);
  p32(disk+11u*1024u,12u);
  p32(other+40u,13u);p32(other+44u,0u);p32(other+28u,2u);
@@ -693,7 +693,7 @@ static void acl_block_cross_inode_alias_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* The same collision must be found through another inode's indirect tree. */
  tree_make(disk,sizeof disk);owner=disk+5u*1024u+3u*128u;other=disk+5u*1024u+4u*128u;
- p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
+ p32(owner+4u,13u*1024u);p32(owner+40u,0u);p32(owner+28u,6u);p32(owner+40u+12u*4u,11u);
  p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);acl_header_make(disk,13u);
  p32(disk+11u*1024u,12u);
  p32(other+40u,0u);p32(other+44u,0u);p32(other+28u,4u);

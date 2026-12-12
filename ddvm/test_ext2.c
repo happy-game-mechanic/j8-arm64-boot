@@ -408,6 +408,28 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1016u);p32(x+40u,16u);x[48]=0u;}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Zero-length values use the canonical zero offset and remain valid. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=1u;x[33]=1u;x[48]='a';}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* A zero-length value must not carry a misleading nonzero offset. */
+ {uint8_t*x=disk+13u*1024u;p16(x+34u,1020u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Nonempty values may be adjacent, but may not intrude into the entry list. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);
+  x[32]=1u;x[33]=1u;p16(x+34u,1000u);p32(x+40u,4u);x[48]='a';
+  x[52]=1u;x[53]=1u;p16(x+54u,1004u);p32(x+60u,4u);x[68]='b';
+  memcpy(x+1000u,"abcdwxyz",8u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;p16(x+34u,48u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Two nonempty value ranges must not overlap, even by one byte. */
+ {uint8_t*x=disk+13u*1024u;p16(x+34u,1000u);p16(x+54u,1003u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* External value blocks and nonzero reserved header words are unsupported. */
  {uint8_t*x=disk+13u*1024u;p32(x+36u,1u);p32(x+28u,0u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

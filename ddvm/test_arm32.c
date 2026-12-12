@@ -941,6 +941,7 @@ static void test_count_leading_zeros(void) {
     cpu.cpsr &= ~DDVM_ARM32_Z;
     cpu.r[1] = 0xfeedfaceu;
     cpu.r[15] = 20u;
+    put32(memory, 20u, 0x016f1f10u); /* CLZ r1,r0, EQ */
     assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0xfeedfaceu);
 }
 

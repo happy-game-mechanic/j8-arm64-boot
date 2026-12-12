@@ -7,6 +7,40 @@ static void p32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=
 static void mark_inode(uint8_t *disk,uint32_t ino){uint32_t bit=ino-1u;disk[4u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
 static void mark_block(uint8_t *disk,uint32_t block){uint32_t bit=block-1u;disk[3u*1024u+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
 static void acl_header_make(uint8_t *disk,uint32_t block){uint8_t *p=disk+(size_t)block*1024u;p32(p,0xea020000u);p32(p+4u,1u);p32(p+8u,1u);}
+static uint32_t g32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
+static uint16_t g16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
+static void test_finalize_accounting(uint8_t *disk){
+ uint8_t *sb=disk+1024u;uint32_t block_count=g32(sb+4u),inode_count=g32(sb);
+ uint32_t first=g32(sb+20u),bs=1024u<<g32(sb+24u);
+ uint32_t bpg=g32(sb+32u),ipg=g32(sb+40u),rev=g32(sb+76u);
+ uint32_t first_inode=rev?g32(sb+84u):11u;
+ uint32_t groups=(block_count-first+bpg-1u)/bpg;
+ uint64_t total_free_blocks=0u,total_free_inodes=0u;
+ uint8_t *descriptors=disk+(size_t)(first+1u)*bs;
+ for(uint32_t group=0u;group<groups;group++){
+  uint8_t *gd=descriptors+(size_t)group*32u;
+  uint32_t bb=g32(gd),ib=g32(gd+4u),it=g32(gd+8u);
+  uint64_t block_start=(uint64_t)first+(uint64_t)group*bpg;
+  uint64_t inode_start=(uint64_t)group*ipg;
+  uint32_t valid_blocks=(uint32_t)((block_count-block_start)>bpg?bpg:(block_count-block_start));
+  uint32_t valid_inodes=(uint32_t)((inode_count-inode_start)>ipg?ipg:(inode_count-inode_start));
+  if(group==0u)for(uint32_t ino=1u;ino<first_inode&&ino<=valid_inodes;ino++){
+   uint32_t bit=ino-1u;disk[(size_t)ib*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
+  }
+  uint32_t free_blocks=0u,free_inodes=0u,dirs=0u;
+  for(uint32_t bit=0u;bit<valid_blocks;bit++)
+   if(!(disk[(size_t)bb*bs+bit/8u]&(uint8_t)(1u<<(bit%8u))))++free_blocks;
+  for(uint32_t bit=0u;bit<valid_inodes;bit++){
+   if(!(disk[(size_t)ib*bs+bit/8u]&(uint8_t)(1u<<(bit%8u)))){++free_inodes;continue;}
+   uint64_t byte_offset=(uint64_t)bit*g16(sb+88u);
+   uint32_t table_block=it+(uint32_t)(byte_offset/bs),offset=(uint32_t)(byte_offset%bs);
+   if((g16(disk+(size_t)table_block*bs+offset)&0xf000u)==0x4000u)++dirs;
+  }
+  p16(gd+12u,(uint16_t)free_blocks);p16(gd+14u,(uint16_t)free_inodes);p16(gd+16u,(uint16_t)dirs);
+  total_free_blocks+=free_blocks;total_free_inodes+=free_inodes;
+ }
+ p32(sb+12u,(uint32_t)total_free_blocks);p32(sb+16u,(uint32_t)total_free_inodes);
+}
 static void image_make(uint8_t*x,size_t n,uint32_t bs){
  uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
@@ -15,7 +49,7 @@ static void image_make(uint8_t*x,size_t n,uint32_t bs){
  p32(s+76,1);p32(s+84,11);p16(s+88,128);p32(g,3);p32(g+4,4);p32(g+8,5);
  p16(g+12,50);p16(g+14,12);p16(g+16,1);
  {uint8_t*bm=x+(size_t)3u*bs,*im=x+(size_t)4u*bs;for(uint32_t b=3u;b<=6u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}for(uint32_t b=first;b<=first+1u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}for(uint32_t bit=64u-first;bit<bs*8u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=16u;bit<bs*8u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
- x[(size_t)5u*bs]=0x5a;
+ x[(size_t)5u*bs]=0x5a;test_finalize_accounting(x);
 }
 static void tree_make(uint8_t *disk, size_t size) {
  const uint32_t bs=1024u; const char payload[]="nested ext2 payload";
@@ -51,7 +85,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  p16(rel,DDVM_EXT2_MODE_SYMLINK|0777u);p32(rel+4u,4u);p16(rel+26u,1u);memcpy(rel+40u,"data",4u);
  p16(abs,DDVM_EXT2_MODE_SYMLINK|0777u);p32(abs+4u,9u);p16(abs+26u,1u);memcpy(abs+40u,"/sub/data",9u);
  memcpy(disk+8u*bs,payload,sizeof(payload)-1u);
- memset(disk+9u*bs,65,bs);memset(disk+10u*bs,66,bs);
+ memset(disk+9u*bs,65,bs);memset(disk+10u*bs,66,bs);test_finalize_accounting(disk);
 }
 
 static void edge_inode(uint8_t *disk,uint32_t ino,uint16_t mode,uint32_t size,
@@ -110,6 +144,7 @@ static void symlink_edge_tests(void){
  edge_dirent(sub,&pos,12u,"loop1",7u,16u);edge_dirent(sub,&pos,13u,"loop2",7u,16u);
  edge_dirent(sub,&pos,14u,"badnul",7u,16u);edge_dirent(sub,&pos,0u,"",0u,(uint16_t)(1024u-pos));
  disk[15u*1024u]='d';disk[15u*1024u+1u]=0u;disk[15u*1024u+2u]='a';
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
  assert(!ddvm_ext2_read_inode(&fs,15u,&ino));
  assert(!ddvm_ext2_read_inode(&fs,17u,&ino));
@@ -1020,6 +1055,7 @@ static void multi_group_make(uint8_t *disk,bool sparse){
   disk[129u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  }
  for(uint32_t bit=16u;bit<bs*8u;bit++)disk[67u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u)),disk[130u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
+ test_finalize_accounting(disk);
 }
 static void reserved_gdt_resize_inode_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;

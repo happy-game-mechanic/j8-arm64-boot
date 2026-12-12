@@ -636,6 +636,65 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return true;
     }
 
+    /* ARM halfword and signed-byte transfers (A32 extra load/store). */
+    if ((insn & 0x0e000090u) == 0x00000090u &&
+        ((insn >> 5) & 3u) != 0u) {
+        const bool pre = (insn & (1u << 24)) != 0;
+        const bool up = (insn & (1u << 23)) != 0;
+        const bool immediate = (insn & (1u << 22)) != 0;
+        const bool writeback = (insn & (1u << 21)) != 0;
+        const bool load = (insn & (1u << 20)) != 0;
+        const unsigned rn = (insn >> 16) & 15u;
+        const unsigned rd = (insn >> 12) & 15u;
+        const unsigned kind = (insn >> 5) & 3u;
+        if (rn == 15u && (!pre || writeback)) return false;
+        if (!load && kind != 1u) return false;
+        uint32_t offset;
+        if (immediate)
+            offset = (((insn >> 8) & 15u) << 4) | (insn & 15u);
+        else {
+            if (insn & 0x00000f00u) return false;
+            const unsigned rm = insn & 15u;
+            if (rm == 15u) return false;
+            offset = c->r[rm];
+        }
+        const uint32_t base = rn == 15u ? pc + 8u : c->r[rn];
+        const uint32_t adjusted = up ? base + offset : base - offset;
+        const uint32_t address = pre ? adjusted : base;
+        const unsigned width = kind == 2u ? 1u : 2u;
+        const ddvm_access access = load ? DDVM_ACCESS_READ : DDVM_ACCESS_WRITE;
+        if (!check_data_alignment(c, address, width, access, pc)) return true;
+        uint32_t physical;
+        if (!translate_cpu_address(c, address,
+                load ? DDVM_MMU_READ : DDVM_MMU_WRITE, &physical)) {
+            (void)ddvm_arm32_raise_data_abort(c, pc);
+            return true;
+        }
+        if (load) {
+            uint32_t value;
+            if (!ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ, &value)) {
+                record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, width);
+                (void)ddvm_arm32_raise_data_abort(c, pc);
+                return true;
+            }
+            if (kind == 2u)
+                c->r[rd] = (uint32_t)(int32_t)(int8_t)value;
+            else if (kind == 3u)
+                c->r[rd] = (uint32_t)(int32_t)(int16_t)value;
+            else
+                c->r[rd] = value;
+        } else if (!ddvm_bus_write(&c->bus, physical, 2u, c->r[rd])) {
+            record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, 2u);
+            (void)ddvm_arm32_raise_data_abort(c, pc);
+            return true;
+        }
+        if (!pre || writeback) {
+            if (rn == 15u) return false;
+            c->r[rn] = adjusted;
+        }
+        return true;
+    }
+
     /* ARM data-processing instructions and immediate/register operands. */
     if (((insn >> 26) & 3u) == 0u && ((insn >> 25) & 1u) <= 1u) {
         const bool immediate = ((insn >> 25) & 1u) != 0;

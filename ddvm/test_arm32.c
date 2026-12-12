@@ -933,6 +933,33 @@ static void test_reverse_subtract(void) {
            (DDVM_ARM32_N | DDVM_ARM32_V));
 }
 
+static void test_halfword_and_signed_load_store(void) {
+    uint8_t memory[512] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 128u;
+    cpu.r[1] = 0x0000abcdu;
+    put32(memory, 0u, 0xe1c010b2u); /* STRH r1,[r0,#2] */
+    put32(memory, 4u, 0xe1d020b2u); /* LDRH r2,[r0,#2] */
+    put32(memory, 8u, 0xe1d030d2u); /* LDRSB r3,[r0,#2] */
+    put32(memory, 12u, 0xe1d040f2u); /* LDRSH r4,[r0,#2] */
+    assert(ddvm_arm32_step(&cpu));
+    assert(memory[130] == 0xcdu && memory[131] == 0xabu);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 0xabcdu);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[3] == 0xffffffcdu);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[4] == 0xffffabcdu);
+
+    /* Post-indexed halfword store updates the base after the transfer. */
+    cpu.r[0] = 160u;
+    cpu.r[1] = 0x1234u;
+    put32(memory, 16u, 0xe0c010b2u); /* STRH r1,[r0],#2 */
+    cpu.r[15] = 16u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(memory[160] == 0x34u && memory[161] == 0x12u);
+    assert(cpu.r[0] == 162u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -986,6 +1013,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_halfword_and_signed_load_store();
     test_branch_exchange();
     test_reverse_subtract();
     test_block_device_storage();

@@ -6,26 +6,46 @@
 static void put32(uint8_t *p, uint32_t v) {
     p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8); p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
 }
-static void entry(uint8_t *mbr, unsigned slot, uint8_t type, uint32_t first, uint32_t count) {
+static void put64(uint8_t *p, uint64_t v) { put32(p,(uint32_t)v); put32(p+4u,(uint32_t)(v>>32)); }
+static void mbr_entry(uint8_t *mbr,unsigned slot,uint8_t type,uint32_t first,uint32_t count) {
     uint8_t *p=mbr+446u+slot*16u; p[0]=0u; p[4]=type; put32(p+8u,first); put32(p+12u,count);
+}
+static uint32_t crc32(const uint8_t *p,size_t n) {
+    uint32_t c=0xffffffffu;
+    for(size_t i=0;i<n;i++){c^=p[i];for(unsigned b=0;b<8;b++)c=(c>>1)^(0xedb88320u&(uint32_t)-(int32_t)(c&1u));}
+    return c^0xffffffffu;
+}
+static void make_gpt(uint8_t *disk) {
+    uint8_t *h=disk+512u, *e=disk+2u*512u;
+    static const uint8_t guid[16]={0xafu,0x3du,0xc6u,0x0fu,0x83u,0x84u,0x72u,0x47u,0x8eu,0x79u,0x3du,0x69u,0xd8u,0x47u,0x7du,0xe4u};
+    memset(disk,0,128u*512u); disk[510]=0x55u; disk[511]=0xaau;
+    mbr_entry(disk,0,0xeeu,1u,127u);
+    memcpy(h,"EFI PART",8u); put32(h+8u,0x00010000u); put32(h+12u,92u);
+    put64(h+24u,1u); put64(h+32u,127u); put64(h+40u,34u); put64(h+48u,126u);
+    put64(h+72u,2u); put32(h+80u,4u); put32(h+84u,128u);
+    memcpy(e,guid,16u); for(unsigned i=0;i<16u;i++) e[16u+i]=(uint8_t)(i+1u);
+    put64(e+32u,40u); put64(e+40u,79u);
+    put32(h+88u,crc32(e,4u*128u)); put32(h+16u,crc32(h,92u));
 }
 int main(void) {
     uint8_t disk[128u*512u]; ddvm_block_device d; uint32_t first=0,count=0;
     memset(disk,0,sizeof(disk)); assert(ddvm_block_device_init(&d,disk,sizeof(disk)));
     disk[510]=0x55u; disk[511]=0xaau;
-    entry(disk,0,0x0cu,1u,20u); entry(disk,1,DDVM_MBR_PARTITION_LINUX,32u,64u);
-    assert(ddvm_mbr_find_linux_partition(&d,&first,&count));
-    assert(first==32u && count==64u);
-    /* Missing signature, malformed range, overlap, duplicate Linux, and GPT protective MBR. */
+    mbr_entry(disk,0,0x0cu,1u,20u); mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,32u,64u);
+    assert(ddvm_mbr_find_linux_partition(&d,&first,&count)); assert(first==32u&&count==64u);
     disk[510]=0u; assert(!ddvm_mbr_find_linux_partition(&d,&first,&count)); disk[510]=0x55u;
-    put32(disk+446u+16u+12u,UINT32_MAX);
-    assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
+    put32(disk+446u+16u+12u,UINT32_MAX); assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
     put32(disk+446u+16u+12u,64u); put32(disk+446u+12u,40u);
     assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
-    put32(disk+446u+12u,20u); entry(disk,2,DDVM_MBR_PARTITION_LINUX,100u,10u);
+    put32(disk+446u+12u,20u); mbr_entry(disk,2,DDVM_MBR_PARTITION_LINUX,100u,10u);
     assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
-    memset(disk+446u,0,64u); entry(disk,0,0xeeu,1u,127u);
-    assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
-    puts("DDVM MBR partition tests passed");
-    return 0;
+    make_gpt(disk);
+    assert(ddvm_gpt_find_linux_partition(&d,&first,&count)); assert(first==40u&&count==40u);
+    disk[512u+16u]^=1u; assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
+    make_gpt(disk); disk[2u*512u+32u]^=1u; assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
+    make_gpt(disk); put64(disk+2u*512u+32u,UINT64_MAX); 
+    put32(disk+512u+88u,crc32(disk+2u*512u,4u*128u)); put32(disk+512u+16u,0u);
+    put32(disk+512u+16u,crc32(disk+512u,92u));
+    assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
+    puts("DDVM MBR/GPT partition tests passed"); return 0;
 }

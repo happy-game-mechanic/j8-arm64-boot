@@ -49,3 +49,120 @@ bool ddvm_mbr_find_linux_partition(const ddvm_block_device *d,
     *count_out = counts[(unsigned)selected];
     return true;
 }
+
+static uint64_t le64(const uint8_t *p) {
+    return (uint64_t)le32(p) | ((uint64_t)le32(p + 4u) << 32);
+}
+static uint32_t crc32_update(uint32_t crc, const uint8_t *data, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        crc ^= data[i];
+        for (unsigned bit = 0; bit < 8u; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320u & (uint32_t)-(int32_t)(crc & 1u));
+    }
+    return crc;
+}
+static bool bytes_zero(const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; ++i) if (p[i] != 0u) return false;
+    return true;
+}
+bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
+                                   uint32_t *first_out, uint32_t *count_out) {
+    static const uint8_t linux_fs_guid[16] = {
+        0xafu,0x3du,0xc6u,0x0fu,0x83u,0x84u,0x72u,0x47u,
+        0x8eu,0x79u,0x3du,0x69u,0xd8u,0x47u,0x7du,0xe4u
+    };
+    uint8_t header[DDVM_BLOCK_SECTOR_SIZE], sector[DDVM_BLOCK_SECTOR_SIZE];
+    uint8_t header_copy[DDVM_BLOCK_SECTOR_SIZE], entry[128];
+    uint32_t first = 0u, count = 0u;
+    uint32_t entries_crc = 0xffffffffu;
+    uint32_t selected_first = 0u, selected_count = 0u;
+    uint64_t entries_lba, first_usable, last_usable;
+    uint32_t entry_count, entry_size, expected_entries_crc, expected_header_crc;
+    uint32_t selected = 0u;
+    uint64_t starts[128], ends[128];
+    bool occupied[128] = { false };
+    if (!d || !d->initialized || !first_out || !count_out ||
+        d->sector_count < 3u || !ddvm_block_read(d, 1u, 1u, header) ||
+        memcmp(header, "EFI PART", 8u) != 0)
+        return false;
+    const uint32_t header_size = le32(header + 12u);
+    expected_header_crc = le32(header + 16u);
+    if (le32(header + 8u) != 0x00010000u ||
+        header_size < 92u || header_size > DDVM_BLOCK_SECTOR_SIZE ||
+        le32(header + 20u) != 0u || le64(header + 24u) != 1u ||
+        le64(header + 32u) >= d->sector_count)
+        return false;
+    first_usable = le64(header + 40u);
+    last_usable = le64(header + 48u);
+    entries_lba = le64(header + 72u);
+    entry_count = le32(header + 80u);
+    entry_size = le32(header + 84u);
+    expected_entries_crc = le32(header + 88u);
+    if (first_usable < 2u || first_usable > last_usable ||
+        last_usable >= d->sector_count || entry_count == 0u ||
+        entry_count > 128u || entry_size != sizeof(entry) ||
+        entries_lba < 2u)
+        return false;
+    const uint64_t array_bytes = (uint64_t)entry_count * entry_size;
+    const uint64_t array_sectors = (array_bytes + DDVM_BLOCK_SECTOR_SIZE - 1u) /
+                                   DDVM_BLOCK_SECTOR_SIZE;
+    if (entries_lba + array_sectors > d->sector_count ||
+        (entries_lba <= last_usable && entries_lba + array_sectors > first_usable))
+        return false;
+    memcpy(header_copy, header, sizeof(header_copy));
+    memset(header_copy + 16u, 0, 4u);
+    if (crc32_update(0xffffffffu, header_copy, header_size) ^ 0xffffffffu
+        != expected_header_crc)
+        return false;
+    /* CRC the exact entry-array byte count, not sector padding. */
+    uint64_t remaining = array_bytes;
+    for (uint64_t s = 0; s < array_sectors; ++s) {
+        if (!ddvm_block_read(d, (uint32_t)(entries_lba + s), 1u, sector))
+            return false;
+        const size_t take = remaining < DDVM_BLOCK_SECTOR_SIZE
+                          ? (size_t)remaining : DDVM_BLOCK_SECTOR_SIZE;
+        entries_crc = crc32_update(entries_crc, sector, take);
+        remaining -= take;
+    }
+    if ((entries_crc ^ 0xffffffffu) != expected_entries_crc)
+        return false;
+    for (uint32_t i = 0; i < entry_count; ++i) {
+        const uint64_t byte_offset = (uint64_t)i * entry_size;
+        const uint64_t lba = entries_lba + byte_offset / DDVM_BLOCK_SECTOR_SIZE;
+        const size_t offset = (size_t)(byte_offset % DDVM_BLOCK_SECTOR_SIZE);
+        if (offset + sizeof(entry) > DDVM_BLOCK_SECTOR_SIZE ||
+            !ddvm_block_read(d, (uint32_t)lba, 1u, sector))
+            return false;
+        memcpy(entry, sector + offset, sizeof(entry));
+        if (bytes_zero(entry, 16u)) {
+            if (!bytes_zero(entry + 16u, 112u)) return false;
+            continue;
+        }
+        const uint64_t start = le64(entry + 32u);
+        const uint64_t end = le64(entry + 40u);
+        if (bytes_zero(entry + 16u, 16u) || start < first_usable ||
+            end < start || end > last_usable || end >= d->sector_count)
+            return false;
+        starts[i] = start;
+        ends[i] = end;
+        occupied[i] = true;
+        for (uint32_t j = 0; j < i; ++j) {
+            if (occupied[j] && start <= ends[j] && starts[j] <= end)
+                return false;
+        }
+        if (memcmp(entry, linux_fs_guid, sizeof(linux_fs_guid)) == 0) {
+            if (selected != 0u) return false;
+            const uint64_t sectors = end - start + 1u;
+            if (start > UINT32_MAX || sectors > UINT32_MAX) return false;
+            selected_first = (uint32_t)start;
+            selected_count = (uint32_t)sectors;
+            selected = i + 1u;
+        }
+    }
+    if (selected == 0u) return false;
+    first = selected_first;
+    count = selected_count;
+    *first_out = first;
+    *count_out = count;
+    return true;
+}

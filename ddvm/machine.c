@@ -64,8 +64,12 @@ bool ddvm_machine_init(ddvm_machine *machine,
                                                        &machine->block_device);
         if (!machine->filesystem_mounted) {
             uint32_t first_sector = 0u, sector_count = 0u;
-            if (ddvm_mbr_find_linux_partition(&machine->block_device,
-                                              &first_sector, &sector_count)) {
+            bool found = ddvm_mbr_find_linux_partition(&machine->block_device,
+                                                               &first_sector, &sector_count);
+            if (!found)
+                found = ddvm_gpt_find_linux_partition(&machine->block_device,
+                                                       &first_sector, &sector_count);
+            if (found) {
                 const size_t offset = (size_t)first_sector * DDVM_BLOCK_SECTOR_SIZE;
                 const size_t length = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
                 if (ddvm_block_device_init(&machine->partition_device,

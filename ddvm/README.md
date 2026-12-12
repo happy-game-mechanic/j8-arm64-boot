@@ -157,3 +157,8 @@ Run `make real-ext2-test` on a Linux/Termux environment that has `mke2fs` and `d
 ## Milestone 26: read-only MBR partition discovery
 
 Added a bounded primary-MBR parser that validates the signature, boot indicators, partition ranges, duplicate Linux entries, and overlaps before selecting a single Linux-type (0x83) partition. DDVM first attempts the existing whole-device ext2 mount, then creates a zero-copy bounded block-device view over the discovered Linux partition and attempts ext2 there. Raw block I/O continues to address the complete disk. The parser rejects protective GPT and extended-partition layouts rather than guessing; GPT and logical-partition traversal remain future work. Tests cover valid selection and malformed signatures, out-of-range entries, overlaps, duplicate Linux partitions, and protective GPT entries. All parsing and mounting are read-only.
+
+
+## Milestone 27: read-only GPT partition discovery
+
+Partition discovery now supports a primary GPT in addition to MBR. The GPT reader validates the EFI PART signature, revision, header size and CRC, bounded entry-array geometry and CRC, entry size/count limits, usable-LBA bounds, nonzero unique partition GUIDs, and non-overlapping partition extents. It selects exactly one Linux filesystem partition using the standard Linux filesystem type GUID. DDVM attempts whole-device ext2 first, then the existing MBR Linux partition path, then GPT. GPT backup-header recovery, alternate entry sizes, more than 128 entries, and GPT writes are intentionally unsupported. All disk access remains read-only.

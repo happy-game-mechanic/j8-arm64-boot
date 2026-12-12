@@ -74,7 +74,7 @@ static void edge_dirent(uint8_t *dir,size_t *pos,uint32_t ino,const char *name,u
 }
 static void symlink_edge_tests(void){
  static const char payload[]="nested ext2 payload";
- uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode ino;
  memset(disk,0,sizeof disk);
  uint8_t *sb=disk+1024u,*gd=disk+2048u;
  p32(sb,24u);p32(sb+4u,64u);p32(sb+12u,50u);p32(sb+16u,18u);
@@ -94,6 +94,7 @@ static void symlink_edge_tests(void){
  edge_fast(disk,12u,"loop2");edge_fast(disk,13u,"loop1");
  {const uint8_t malformed[3]={'d',0,'a'};edge_slow(disk,14u,malformed,3u,15u);}
  edge_inode(disk,15u,DDVM_EXT2_MODE_SYMLINK|0777u,0u,0u,0u,0u);edge_fast(disk,16u,"sub");
+ edge_inode(disk,17u,DDVM_EXT2_MODE_SYMLINK|0777u,61u,0u,0u,0u);
  memcpy(disk+10u*1024u,payload,19u);memset(disk+11u*1024u,65u,1024u);memset(disk+12u*1024u,66u,1024u);
  uint8_t *root=disk+8u*1024u;size_t pos=0u;
  edge_dirent(root,&pos,2u,".",2u,12u);edge_dirent(root,&pos,2u,"..",2u,12u);
@@ -108,17 +109,19 @@ static void symlink_edge_tests(void){
  edge_dirent(sub,&pos,14u,"badnul",7u,16u);edge_dirent(sub,&pos,15u,"empty",7u,(uint16_t)(1024u-pos));
  disk[15u*1024u]='d';disk[15u*1024u+1u]=0u;disk[15u*1024u+2u]='a';
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
- uint32_t ino=0u;char out[64]={0};size_t got=0u;
- assert(ddvm_ext2_lookup(&fs,"/sub/relslow",&ino)&&ino==4u);
- assert(ddvm_ext2_lookup(&fs,"/sub/absslow",&ino)&&ino==4u);
- assert(ddvm_ext2_lookup(&fs,"/sub/chain1",&ino)&&ino==4u);
- assert(ddvm_ext2_lookup(&fs,"/subdir/data",&ino)&&ino==4u);
+ assert(!ddvm_ext2_read_inode(&fs,15u,&ino));
+ assert(!ddvm_ext2_read_inode(&fs,17u,&ino));
+ uint32_t found_ino=0u;char out[64]={0};size_t got=0u;
+ assert(ddvm_ext2_lookup(&fs,"/sub/relslow",&found_ino)&&found_ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/sub/absslow",&found_ino)&&found_ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/sub/chain1",&found_ino)&&found_ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/subdir/data",&found_ino)&&found_ino==4u);
  assert(ddvm_ext2_read_path(&fs,"/sub/relslow",0u,out,sizeof out,&got)&&got==19u&&memcmp(out,payload,19u)==0);
  memset(out,0,sizeof out);
  assert(ddvm_ext2_read_path(&fs,"/sub/absslow",0u,out,sizeof out,&got)&&got==19u&&memcmp(out,payload,19u)==0);
- assert(!ddvm_ext2_lookup(&fs,"/sub/loop1",&ino));
- assert(!ddvm_ext2_lookup(&fs,"/sub/badnul",&ino));
- assert(!ddvm_ext2_lookup(&fs,"/sub/empty",&ino));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/loop1",&found_ino));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/badnul",&found_ino));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/empty",&found_ino));
 }
 
 static bool bytes_contain(const uint8_t *data,size_t size,const char *needle,size_t length){

@@ -202,6 +202,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;
  if(type!=DDVM_EXT2_MODE_REG&&type!=DDVM_EXT2_MODE_DIR&&
     !(type==DDVM_EXT2_MODE_SYMLINK&&out->size<=4096u))return false;
+ if(type==DDVM_EXT2_MODE_SYMLINK&&(!out->size||(out->blocks_512==0u&&out->size>60u)))return false;
  /* Fast symlinks store target bytes in i_block, not block addresses. */
  if(!(type==DDVM_EXT2_MODE_SYMLINK&&out->blocks_512==0u&&out->size<=60u)){
   uint32_t budget=f->block_count;uint64_t allocated=0u;

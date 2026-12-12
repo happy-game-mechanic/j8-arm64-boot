@@ -76,11 +76,12 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     uint32_t first = 0u, count = 0u;
     uint32_t entries_crc = 0xffffffffu;
     uint32_t selected_first = 0u, selected_count = 0u;
-    uint64_t entries_lba, first_usable, last_usable;
+    uint64_t entries_lba, first_usable, last_usable, backup_lba;
     uint32_t entry_count, entry_size, expected_entries_crc, expected_header_crc;
     uint32_t selected = 0u;
     uint64_t starts[128], ends[128];
     bool occupied[128] = { false };
+    uint8_t unique_guids[128][16];
     if (!d || !d->initialized || !first_out || !count_out ||
         d->sector_count < 3u || !ddvm_block_read(d, 1u, 1u, header) ||
         memcmp(header, "EFI PART", 8u) != 0)
@@ -92,6 +93,7 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
         le32(header + 20u) != 0u || le64(header + 24u) != 1u ||
         le64(header + 32u) >= d->sector_count)
         return false;
+    backup_lba = le64(header + 32u);
     first_usable = le64(header + 40u);
     last_usable = le64(header + 48u);
     entries_lba = le64(header + 72u);
@@ -99,19 +101,21 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     entry_size = le32(header + 84u);
     expected_entries_crc = le32(header + 88u);
     if (first_usable < 2u || first_usable > last_usable ||
-        last_usable >= d->sector_count || entry_count == 0u ||
+        last_usable >= d->sector_count || backup_lba != (uint64_t)d->sector_count - 1u ||
+        backup_lba <= last_usable || bytes_zero(header + 56u, 16u) || entry_count == 0u ||
         entry_count > 128u || entry_size != sizeof(entry) ||
         entries_lba < 2u)
         return false;
     const uint64_t array_bytes = (uint64_t)entry_count * entry_size;
     const uint64_t array_sectors = (array_bytes + DDVM_BLOCK_SECTOR_SIZE - 1u) /
                                    DDVM_BLOCK_SECTOR_SIZE;
-    if (entries_lba + array_sectors > d->sector_count ||
-        (entries_lba <= last_usable && entries_lba + array_sectors > first_usable))
+    if (entries_lba > UINT64_MAX - array_sectors ||
+        entries_lba + array_sectors > backup_lba ||
+        entries_lba + array_sectors > first_usable)
         return false;
     memcpy(header_copy, header, sizeof(header_copy));
     memset(header_copy + 16u, 0, 4u);
-    if (crc32_update(0xffffffffu, header_copy, header_size) ^ 0xffffffffu
+    if ((crc32_update(0xffffffffu, header_copy, header_size) ^ 0xffffffffu)
         != expected_header_crc)
         return false;
     /* CRC the exact entry-array byte count, not sector padding. */
@@ -143,13 +147,16 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
         if (bytes_zero(entry + 16u, 16u) || start < first_usable ||
             end < start || end > last_usable || end >= d->sector_count)
             return false;
+        for (uint32_t j = 0; j < i; ++j) {
+            if (occupied[j] &&
+                (memcmp(unique_guids[j], entry + 16u, 16u) == 0 ||
+                 (start <= ends[j] && starts[j] <= end)))
+                return false;
+        }
+        memcpy(unique_guids[i], entry + 16u, 16u);
         starts[i] = start;
         ends[i] = end;
         occupied[i] = true;
-        for (uint32_t j = 0; j < i; ++j) {
-            if (occupied[j] && start <= ends[j] && starts[j] <= end)
-                return false;
-        }
         if (memcmp(entry, linux_fs_guid, sizeof(linux_fs_guid)) == 0) {
             if (selected != 0u) return false;
             const uint64_t sectors = end - start + 1u;

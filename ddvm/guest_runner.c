@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(machine.reset_entry == 0x1000u);
     assert(ddvm_machine_start(&machine));
-    assert(machine.cpu.r[13] == 0x10ff8u);
+    assert(machine.cpu.r[13] == 0x11000u);
 
     static const char input[] = "help\nversion\nexit\n";
     size_t input_offset = 0u;

@@ -51,6 +51,7 @@ static void make_ext2_fixture(uint8_t*d){
  for(uint32_t bit=31u;bit<bs*8u;bit++)d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  for(uint32_t bit=16u;bit<bs*8u;bit++)d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  inode_set(d,2u,0040755u,bs,6u,bs);inode_set(d,3u,0040755u,bs,7u,bs);
+ put16(d+5u*bs+128u+26u,3u);
  inode_set(d,4u,0100644u,(uint32_t)(sizeof(file)-1u),8u,bs);
  dir_entry(d+6u*bs,2u,12u,1u,2u,".");dir_entry(d+6u*bs+12u,2u,12u,2u,2u,"..");
  dir_entry(d+6u*bs+24u,3u,(uint16_t)(bs-24u),4u,2u,"docs");

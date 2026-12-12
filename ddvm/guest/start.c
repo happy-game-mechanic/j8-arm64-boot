@@ -2,9 +2,13 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, exit\n";
+static const char help[] = "Commands: help, version, disk, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
+static const char disk_pass[] = "Disk read/write: PASS\n";
+static const char disk_fail[] = "Disk read/write: FAIL\n";
+static const char verify_pass[] = "Disk persistence: PASS\n";
+static const char verify_fail[] = "Disk persistence: FAIL\n";
 
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
@@ -15,6 +19,15 @@ static int equal(const char *left, const char *right) {
     return *left == *right;
 }
 
+static void make_disk_pattern(unsigned char *sector) {
+    for (uint32_t i = 0u; i < 512u; ++i)
+        sector[i] = (unsigned char)(i ^ 0xa5u);
+}
+static int disk_pattern_matches(const unsigned char *sector) {
+    for (uint32_t i = 0u; i < 512u; ++i)
+        if (sector[i] != (unsigned char)(i ^ 0xa5u)) return 0;
+    return 1;
+}
 static void print(const char *text) {
     uint32_t length = 0u;
     while (text[length] != '\0') ++length;
@@ -44,7 +57,23 @@ void _start(void) {
         command[used] = '\0';
         if (equal(command, "help")) print(help);
         else if (equal(command, "version")) print(version);
-        else if (equal(command, "exit")) ddvm_exit(0u);
+        else if (equal(command, "disk")) {
+            unsigned char sector[512];
+            make_disk_pattern(sector);
+            int ok = ddvm_disk_write(1u, sector, 1u) == 512;
+            for (uint32_t i = 0u; i < 512u; ++i) sector[i] = 0u;
+            ok = ok && ddvm_disk_read(1u, sector, 1u) == 512 &&
+                 disk_pattern_matches(sector);
+            ok = ok && ddvm_disk_read(0xffffffffu, sector, 1u) == -1;
+            ok = ok && ddvm_disk_read(0u, sector, 9u) == -1;
+            ok = ok && ddvm_disk_read(0u, (void *)(uintptr_t)0xfffffff0u, 1u) == -1;
+            print(ok ? disk_pass : disk_fail);
+        } else if (equal(command, "verify")) {
+            unsigned char sector[512];
+            const int ok = ddvm_disk_read(1u, sector, 1u) == 512 &&
+                           disk_pattern_matches(sector);
+            print(ok ? verify_pass : verify_fail);
+        } else if (equal(command, "exit")) ddvm_exit(0u);
         else if (used != 0u) print(unknown);
     }
 }

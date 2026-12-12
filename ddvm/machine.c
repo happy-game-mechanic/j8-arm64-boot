@@ -397,6 +397,47 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 result = 1u;
             }
         }
+    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ ||
+               number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+        const uint32_t first_sector = machine->cpu.r[0];
+        const uint32_t address = machine->cpu.r[1];
+        const uint32_t sectors = machine->cpu.r[2];
+        uint8_t buffer[DDVM_GUEST_BLOCK_MAX_SECTORS * DDVM_BLOCK_SECTOR_SIZE];
+        if (machine->block_device.initialized && sectors != 0u &&
+            sectors <= DDVM_GUEST_BLOCK_MAX_SECTORS) {
+            const uint32_t length = sectors * DDVM_BLOCK_SECTOR_SIZE;
+            const bool guest_write = number == DDVM_GUEST_SYSCALL_BLOCK_READ;
+            if (guest_ram_range(machine, address, length, guest_write)) {
+                bool transferred = true;
+                if (number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+                    for (uint32_t i = 0; i < length; ++i) {
+                        uint32_t value = 0u;
+                        if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                                           DDVM_ACCESS_READ, &value)) {
+                            transferred = false;
+                            break;
+                        }
+                        buffer[i] = (uint8_t)value;
+                    }
+                    if (transferred)
+                        transferred = ddvm_block_write(&machine->block_device,
+                                                        first_sector, sectors, buffer);
+                } else {
+                    transferred = ddvm_block_read(&machine->block_device,
+                                                   first_sector, sectors, buffer);
+                    if (transferred) {
+                        for (uint32_t i = 0; i < length; ++i) {
+                            if (!ddvm_bus_write(&machine->cpu.bus, address + i,
+                                                1u, buffer[i])) {
+                                transferred = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (transferred) result = length;
+            }
+        }
     } else {
         machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
         machine->running = false;

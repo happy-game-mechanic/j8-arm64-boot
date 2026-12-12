@@ -15,6 +15,22 @@ static inline int32_t ddvm_read(void *buffer, uint32_t length) {
     __asm__ volatile("svc #2" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
     return (int32_t)r0;
 }
+static inline int32_t ddvm_disk_read(uint32_t first_sector, void *buffer,
+                                     uint32_t sector_count) {
+    register uint32_t r0 __asm__("r0") = first_sector;
+    register void *r1 __asm__("r1") = buffer;
+    register uint32_t r2 __asm__("r2") = sector_count;
+    __asm__ volatile("svc #3" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
+    return (int32_t)r0;
+}
+static inline int32_t ddvm_disk_write(uint32_t first_sector, const void *buffer,
+                                      uint32_t sector_count) {
+    register uint32_t r0 __asm__("r0") = first_sector;
+    register const void *r1 __asm__("r1") = buffer;
+    register uint32_t r2 __asm__("r2") = sector_count;
+    __asm__ volatile("svc #4" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
+    return (int32_t)r0;
+}
 static inline __attribute__((noreturn)) void ddvm_exit(uint32_t status) {
     register uint32_t r0 __asm__("r0") = status;
     __asm__ volatile("svc #0" : "+r"(r0) : : "memory", "cc");

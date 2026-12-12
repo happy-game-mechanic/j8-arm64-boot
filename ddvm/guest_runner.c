@@ -3,7 +3,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 typedef struct { char bytes[512]; size_t length; uint32_t fd; } guest_capture;
 static bool capture_guest_output(void *context, uint32_t fd, const uint8_t *data, size_t length) {
     guest_capture *capture = (guest_capture *)context;
@@ -24,16 +23,34 @@ static uint8_t *read_file(const char *path, size_t *size) {
     }
     fclose(file); *size = (size_t)length; return bytes;
 }
+static size_t run_guest_commands(ddvm_machine *machine, const char *input,
+                                 uint64_t instruction_limit) {
+    size_t offset = 0u;
+    uint64_t steps = 0u;
+    const size_t input_length = strlen(input);
+    while (machine->running && steps < instruction_limit) {
+        if (!machine->uart.rx_ready && offset < input_length) {
+            assert(ddvm_machine_uart_receive(machine, (uint8_t)input[offset]));
+            ++offset;
+        }
+        assert(ddvm_machine_step(machine));
+        ++steps;
+    }
+    assert(!machine->running && machine->stop_reason == DDVM_STOP_GUEST_EXIT);
+    return offset;
+}
 int main(int argc, char **argv) {
     assert(argc == 2);
     size_t elf_size = 0u;
     uint8_t *elf = read_file(argv[1], &elf_size);
     assert(elf != NULL);
     uint8_t *ram = calloc(1u, 64u * 1024u);
-    assert(ram != NULL);
+    uint8_t *disk = calloc(16u, DDVM_BLOCK_SECTOR_SIZE);
+    assert(ram != NULL && disk != NULL);
     guest_capture output = {{0}, 0u, 0u};
     const ddvm_machine_config config = {
-        .ram = ram, .ram_size = 64u * 1024u, .ram_base = 0x1000u,
+        .ram = ram, .ram_size = 64u * 1024u, .block_storage = disk,
+        .block_storage_size = 16u * DDVM_BLOCK_SECTOR_SIZE, .ram_base = 0x1000u,
         .timer_base = 0x20000u, .irqc_base = 0x20100u, .uart_base = 0x20200u,
         .timer_irq = 4u, .uart_irq = 5u,
         .guest_io_context = &output, .guest_write = capture_guest_output
@@ -43,31 +60,25 @@ int main(int argc, char **argv) {
     ddvm_machine_stop(&machine);
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(machine.reset_entry == 0x1000u);
+    assert(ddvm_machine_start(&machine) && machine.cpu.r[13] == 0x11000u);
+    const char first[] = "help\nversion\ndisk\nexit\n";
+    const size_t first_count = run_guest_commands(&machine, first, 300000u);
+    assert(first_count == sizeof(first) - 1u);
+    assert(memcmp(disk + DDVM_BLOCK_SECTOR_SIZE, "\xa5\xa4\xa7\xa6", 4u) == 0);
     assert(ddvm_machine_start(&machine));
-    assert(machine.cpu.r[13] == 0x11000u);
-
-    static const char input[] = "help\nversion\nexit\n";
-    size_t input_offset = 0u;
-    uint64_t steps = 0u;
-    while (machine.running && steps < 200000u) {
-        if (!machine.uart.rx_ready && input_offset < sizeof(input) - 1u) {
-            assert(ddvm_machine_uart_receive(&machine, (uint8_t)input[input_offset]));
-            ++input_offset;
-        }
-        assert(ddvm_machine_step(&machine));
-        ++steps;
-    }
-    assert(!machine.running);
-    assert(machine.stop_reason == DDVM_STOP_GUEST_EXIT);
-    assert(machine.exit_status == 0u);
-    assert(input_offset == sizeof(input) - 1u);
-    assert(output.fd == 1u);
+    const char second[] = "verify\nexit\n";
+    const size_t second_count = run_guest_commands(&machine, second, 200000u);
+    assert(second_count == sizeof(second) - 1u);
+    assert(output.fd == 1u && output.length < sizeof(output.bytes));
     output.bytes[output.length] = '\0';
     assert(strstr(output.bytes, "DroidDiag DDVM console\n") != NULL);
-    assert(strstr(output.bytes, "Commands: help, version, exit\n") != NULL);
+    assert(strstr(output.bytes, "Commands: help, version, disk, verify, exit\n") != NULL);
     assert(strstr(output.bytes, "DroidDiag guest 0.1 (ARM32)\n") != NULL);
-    assert(strstr(output.bytes, "dd> ") != NULL);
-    printf("DDVM interactive guest console: PASS (%zu input bytes, %llu steps)\n",
-           input_offset, (unsigned long long)steps);
-    free(ram); free(elf); return 0;
+    assert(strstr(output.bytes, "Disk read/write: PASS\n") != NULL);
+    assert(strstr(output.bytes, "Disk persistence: PASS\n") != NULL);
+    assert(strstr(output.bytes, "Disk read/write: FAIL\n") == NULL);
+    assert(strstr(output.bytes, "Disk persistence: FAIL\n") == NULL);
+    printf("DDVM ARM32 guest block I/O and reset persistence: PASS (%zu + %zu input bytes)\n",
+           first_count, second_count);
+    free(disk); free(ram); free(elf); return 0;
 }

@@ -16,7 +16,10 @@
 #define DDVM_GUEST_SYSCALL_EXIT 0u
 #define DDVM_GUEST_SYSCALL_WRITE 1u
 #define DDVM_GUEST_SYSCALL_READ 2u
+#define DDVM_GUEST_SYSCALL_BLOCK_READ 3u
+#define DDVM_GUEST_SYSCALL_BLOCK_WRITE 4u
 #define DDVM_GUEST_IO_MAX 4096u
+#define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
 
 typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *data, size_t length);
 

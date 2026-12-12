@@ -187,3 +187,8 @@ The guest shell adds `cat <path>`. It resolves relative paths against the curren
 ## Milestone 32: read-only ext2 symbolic-link resolution
 
 The ext2 inode reader recognizes symbolic-link inodes, including fast links stored inline in the inode and slower links stored in data blocks. Path lookup follows relative links from their containing directory and absolute links from the filesystem root, including links in intermediate path components. Resolution is bounded to 16 link traversals and rejects empty, oversized, malformed, or cyclic link chains. File reads remain read-only. Tests cover relative and absolute fast links.
+
+
+## Milestone 33: ext2 symbolic-link edge-case validation
+
+Expanded the synthetic ext2 fixtures to validate fast and data-block-backed symbolic links, relative and absolute targets, chained links, and a directory symlink used as an intermediate path component. Negative tests cover a two-link cycle, an empty target, and a target containing an embedded NUL byte. These tests exercise lookup and file reads while preserving the read-only filesystem contract; link traversal remains bounded. No filesystem mutation or symlink creation is implemented.

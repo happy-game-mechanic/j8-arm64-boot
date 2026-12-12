@@ -45,6 +45,73 @@ static void tree_make(uint8_t *disk, size_t size) {
  memcpy(disk+8u*bs,payload,sizeof(payload)-1u);
  memset(disk+9u*bs,65,bs);memset(disk+10u*bs,66,bs);
 }
+
+static void edge_inode(uint8_t *disk,uint32_t ino,uint16_t mode,uint32_t size,
+                       uint32_t blocks512,uint32_t direct0,uint32_t direct1){
+ const uint32_t bs=1024u;uint8_t *p=disk+5u*bs+(size_t)(ino-1u)*128u;
+ memset(p,0,128u);p16(p,mode);p32(p+4u,size);p16(p+26u,1u);
+ p32(p+28u,blocks512);p32(p+40u,direct0);p32(p+44u,direct1);
+}
+static void edge_fast(uint8_t *disk,uint32_t ino,const char *target){
+ size_t n=strlen(target);uint8_t *p=disk+5u*1024u+(size_t)(ino-1u)*128u;
+ edge_inode(disk,ino,DDVM_EXT2_MODE_SYMLINK|0777u,(uint32_t)n,0u,0u,0u);
+ memcpy(p+40u,target,n);
+}
+static void edge_slow(uint8_t *disk,uint32_t ino,const uint8_t *target,size_t n,uint32_t block){
+ edge_inode(disk,ino,DDVM_EXT2_MODE_SYMLINK|0777u,(uint32_t)n,2u,block,0u);
+ memcpy(disk+(size_t)block*1024u,target,n);
+}
+static void edge_dirent(uint8_t *dir,size_t *pos,uint32_t ino,const char *name,uint16_t rec){
+ size_t n=strlen(name);p32(dir+*pos,ino);p16(dir+*pos+4u,rec);
+ dir[*pos+6u]=(uint8_t)n;dir[*pos+7u]=2u;memcpy(dir+*pos+8u,name,n);*pos+=rec;
+}
+static void symlink_edge_tests(void){
+ static const char payload[]="nested ext2 payload";
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ memset(disk,0,sizeof disk);
+ uint8_t *sb=disk+1024u,*gd=disk+2048u;
+ p32(sb,24u);p32(sb+4u,64u);p32(sb+12u,50u);p32(sb+16u,18u);
+ p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+32u,63u);p32(sb+40u,24u);
+ p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);
+ p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
+ edge_inode(disk,2u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,8u,0u);
+ edge_inode(disk,3u,DDVM_EXT2_MODE_DIR|0755u,1024u,2u,9u,0u);
+ edge_inode(disk,4u,DDVM_EXT2_MODE_REG|0644u,19u,2u,10u,0u);
+ edge_inode(disk,5u,DDVM_EXT2_MODE_REG|0644u,1500u,4u,11u,12u);
+ edge_fast(disk,6u,"data");edge_fast(disk,7u,"/sub/data");
+ edge_slow(disk,8u,(const uint8_t*)"data",4u,13u);
+ edge_slow(disk,9u,(const uint8_t*)"/sub/data",9u,14u);
+ edge_fast(disk,10u,"chain2");edge_fast(disk,11u,"data");
+ edge_fast(disk,12u,"loop2");edge_fast(disk,13u,"loop1");
+ {const uint8_t malformed[3]={'d',0,'a'};edge_slow(disk,14u,malformed,3u,15u);}
+ edge_inode(disk,15u,DDVM_EXT2_MODE_SYMLINK|0777u,0u,0u,0u,0u);edge_fast(disk,16u,"sub");
+ memcpy(disk+10u*1024u,payload,19u);memset(disk+11u*1024u,65u,1024u);memset(disk+12u*1024u,66u,1024u);
+ uint8_t *root=disk+8u*1024u;size_t pos=0u;
+ edge_dirent(root,&pos,2u,".",12u);edge_dirent(root,&pos,2u,"..",12u);
+ edge_dirent(root,&pos,3u,"sub",12u);edge_dirent(root,&pos,16u,"subdir",(uint16_t)(1024u-pos));
+ uint8_t *sub=disk+9u*1024u;pos=0u;
+ edge_dirent(sub,&pos,3u,".",12u);edge_dirent(sub,&pos,2u,"..",12u);
+ edge_dirent(sub,&pos,4u,"data",12u);edge_dirent(sub,&pos,5u,"big",12u);
+ edge_dirent(sub,&pos,6u,"rel",12u);edge_dirent(sub,&pos,7u,"abs",12u);
+ edge_dirent(sub,&pos,8u,"relslow",16u);edge_dirent(sub,&pos,9u,"absslow",16u);
+ edge_dirent(sub,&pos,10u,"chain1",16u);edge_dirent(sub,&pos,11u,"chain2",16u);
+ edge_dirent(sub,&pos,12u,"loop1",16u);edge_dirent(sub,&pos,13u,"loop2",16u);
+ edge_dirent(sub,&pos,14u,"badnul",16u);edge_dirent(sub,&pos,15u,"empty",(uint16_t)(1024u-pos));
+ disk[15u*1024u]='d';disk[15u*1024u+1u]=0u;disk[15u*1024u+2u]='a';
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
+ uint32_t ino=0u;char out[64]={0};size_t got=0u;
+ assert(ddvm_ext2_lookup(&fs,"/sub/relslow",&ino)&&ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/sub/absslow",&ino)&&ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/sub/chain1",&ino)&&ino==4u);
+ assert(ddvm_ext2_lookup(&fs,"/subdir/data",&ino)&&ino==4u);
+ assert(ddvm_ext2_read_path(&fs,"/sub/relslow",0u,out,sizeof out,&got)&&got==19u&&memcmp(out,payload,19u)==0);
+ memset(out,0,sizeof out);
+ assert(ddvm_ext2_read_path(&fs,"/sub/absslow",0u,out,sizeof out,&got)&&got==19u&&memcmp(out,payload,19u)==0);
+ assert(!ddvm_ext2_lookup(&fs,"/sub/loop1",&ino));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/badnul",&ino));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/empty",&ino));
+}
+
 int main(void){
  uint8_t disk[256u*1024u],buf[4096];ddvm_block_device d;ddvm_ext2_fs f;ddvm_ext2_group g;
  const uint32_t sizes[]={1024u,2048u,4096u};
@@ -82,5 +149,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- puts("DDVM ext2 inode, directory, path and file-read tests: PASS");return 0;
+ symlink_edge_tests();
+ puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

@@ -79,7 +79,7 @@ static void symlink_edge_tests(void){
  uint8_t *sb=disk+1024u,*gd=disk+2048u;
  p32(sb,24u);p32(sb+4u,64u);p32(sb+12u,50u);p32(sb+16u,18u);
  p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+32u,63u);p32(sb+40u,24u);
- p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);p32(sb+96u,2u);
+ p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p16(sb+58u,1u);p16(sb+60u,1u);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);p32(sb+96u,2u);
  p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
  for(uint32_t block=1u;block<=15u;block++)mark_block(disk,block);
  {uint8_t*bm=disk+3u*1024u,*im=disk+4u*1024u;for(uint32_t bit=63u;bit<8192u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=24u;bit<8192u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}

@@ -1328,7 +1328,7 @@ static void inode_block_map_eof_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
- p32(raw+4u,13u*1024u);p32(raw+28u,4u);p32(raw+88u,11u);
+ p32(raw+4u,13u*1024u);p32(raw+28u,6u);p32(raw+88u,11u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
  test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

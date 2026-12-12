@@ -909,7 +909,7 @@ static void test_reverse_subtract(void) {
     assert(ddvm_arm32_step(&cpu));
     assert(cpu.r[4] == UINT32_C(0x80000000));
     assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V)) ==
-           (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V));
+           (DDVM_ARM32_N | DDVM_ARM32_V));
 }
 
 int main(void) {

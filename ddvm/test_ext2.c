@@ -331,10 +331,12 @@ static void duplicate_direct_indirect_data_pointer_tests(void){
  /* Direct block 8 must not also be referenced by a single-indirect leaf. */
  p32(raw+4u,13u*1024u);p32(raw+28u,8u);p32(raw+40u+12u*4u,11u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);p32(disk+12u*1024u,8u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A distinct allocated indirect data block is a valid control. */
  p32(disk+12u*1024u,13u);mark_block(disk,13u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -359,6 +361,7 @@ static void indirect_block_allocation_tests(void){
  uint8_t *inode=disk+5u*1024u+3u*128u;
  p32(inode+4u,13u*1024u);p32(inode+28u,28u);p32(inode+40u+12u*4u,11u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));memset(out,0,sizeof out);
  assert(ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
@@ -368,6 +371,7 @@ static void indirect_block_allocation_tests(void){
  tree_make(disk,sizeof disk);inode=disk+5u*1024u+3u*128u;
  p32(inode+4u,13u*1024u);p32(inode+28u,28u);p32(inode+40u+12u*4u,11u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
  disk[3u*1024u+((12u-1u)/8u)]&=(uint8_t)~(1u<<((12u-1u)%8u));
@@ -383,10 +387,12 @@ static void duplicate_indirect_tree_metadata_pointer_tests(void){
  mark_block(disk,14u);mark_block(disk,15u);mark_block(disk,16u);mark_block(disk,17u);mark_block(disk,18u);
  p32(disk+13u*1024u,11u);p32(disk+11u*1024u,16u);p32(disk+11u*1024u+4u,18u);
  p32(disk+14u*1024u,11u);p32(disk+15u*1024u,17u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A distinct middle block and leaf retain valid, non-overlapping trees. */
  p32(disk+14u*1024u,12u);p32(disk+12u*1024u,15u);p32(raw+28u,18u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -396,59 +402,74 @@ static void acl_block_header_validation_tests(void){
  /* A structurally valid, single-owner ext2 xattr block is accepted. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+104u,13u);p32(raw+28u,4u);mark_block(disk,13u);acl_header_make(disk,13u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject an invalid magic value. */
  p32(disk+13u*1024u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject zero and shared reference counts; sharing is not supported by this validator. */
  p32(disk+13u*1024u,0xea020000u);p32(disk+13u*1024u+4u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  p32(disk+13u*1024u+4u,2u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Exactly one block is required; all four reserved header words must be zero. */
  p32(disk+13u*1024u+4u,1u);p32(disk+13u*1024u+8u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  p32(disk+13u*1024u+8u,1u);p32(disk+13u*1024u+16u,1u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* h_hash is a defined field and may be nonzero; an empty list terminates at 32. */
  p32(disk+13u*1024u+16u,0u);p32(disk+13u*1024u+12u,0x12345678u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A well-formed entry has a padded name, terminator, and disjoint value area. */
  {uint8_t*x=disk+13u*1024u;p32(x+12u,0u);x[32]=1u;x[33]=1u;
   p16(x+34u,1020u);p32(x+40u,1u);x[48]='a';x[52]=0u;x[1020]='v';}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Distinct attribute names are valid; duplicate (index,name) pairs are not. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);
   x[32]=1u;x[33]=1u;x[48]='a';x[52]=1u;x[53]=1u;x[68]='b';}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;x[68]='a';}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject invalid name index, unterminated list, out-of-range and overlapping values. */
  {uint8_t*x=disk+13u*1024u;x[33]=0u;}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;x[33]=1u;p16(x+34u,1024u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1016u);p32(x+40u,16u);x[48]=0u;}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Zero-length values use the canonical zero offset and remain valid. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=1u;x[33]=1u;x[48]='a';}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A zero-length value must not carry a misleading nonzero offset. */
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1020u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Nonempty values may be adjacent, but may not intrude into the entry list. */
@@ -456,13 +477,16 @@ static void acl_block_header_validation_tests(void){
   x[32]=1u;x[33]=1u;p16(x+34u,1000u);p32(x+40u,4u);x[48]='a';
   x[52]=1u;x[53]=1u;p16(x+54u,1004u);p32(x+60u,4u);x[68]='b';
   memcpy(x+1000u,"abcdwxyz",8u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;p16(x+34u,48u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Two nonempty value ranges must not overlap, even by one byte. */
  {uint8_t*x=disk+13u*1024u;p16(x+34u,1000u);p16(x+54u,1003u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* POSIX ACL namespaces 2 and 3 legitimately use an empty attribute name. */
@@ -470,6 +494,7 @@ static void acl_block_header_validation_tests(void){
   x[32]=0u;x[33]=2u;p16(x+34u,1008u);p32(x+40u,16u);p32(x+1008u,1u);
   p16(x+1012u,1u);p16(x+1014u,7u);p16(x+1016u,4u);p16(x+1018u,5u);
   p16(x+1020u,32u);p16(x+1022u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Access and default ACL keys are distinct namespaces despite empty names. */
@@ -477,6 +502,7 @@ static void acl_block_header_validation_tests(void){
   p32(x+56u,16u);p32(x+60u,0u);p32(x+992u,1u);
   p16(x+996u,1u);p16(x+998u,7u);p16(x+1000u,4u);p16(x+1002u,5u);
   p16(x+1004u,32u);p16(x+1006u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
@@ -485,52 +511,64 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_REG|0644u);p32(ino+4u,19u);p16(ino+26u,1u);}
  /* ACL values require ext2 ACL version 1. */
  {uint8_t*x=disk+13u*1024u;p32(x+1008u,2u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_REG|0644u);}
  /* Unknown ACL tags and truncated ID-bearing entries are rejected. */
  {uint8_t*x=disk+13u*1024u;x[48]=0u;x[49]=0u;p16(x+34u,88u);p32(x+40u,8u);
   p32(x+88u,1u);p16(x+92u,0x7777u);p16(x+94u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;p16(x+92u,2u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* ACL namespace entries cannot have zero-length values. */
  {uint8_t*x=disk+13u*1024u;p16(x+34u,0u);p32(x+40u,0u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A minimal ACL requires user-object, group-object, and other entries. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,16u);p32(x+88u,1u);
   p16(x+92u,1u);p16(x+94u,7u);p16(x+96u,4u);p16(x+98u,5u);p16(x+100u,32u);p16(x+102u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Default ACLs are directory-only; access ACLs remain valid on regular files. */
  {uint8_t*x=disk+13u*1024u;x[33]=3u;}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
   x[33]=2u;p16(ino,DDVM_EXT2_MODE_REG|0644u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Access ACLs are also valid on directories. */
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Neither access nor default ACLs are valid on symbolic links. */
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_SYMLINK|0777u);p32(ino+4u,19u);p16(ino+26u,1u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
   x[33]=3u;p16(ino,DDVM_EXT2_MODE_SYMLINK|0777u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
   x[33]=2u;p16(ino,DDVM_EXT2_MODE_REG|0644u);p32(ino+4u,19u);p16(ino+26u,1u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A named user requires a mask entry in addition to the three base entries. */
@@ -538,11 +576,13 @@ static void acl_block_header_validation_tests(void){
   p16(x+34u,80u);p32(x+40u,28u);p32(x+80u,1u);
   p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,42u);
   p16(x+96u,4u);p16(x+98u,7u);p16(x+100u,16u);p16(x+102u,7u);p16(x+104u,32u);p16(x+106u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject an ACL missing its mandatory other entry. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Named entries without a mask are invalid even when base entries exist. */
@@ -550,31 +590,38 @@ static void acl_block_header_validation_tests(void){
   p16(x+34u,80u);p32(x+40u,24u);p32(x+80u,1u);
   p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,42u);
   p16(x+96u,4u);p16(x+98u,7u);p16(x+100u,32u);p16(x+102u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* ACL permissions are limited to rwx bits. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,8u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Empty names are not valid in ordinary user attributes. */
  {uint8_t*x=disk+13u*1024u;x[33]=1u;}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Repeating the empty ACL key in the same namespace is still a duplicate. */
  {uint8_t*x=disk+13u*1024u;x[33]=2u;x[49]=2u;}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* External value blocks and nonzero reserved header words are unsupported. */
  {uint8_t*x=disk+13u*1024u;p32(x+36u,1u);p32(x+28u,0u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;p32(x+36u,0u);p32(x+28u,1u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Canonical ACL ordering rejects group-object before user-object. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,4u);p16(x+94u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Named user IDs must be strictly increasing within their ordered section. */
@@ -583,6 +630,7 @@ static void acl_block_header_validation_tests(void){
   p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,9u);
   p16(x+96u,2u);p16(x+98u,7u);p32(x+100u,9u);
   p16(x+104u,4u);p16(x+106u,7u);p16(x+108u,32u);p16(x+110u,7u);}
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A repeated singleton ACL entry is invalid. */
@@ -600,10 +648,12 @@ static void acl_block_indirect_alias_tests(void){
  p32(raw+4u,13u*1024u);p32(raw+28u,6u);p32(raw+40u,0u);
  p32(raw+40u+12u*4u,11u);p32(raw+104u,12u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A separate allocated ACL block is a valid control. */
  p32(raw+104u,13u);mark_block(disk,13u);acl_header_make(disk,13u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -613,14 +663,17 @@ static void acl_block_filesystem_metadata_alias_tests(void){
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  /* Block 2 contains the primary group descriptor table and cannot hold ACL data. */
  p32(raw+104u,2u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Block 3 is the block bitmap and is likewise reserved filesystem metadata. */
  p32(raw+104u,3u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* An ordinary allocated data block remains a valid ACL target. */
  p32(raw+104u,13u);mark_block(disk,13u);acl_header_make(disk,13u);p32(raw+28u,4u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -633,6 +686,7 @@ static void acl_block_cross_inode_alias_tests(void){
  p32(owner+104u,13u);mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);acl_header_make(disk,13u);
  p32(disk+11u*1024u,12u);
  p32(other+40u,13u);p32(other+44u,0u);p32(other+28u,2u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* The same collision must be found through another inode's indirect tree. */
@@ -642,10 +696,12 @@ static void acl_block_cross_inode_alias_tests(void){
  p32(disk+11u*1024u,12u);
  p32(other+40u,0u);p32(other+44u,0u);p32(other+28u,4u);
  p32(other+40u+12u*4u,14u);mark_block(disk,14u);p32(disk+14u*1024u,13u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Removing the other inode's pointer restores a valid independent ACL block. */
  p32(other+40u+12u*4u,0u);p32(other+28u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -659,10 +715,12 @@ static void duplicate_indirect_tree_data_pointer_tests(void){
  mark_block(disk,14u);mark_block(disk,15u);mark_block(disk,16u);
  p32(disk+13u*1024u,11u);p32(disk+11u*1024u,16u);
  p32(disk+14u*1024u,12u);p32(disk+12u*1024u,15u);p32(disk+15u*1024u,16u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Separate allocated data blocks across the two trees are valid. */
  p32(disk+15u*1024u,17u);mark_block(disk,17u);p32(raw+28u,16u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -677,6 +735,7 @@ static void duplicate_triple_indirect_cross_branch_data_pointer_tests(void){
  p32(disk+13u*1024u,11u);p32(disk+13u*1024u+4u,12u);
  p32(disk+11u*1024u,14u);p32(disk+12u*1024u,15u);
  p32(disk+14u*1024u,16u);p32(disk+15u*1024u,16u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Distinct allocated data blocks across the same branches remain valid. */
@@ -698,10 +757,12 @@ static void duplicate_indirect_cross_branch_data_pointer_tests(void){
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);mark_block(disk,14u);
  p32(disk+13u*1024u,11u);p32(disk+13u*1024u+4u,12u);
  p32(disk+11u*1024u,14u);p32(disk+12u*1024u,14u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Distinct allocated data blocks in those branches remain valid. */
  p32(disk+12u*1024u,15u);mark_block(disk,15u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -712,6 +773,7 @@ static void duplicate_indirect_sibling_pointer_tests(void){
  p32(raw+4u,13u*1024u);p32(raw+28u,6u);p32(raw+40u+12u*4u,11u);
  mark_block(disk,11u);mark_block(disk,12u);
  p32(disk+11u*1024u,12u);p32(disk+11u*1024u+4u,12u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -719,10 +781,12 @@ static void indirect_pointer_cycle_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;uint8_t *raw;
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+28u,6u);p32(raw+40u+13u*4u,11u);mark_block(disk,11u);p32(disk+11u*1024u,11u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+28u,4u);p32(raw+40u,11u);p32(raw+40u+12u*4u,11u);mark_block(disk,11u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
 }
@@ -731,24 +795,29 @@ static void inode_block_accounting_tests(void){
  uint8_t *raw;
  /* A direct data block in a 1 KiB filesystem consumes two 512-byte sectors. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+28u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A non-sector-aligned i_blocks value is invalid for this block size. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+28u,3u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Indirect metadata and its data block must both be included. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+4u,13u*1024u);p32(raw+28u,2u);p32(raw+40u+12u*4u,11u);
  mark_block(disk,11u);p32(disk+11u*1024u,12u);mark_block(disk,12u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Sparse files and fast symlinks retain their valid zero-block cases. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+4u,13u*1024u);p32(raw+28u,0u);p32(raw+40u,0u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+5u*128u;
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,6u,&inode));
 }
@@ -759,6 +828,7 @@ static void indirect_tree_integrity_tests(void){
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+4u,13u*1024u);p32(raw+28u,28u);p32(raw+40u+12u*4u,11u);
  mark_block(disk,11u);p32(disk+11u*1024u+4u*4u,20u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Validate every child in a double-indirect tree, including unused entries. */
@@ -766,12 +836,14 @@ static void indirect_tree_integrity_tests(void){
  p32(raw+4u,13u*1024u);p32(raw+28u,28u);p32(raw+40u+13u*4u,11u);
  mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);
  p32(disk+12u*1024u+9u*4u,20u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A valid sparse indirect tree remains accepted. */
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  p32(raw+4u,13u*1024u);p32(raw+28u,28u);p32(raw+40u+12u*4u,11u);
  mark_block(disk,11u);
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }

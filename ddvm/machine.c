@@ -19,6 +19,11 @@ static bool overlaps(uint32_t a, uint32_t as, uint32_t b, uint32_t bs) {
 static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
     if (!config || !config->ram || config->ram_size < 4u ||
         config->ram_size > UINT32_MAX ||
+        ((config->block_storage == NULL) != (config->block_storage_size == 0u)) ||
+        (config->block_storage != NULL &&
+         (config->block_storage_size < DDVM_BLOCK_SECTOR_SIZE ||
+          config->block_storage_size % DDVM_BLOCK_SECTOR_SIZE != 0u ||
+          config->block_storage_size / DDVM_BLOCK_SECTOR_SIZE > UINT32_MAX)) ||
         !valid_region(config->ram_base, (uint32_t)config->ram_size) ||
         !valid_region(config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
         !valid_region(config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
@@ -50,6 +55,10 @@ bool ddvm_machine_init(ddvm_machine *machine,
         return false;
 
     memset(machine, 0, sizeof(*machine));
+    if (config->block_storage &&
+        !ddvm_block_device_init(&machine->block_device, config->block_storage,
+                                config->block_storage_size))
+        return false;
     if (!ddvm_bus_init(&machine->cpu.bus) ||
         !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
                           (uint32_t)config->ram_size,

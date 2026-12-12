@@ -3,6 +3,7 @@
 
 #include "arm32.h"
 #include "devices.h"
+#include "blockdev.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,6 +23,8 @@ typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *d
 typedef struct {
     void *ram;
     size_t ram_size;
+    void *block_storage;
+    size_t block_storage_size;
     uint32_t ram_base, timer_base, irqc_base, uart_base;
     unsigned timer_irq, uart_irq;
     void *uart_tx_context;
@@ -47,6 +50,7 @@ typedef enum {
 
 typedef struct {
     ddvm_arm32 cpu;
+    ddvm_block_device block_device;
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;
     ddvm_uart uart;

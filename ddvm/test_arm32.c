@@ -845,6 +845,49 @@ static void test_pc_relative_literal_load(void) {
     assert(cpu.r[1] == 0x12345678u);
 }
 
+static void test_block_device_storage(void) {
+    uint8_t backing[4u * DDVM_BLOCK_SECTOR_SIZE];
+    uint8_t written[2u * DDVM_BLOCK_SECTOR_SIZE], readback[2u * DDVM_BLOCK_SECTOR_SIZE];
+    memset(backing, 0, sizeof(backing));
+    for (size_t i = 0; i < sizeof(written); ++i) written[i] = (uint8_t)(i * 17u + 3u);
+    ddvm_block_device device = {0};
+    assert(ddvm_block_device_init(&device, backing, sizeof(backing)));
+    assert(device.sector_count == 4u);
+    assert(ddvm_block_write(&device, 1u, 2u, written));
+    memset(readback, 0, sizeof(readback));
+    assert(ddvm_block_read(&device, 1u, 2u, readback));
+    assert(memcmp(readback, written, sizeof(written)) == 0);
+    uint8_t before[sizeof(backing)]; memcpy(before, backing, sizeof(backing));
+    assert(!ddvm_block_read(&device, 3u, 2u, readback));
+    assert(!ddvm_block_write(&device, UINT32_MAX, 2u, written));
+    assert(!ddvm_block_read(&device, 0u, 0u, readback));
+    assert(memcmp(before, backing, sizeof(backing)) == 0);
+    assert(!ddvm_block_device_init(&device, backing, sizeof(backing) - 1u));
+    assert(!ddvm_block_device_init(&device, backing, 0u));
+    uint8_t ram[4096] = {0};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .block_storage = backing, .block_storage_size = sizeof(backing),
+        .timer_base = 0x4000u, .irqc_base = 0x4100u, .uart_base = 0x4200u,
+        .timer_irq = 4u, .uart_irq = 5u
+    };
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+    assert(machine.block_device.initialized && machine.block_device.sector_count == 4u);
+    memset(readback, 0, sizeof(readback));
+    assert(ddvm_block_read(&machine.block_device, 1u, 2u, readback));
+    assert(memcmp(readback, written, sizeof(written)) == 0);
+    ddvm_machine_reset(&machine);
+    memset(readback, 0, sizeof(readback));
+    assert(ddvm_block_read(&machine.block_device, 1u, 2u, readback));
+    assert(memcmp(readback, written, sizeof(written)) == 0);
+    ddvm_machine_config invalid = config;
+    invalid.block_storage_size = sizeof(backing) - 1u;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
+    invalid = config; invalid.block_storage = NULL;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -898,6 +941,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_block_device_storage();
     test_pc_relative_literal_load();
     test_mode_banking_and_mrs_msr();
     test_cp15_system_control();

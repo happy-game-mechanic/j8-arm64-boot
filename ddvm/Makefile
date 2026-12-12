@@ -6,7 +6,7 @@ ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fn
 ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
 .PHONY: all test guest guest-test clean
 all: test_arm32
-test_arm32: arm32.c mmu.c devices.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h
+test_arm32: arm32.c mmu.c devices.c blockdev.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c machine.c test_arm32.c -o $@
 test: test_arm32
 	./test_arm32

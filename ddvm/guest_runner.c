@@ -74,7 +74,7 @@ int main(int argc,char**argv){
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
  assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], disk, file, verify, exit\n"));
- assert(strstr(output.bytes,"/\ndd> Directory changed.\ndd> /docs\n"));
+ assert(strstr(output.bytes,"/\ndd> \nDirectory changed.\ndd> \n/docs\n"));
  assert(strstr(output.bytes,"hello.txt\n"));
  assert(strstr(output.bytes,"Directory change: FAIL\n"));
  assert(strstr(output.bytes,"Directory list: FAIL\n"));

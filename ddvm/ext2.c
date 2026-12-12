@@ -9,15 +9,15 @@ static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
  if(!f||!f->mounted||!f->device||!out||n<f->block_size||b>=f->block_count)return false;
- uint32_t spb=f->block_size/512u; uint64_t first=(uint64_t)b*spb;
+ uint32_t spb=f->block_size/512u;uint64_t first=(uint64_t)b*spb;
  return first+spb<=f->device->sector_count&&first<=UINT32_MAX&&ddvm_block_read(f->device,(uint32_t)first,spb,out);
 }
 bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
- uint8_t buf[4096]; if(!f||!f->mounted||!out||g>=f->group_count)return false;
- uint64_t off=(uint64_t)g*GD_SIZE; uint32_t base=f->first_data_block+1u;
- uint32_t b=base+(uint32_t)(off/f->block_size), in=(uint32_t)(off%f->block_size);
+ uint8_t buf[4096];if(!f||!f->mounted||!out||g>=f->group_count)return false;
+ uint64_t off=(uint64_t)g*GD_SIZE;uint32_t base=f->first_data_block+1u;
+ uint32_t b=base+(uint32_t)(off/f->block_size),in=(uint32_t)(off%f->block_size);
  if(in+GD_SIZE>f->block_size||!ddvm_ext2_read_block(f,b,buf,sizeof(buf)))return false;
- const uint8_t*p=buf+in; out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
+ const uint8_t*p=buf+in;out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
  out->inode_table=rd32(p+8);out->free_blocks_count=rd16(p+12);
  out->free_inodes_count=rd16(p+14);out->used_dirs_count=rd16(p+16);
  return out->block_bitmap>=f->first_data_block&&out->block_bitmap<f->block_count&&
@@ -32,6 +32,7 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  c.reserved_blocks_count=rd32(s+8);c.free_blocks_count=rd32(s+12);
  c.free_inodes_count=rd32(s+16);c.first_data_block=rd32(s+20);log=rd32(s+24);
  c.blocks_per_group=rd32(s+32);c.inodes_per_group=rd32(s+40);rev=rd32(s+76);
+ if(rev>1u)return false;
  c.inode_size=rev?rd16(s+88):128u;c.feature_compat=rev?rd32(s+92):0;
  c.feature_incompat=rev?rd32(s+96):0;c.feature_ro_compat=rev?rd32(s+100):0;
  if(log>2u||!c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||

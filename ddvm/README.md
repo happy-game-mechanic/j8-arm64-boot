@@ -212,3 +212,8 @@ Group descriptors are now validated against their own block-group boundaries, no
 ## Milestone 37: ext2 inode-allocation integrity
 
 The inode reader now checks the owning block group's inode bitmap before exposing an inode. An inode whose allocation bit is clear is rejected, preventing stale inode-table contents from being accepted as a live file or directory. Directory lookup and listing inherit this check through shared inode validation. Synthetic fixtures mark their live inodes allocated, and regression tests clear a referenced inode's bit and verify that direct inode reads, path lookup, and directory listing reject it. This remains read-only; inode allocation and filesystem mutation are not implemented.
+
+
+## Milestone 38: ext2 inode lifetime metadata validation
+
+The inode reader now rejects records with a zero link count or a nonzero deletion-time field before exposing inode metadata. These values indicate an unlinked or deleted inode and must not be treated as a live file, directory, or symbolic link by this offline read-only reader. Because directory-entry validation resolves each referenced inode, path lookup and directory listing also reject entries that point to such stale inode records. Regression tests independently corrupt the link count and deletion-time field and verify rejection by direct inode reads, nested path lookup, and directory listing. No inode or filesystem metadata is modified.

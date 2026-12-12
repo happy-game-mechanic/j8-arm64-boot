@@ -84,6 +84,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  const uint8_t*p=block+off;memset(out,0,sizeof(*out));
  out->mode=rd16(p);out->size=rd32(p+4);out->links_count=rd16(p+26);out->blocks_512=rd32(p+28);
  for(unsigned i=0;i<15u;i++)out->block[i]=rd32(p+40u+i*4u);
+ if(out->links_count==0u||rd32(p+20u)!=0u)return false;
  if((out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_REG)
   if(rd32(p+108u)!=0u)return false;
  return (out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_REG||

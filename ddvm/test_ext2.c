@@ -56,7 +56,7 @@ static void tree_make(uint8_t *disk, size_t size) {
 static void edge_inode(uint8_t *disk,uint32_t ino,uint16_t mode,uint32_t size,
                        uint32_t blocks512,uint32_t direct0,uint32_t direct1){
  const uint32_t bs=1024u;uint8_t *p=disk+5u*bs+(size_t)(ino-1u)*128u;
- memset(p,0,128u);p16(p,mode);p32(p+4u,size);p16(p+26u,1u);
+ memset(p,0,128u);p16(p,mode);p32(p+4u,size);p16(p+26u,(mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_DIR?2u:1u);
  p32(p+28u,blocks512);p32(p+40u,direct0);p32(p+44u,direct1);mark_inode(disk,ino);
 }
 static void edge_fast(uint8_t *disk,uint32_t ino,const char *target){

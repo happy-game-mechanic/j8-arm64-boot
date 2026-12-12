@@ -437,7 +437,7 @@ static void acl_block_header_validation_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Access and default ACL keys are distinct namespaces despite empty names. */
  {uint8_t*x=disk+13u*1024u;x[48]=0u;x[49]=3u;p16(x+50u,1016u);
-  p32(x+56u,0u);p32(x+60u,4u);memcpy(x+1016u,"DEF!",4u);}
+  p32(x+56u,4u);p32(x+60u,0u);memcpy(x+1016u,"DEF!",4u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Empty names are not valid in ordinary user attributes. */

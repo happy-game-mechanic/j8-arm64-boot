@@ -259,3 +259,8 @@ Directory scans now require exactly one live `.` entry and exactly one live `..`
 ## Milestone 47: ext2 duplicate directory-name detection
 
 Directory scans now reject duplicate live names within the same directory. The check is applied during both path lookup and directory listing, including entries later in the directory so an earlier match cannot hide an ambiguous name. Deleted entries (inode zero) do not participate. Regression tests cover duplicate names in the root and a nested directory. Filesystem access remains read-only.
+
+
+## Milestone 48: ext2 directory special-entry ordering
+
+Directory validation now requires the first live record in the first directory block to be `.` and the immediately following record to be `..`. This enforces the ext2 directory layout convention in both path lookup and directory listing, in addition to the existing uniqueness and inode-target checks. Regression tests swap the two leading names in root and nested directories and verify both lookup and listing reject them. Filesystem access remains read-only.

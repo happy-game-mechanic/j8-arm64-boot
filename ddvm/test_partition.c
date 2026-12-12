@@ -28,6 +28,41 @@ static void make_gpt(uint8_t *disk) {
     put64(e+32u,40u); put64(e+40u,79u);
     put32(h+88u,crc32(e,4u*128u)); put32(h+16u,crc32(h,92u));
 }
+static void refresh_gpt_crc(uint8_t *disk) {
+    uint8_t *h=disk+512u, *e=disk+2u*512u;
+    put32(h+88u,crc32(e,4u*128u));
+    put32(h+16u,0u);
+    put32(h+16u,crc32(h,92u));
+}
+static void gpt_integrity_tests(ddvm_block_device *d,uint8_t *disk,
+                                uint32_t *first,uint32_t *count) {
+    uint8_t *entries=disk+2u*512u;
+    /* Duplicate unique GUID across distinct partition types. */
+    make_gpt(disk);
+    memset(entries+128u,0,128u); entries[128u]=0x11u;
+    memcpy(entries+144u,entries+16u,16u);
+    put64(entries+160u,90u); put64(entries+168u,100u);
+    refresh_gpt_crc(disk);
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
+
+    /* Two non-overlapping Linux filesystem entries are ambiguous. */
+    make_gpt(disk); memcpy(entries+128u,entries,16u);
+    for(unsigned i=0;i<16u;i++) entries[144u+i]=(uint8_t)(0x80u+i);
+    put64(entries+160u,90u); put64(entries+168u,100u);
+    refresh_gpt_crc(disk);
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
+
+    /* Different partition types still cannot overlap. */
+    make_gpt(disk); memset(entries+128u,0,128u); entries[128u]=0x11u;
+    for(unsigned i=0;i<16u;i++) entries[144u+i]=(uint8_t)(0x80u+i);
+    put64(entries+160u,60u); put64(entries+168u,90u);
+    refresh_gpt_crc(disk);
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
+
+    /* An unused entry must contain no residual metadata. */
+    make_gpt(disk); entries[128u+32u]=1u; refresh_gpt_crc(disk);
+    assert(!ddvm_gpt_find_linux_partition(d,first,count));
+}
 int main(void) {
     uint8_t disk[128u*512u]; ddvm_block_device d; uint32_t first=0,count=0;
     memset(disk,0,sizeof(disk)); assert(ddvm_block_device_init(&d,disk,sizeof(disk)));
@@ -48,5 +83,6 @@ int main(void) {
     put32(disk+512u+88u,crc32(disk+2u*512u,4u*128u)); put32(disk+512u+16u,0u);
     put32(disk+512u+16u,crc32(disk+512u,92u));
     assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
+    gpt_integrity_tests(&d,disk,&first,&count);
     puts("DDVM MBR/GPT partition tests passed"); return 0;
 }

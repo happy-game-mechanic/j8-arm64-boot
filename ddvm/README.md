@@ -332,3 +332,8 @@ Mount now requires the ext2 fragment-size logarithm to equal the block-size loga
 ## Milestone 62: partition-aware ext2 machine-mount regression coverage
 
 Added an end-to-end machine-storage test for the existing automatic filesystem discovery path. It verifies direct ext2 mounting from an unpartitioned block device, ext2 mounting from a primary MBR Linux partition, and ext2 mounting from a GPT Linux filesystem partition after the protective MBR is encountered. Each partition case checks the bounded partition-device geometry, confirms that the mounted filesystem references the partition view rather than the whole disk, and reads a known block from within the partition. This locks down the read-only storage discovery path without changing partition parsing, writing disk metadata, or formatting media.
+
+
+## Milestone 63: GPT partition-entry integrity regression coverage
+
+Expanded the GPT parser regression suite to exercise the existing table-integrity rules for duplicated unique partition GUIDs, multiple Linux filesystem entries, overlapping partition extents across different partition types, and nonzero data in an unused entry. Each malformed-table case recomputes the entry-array and header CRCs so rejection specifically exercises semantic validation rather than merely failing a checksum. The parser implementation and on-disk data remain unchanged.

@@ -42,6 +42,22 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
   return false;
  return true;
 }
+static bool bitmap_tail_allocated(const ddvm_ext2_fs*f,uint32_t block,uint32_t valid_bits){
+ uint8_t bitmap[4096];uint32_t total=f->block_size*8u;
+ if(valid_bits>total||!ddvm_ext2_read_block(f,block,bitmap,sizeof(bitmap)))return false;
+ for(uint32_t bit=valid_bits;bit<total;bit++)
+  if(!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
+ return true;
+}
+static bool group_bitmap_padding_valid(const ddvm_ext2_fs*f,uint32_t group,const ddvm_ext2_group*gd){
+ uint64_t block_start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
+ uint64_t inode_start=(uint64_t)group*f->inodes_per_group;
+ uint64_t blocks=f->block_count-block_start,inodes=f->inode_count-inode_start;
+ if(blocks>f->blocks_per_group)blocks=f->blocks_per_group;
+ if(inodes>f->inodes_per_group)inodes=f->inodes_per_group;
+ return bitmap_tail_allocated(f,gd->block_bitmap,(uint32_t)blocks)&&
+        bitmap_tail_allocated(f,gd->inode_bitmap,(uint32_t)inodes);
+}
 static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const ddvm_ext2_group*gd){
  uint8_t bitmap[4096];uint64_t start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
  uint64_t inode_start=(uint64_t)group*f->inodes_per_group,group_inodes=f->inode_count-inode_start;
@@ -106,7 +122,8 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
   if(free_blocks!=c.free_blocks_count||free_inodes!=c.free_inodes_count)return false;
   for(uint32_t group=0u;group<c.group_count;group++){
    ddvm_ext2_group gd;
-   if(!ddvm_ext2_read_group(&c,group,&gd)||!group_metadata_allocated(&c,group,&gd))return false;
+   if(!ddvm_ext2_read_group(&c,group,&gd)||!group_metadata_allocated(&c,group,&gd)||
+      !group_bitmap_padding_valid(&c,group,&gd))return false;
   }
  }
  *f=c;return true;

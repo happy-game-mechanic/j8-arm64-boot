@@ -283,3 +283,7 @@ Mount now requires the block-group and inode-group geometries to agree, validate
 ## Milestone 52: ext2 group metadata allocation integrity
 
 Mount now verifies the block-allocation bitmap for every group descriptor. Each group's block bitmap, inode bitmap, and every block occupied by its inode table must be marked allocated in that group's bitmap. Existing descriptor geometry checks ensure these metadata regions remain within their owning group and do not overlap one another. Regression tests verify valid metadata allocation and reject a bitmap that marks any of these metadata blocks free. The filesystem remains read-only.
+
+## Milestone 53: ext2 block and inode bitmap padding validation
+
+Mount now validates the unused tail bits in every block-group allocation bitmap. Bits beyond the actual block or inode count in a group's final partial range must be set, as required for ext2 bitmap padding; otherwise the filesystem could expose out-of-range blocks or inodes as allocatable. Regression tests reject independently cleared block-bitmap and inode-bitmap padding bits, and synthetic fixtures mark their reserved padding correctly. The filesystem remains read-only.

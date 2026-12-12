@@ -13,7 +13,7 @@ static void image_make(uint8_t*x,size_t n,uint32_t bs){
  p32(s+24,log);p32(s+32,64u-first);p32(s+40,16);p16(s+56,DDVM_EXT2_SUPER_MAGIC);
  p32(s+76,1);p32(s+84,11);p16(s+88,128);p32(g,3);p32(g+4,4);p32(g+8,5);
  p16(g+12,50);p16(g+14,12);p16(g+16,1);
- {uint8_t*bm=x+(size_t)3u*bs;for(uint32_t b=3u;b<=6u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}}
+ {uint8_t*bm=x+(size_t)3u*bs,*im=x+(size_t)4u*bs;for(uint32_t b=3u;b<=6u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}for(uint32_t bit=64u-first;bit<bs*8u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=16u;bit<bs*8u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  x[(size_t)5u*bs]=0x5a;
 }
 static void tree_make(uint8_t *disk, size_t size) {
@@ -26,6 +26,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  p32(g,3u);p32(g+4u,4u);p32(g+8u,5u);p16(g+12u,50u);p16(g+14u,12u);p16(g+16u,1u);
  for(uint32_t ino=2u;ino<=7u;ino++)mark_inode(disk,ino);
  for(uint32_t block=3u;block<=10u;block++)mark_block(disk,block);
+ {uint8_t*bm=disk+3u*bs,*im=disk+4u*bs;for(uint32_t bit=63u;bit<bs*8u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=16u;bit<bs*8u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  uint8_t *root=disk+5u*bs+128u;
  p16(root,DDVM_EXT2_MODE_DIR|0755u);p32(root+4u,bs);p16(root+26u,2u);p32(root+28u,2u);p32(root+40u,6u);
  uint8_t *sub=disk+5u*bs+256u;
@@ -435,6 +436,20 @@ static void group_metadata_allocation_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
 }
+static void group_bitmap_padding_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ image_make(disk,sizeof disk,1024u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ /* Block bitmap padding bits beyond the final group's real blocks are reserved. */
+ image_make(disk,sizeof disk,1024u);disk[3u*1024u+8u]&=(uint8_t)~1u;
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ /* Inode bitmap padding bits beyond the final group's real inodes are reserved. */
+ image_make(disk,sizeof disk,1024u);disk[4u*1024u+2u]&=(uint8_t)~1u;
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+}
 static void indexed_directory_feature_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
  /* Sparse-super and large-file read-only-compatible flags remain supported. */
@@ -527,6 +542,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

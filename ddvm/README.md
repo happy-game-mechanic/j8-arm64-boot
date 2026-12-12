@@ -249,3 +249,8 @@ Indirect-tree validation tracks active pointer-block ancestry and rejects child 
 ## Milestone 45: ext2 directory topology validation
 
 Directory-entry validation now checks special `.` and `..` relationships while scanning directories. A `.` entry must reference the directory being scanned; `..` must reference a directory, and the root directory's parent entry must point back to the root inode. These checks are shared by path lookup and directory listing. Regression tests cover valid nested entries, incorrect self references, an invalid root-parent reference, and special entries that point to regular files. Filesystem access remains read-only.
+
+
+## Milestone 46: ext2 mandatory directory-entry validation
+
+Directory scans now require exactly one live `.` entry and exactly one live `..` entry. Missing or duplicate special entries cause both path lookup and directory listing to fail, while deleted entries (inode zero) do not count. The checks run across the complete directory scan and preserve the read-only filesystem contract. Regression tests cover missing `.` and `..` entries and a duplicate live `.` entry.

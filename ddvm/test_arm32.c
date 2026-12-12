@@ -604,6 +604,7 @@ static void test_machine_integration(void) {
     assert(ddvm_machine_step(&machine));
     assert(machine.cpu.r[15] == 0x18u);
     assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_IRQ);
     ddvm_machine_reset(&machine);
     assert(machine.cpu.r[15] == 0x1000u && machine.timer.count == 0u);
     assert(machine.irqc.pending == 0u && !machine.uart.rx_ready && ram[0] == 0x48u);
@@ -638,10 +639,10 @@ static void test_machine_flat_image_loader(void) {
     assert(machine.reset_entry == 0x1100u);
     assert(memcmp(&ram[0x100], image, sizeof(image)) == 0);
 
-    const uint8_t sentinel = ram[0x200];
+    const uint8_t sentinel = ram[0xffcu];
     assert(!ddvm_machine_load_flat_image(&machine, image, sizeof(image),
                                          0x1ffcu, 0u));
-    assert(ram[0x200] == sentinel);
+    assert(ram[0xffcu] == sentinel);
     assert(!ddvm_machine_load_flat_image(&machine, image, sizeof(image),
                                          0x1100u, 2u));
     assert(!ddvm_machine_load_flat_image(&machine, image, sizeof(image),
@@ -662,13 +663,31 @@ static void test_machine_flat_image_loader(void) {
     assert(machine.running && !machine.cpu.halted && machine.cpu.r[15] == 0x1100u);
     ddvm_machine_stop(&machine);
 
-    const uint8_t bad_instruction[] = {0xffu, 0xffu, 0xffu, 0xffu};
+    const uint8_t bad_instruction[] = {0xf0u, 0x00u, 0xf0u, 0xe7u}; /* A32 UDF */
     assert(ddvm_machine_load_flat_image(&machine, bad_instruction,
                                          sizeof(bad_instruction), 0x1200u, 0u));
     assert(ddvm_machine_start(&machine));
     assert(ddvm_machine_step(&machine));
     assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_UNDEFINED);
     assert(machine.last_exception_address == 0x1200u);
+
+    ddvm_machine_stop(&machine);
+    const uint8_t svc_instruction[] = {0x00u, 0x00u, 0x00u, 0xefu};
+    assert(ddvm_machine_load_flat_image(&machine, svc_instruction,
+                                         sizeof(svc_instruction), 0x1300u, 0u));
+    assert(ddvm_machine_start(&machine) && ddvm_machine_step(&machine));
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_SVC);
+    assert(machine.last_exception_address == 0x1300u);
+
+    ddvm_machine_stop(&machine);
+    const uint8_t data_abort_instruction[] = {0x00u, 0x00u, 0x91u, 0xe5u};
+    assert(ddvm_machine_load_flat_image(&machine, data_abort_instruction,
+                                         sizeof(data_abort_instruction), 0x1400u, 0u));
+    assert(ddvm_machine_start(&machine));
+    machine.cpu.r[1] = 0x5000u;
+    assert(ddvm_machine_step(&machine));
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_DATA_ABORT);
+    assert(machine.last_exception_address == 0x5000u);
 }
 
 int main(void) {

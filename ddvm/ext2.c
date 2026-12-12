@@ -13,6 +13,7 @@ static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t l
 
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level,const uint32_t direct[12]);
 static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth);
+static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -226,7 +227,10 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
   uint32_t acl_block=rd32(p+104u);
   if(acl_block){
    if(!block_allocated(f,acl_block))return false;
-   for(unsigned i=0u;i<15u;i++)if(out->block[i]==acl_block)return false;
+   for(unsigned i=0u;i<12u;i++)if(out->block[i]==acl_block)return false;
+   if((out->block[12]&&indirect_tree_contains_block(f,out->block[12],1u,acl_block))||
+      (out->block[13]&&indirect_tree_contains_block(f,out->block[13],2u,acl_block))||
+      (out->block[14]&&indirect_tree_contains_block(f,out->block[14],3u,acl_block)))return false;
    ++allocated;
   }
   uint64_t sectors=allocated*(f->block_size/512u);
@@ -311,6 +315,18 @@ static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsign
    uint32_t y=rd32(b+j*4u);
    if(y&&indirect_tree_data_overlap(f,x,left_depth-1u,y,right_depth-1u))return true;
   }
+ }
+ return false;
+}
+static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target){
+ uint8_t raw[4096];
+ if(block==target)return true;
+ if(!depth||depth>3u||!block_allocated(f,block)||
+    !ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
+ for(uint32_t i=0u;i<f->block_size/4u;i++){
+  uint32_t child=rd32(raw+i*4u);if(!child)continue;
+  if(depth==1u){if(child==target)return true;}
+  else if(indirect_tree_contains_block(f,child,depth-1u,target))return true;
  }
  return false;
 }

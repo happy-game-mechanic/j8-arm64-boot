@@ -192,3 +192,8 @@ The ext2 inode reader recognizes symbolic-link inodes, including fast links stor
 ## Milestone 33: ext2 symbolic-link edge-case validation
 
 Expanded the synthetic ext2 fixtures to validate fast and data-block-backed symbolic links, relative and absolute targets, chained links, and a directory symlink used as an intermediate path component. Negative tests cover a two-link cycle, an empty target, and a target containing an embedded NUL byte. These tests exercise lookup and file reads while preserving the read-only filesystem contract; link traversal remains bounded. No filesystem mutation or symlink creation is implemented.
+
+
+## Milestone 34: ext2 directory-entry validation and malformed-directory handling
+
+Path lookup and directory listing now share strict ext2 directory-entry validation. Each directory must have a nonzero size made of complete filesystem blocks, and every referenced directory block must be allocated and readable. Records must be at least eight bytes, four-byte aligned, contained within the current block, and large enough for their name. Live entries must reference an existing inode, have a nonempty name, use a supported file-type value, and contain neither NUL nor slash in the name. Lookup validates the entire directory before returning a match, so malformed trailing entries cannot be hidden by an earlier successful match. Listing applies the same checks and retains bounded output handling. Tests cover valid root/nested listings and malformed record lengths, names, file types, inode references, and directory sizes. The filesystem remains read-only.

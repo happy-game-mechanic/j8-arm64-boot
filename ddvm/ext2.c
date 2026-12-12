@@ -107,19 +107,37 @@ bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t
  if(read_out)*read_out=total;
  return true;
 }
+static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remaining,
+                             uint32_t*child_out,uint8_t*name_len_out){
+ uint32_t child=rd32(p);uint16_t rec=rd16(p+4);uint8_t nl=p[6],type=p[7];
+ uint32_t minimum=(8u+(uint32_t)nl+3u)&~3u;
+ if(rec<8u||(rec&3u)||rec>remaining||minimum>rec||
+    (child&&(!nl||child>f->inode_count||type>7u)))return false;
+ if(child){
+  for(uint32_t i=0;i<nl;i++)if(p[8u+i]==0u||p[8u+i]=='/')return false;
+ }
+ if(child_out)*child_out=child;
+ if(name_len_out)*name_len_out=nl;
+ return true;
+}
 static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,const char*name,size_t len,uint32_t*ino_out){
- uint8_t block[4096];if((dir->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
- for(uint32_t off=0;off<dir->size;){uint32_t phys;if(!data_block(f,dir,off/f->block_size,&phys))return false;
- if(phys){if(!ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
- uint32_t pos=off%f->block_size;
- uint32_t dir_bytes=dir->size-(off-(off%f->block_size));
- while(pos<f->block_size&&pos<dir_bytes){
- const uint8_t*p=block+pos;uint32_t child=rd32(p);uint16_t rec=rd16(p+4);uint8_t nl=p[6];
- if(rec<8u||(rec&3u)||pos+rec>f->block_size||pos+rec>dir_bytes||nl>rec-8u||(child&&nl==0u))return false;
- if(child&&nl==len&&memcmp(p+8,name,len)==0){if(child>f->inode_count)return false;*ino_out=child;return true;}
- pos+=rec;
- }}off+=f->block_size-(off%f->block_size);if(off==0u)break;}
- return false;
+ uint8_t block[4096];bool found=false;uint32_t match=0u;
+ if(!f||!dir||!name||!ino_out||(dir->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR||
+    !dir->size||dir->size%f->block_size)return false;
+ for(uint32_t index=0u;index<dir->size/f->block_size;index++){
+  uint32_t phys;
+  if(!data_block(f,dir,index,&phys)||!phys||
+     !ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
+  for(uint32_t pos=0u;pos<f->block_size;){
+   const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
+   if(!dirent_validate(f,p,f->block_size-pos,&child,&nl))return false;
+   if(child&&!found&&nl==len&&memcmp(p+8u,name,len)==0){match=child;found=true;}
+   pos+=rd16(p+4u);
+  }
+ }
+ if(!found)return false;
+ *ino_out=match;
+ return true;
 }
 static bool read_symlink(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,char*out,size_t cap){
  if(!f||!ino||!out||cap==0u||(ino->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_SYMLINK||
@@ -201,27 +219,21 @@ bool ddvm_ext2_list_path(const ddvm_ext2_fs*f,const char*path,char*out,size_t ca
  if(written)*written=0u;
  if(!f||!f->mounted||!path||(!out&&cap)||!ddvm_ext2_lookup(f,path,&number)||
     !ddvm_ext2_read_inode(f,number,&dir)||
-    (dir.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
- for(uint32_t off=0u;off<dir.size;){
-  uint32_t phys;if(!data_block(f,&dir,off/f->block_size,&phys))return false;
-  if(phys){
-   if(!ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
-   uint32_t pos=off%f->block_size;
-   uint32_t bytes=dir.size-(off-(off%f->block_size));
-   while(pos<f->block_size&&pos<bytes){
-    const uint8_t*p=block+pos;uint32_t child=rd32(p);uint16_t rec=rd16(p+4);
-    uint8_t nl=p[6];
-    if(rec<8u||(rec&3u)||pos+rec>f->block_size||pos+rec>bytes||
-       nl>rec-8u||(child&&nl==0u))return false;
-    if(child){
-     if(child>f->inode_count||used+(size_t)nl+1u>cap)return false;
-     memcpy(out+used,p+8u,nl);used+=nl;out[used++]='\n';
-    }
-    pos+=rec;
+    (dir.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR||
+    !dir.size||dir.size%f->block_size)return false;
+ for(uint32_t index=0u;index<dir.size/f->block_size;index++){
+  uint32_t phys;
+  if(!data_block(f,&dir,index,&phys)||!phys||
+     !ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
+  for(uint32_t pos=0u;pos<f->block_size;){
+   const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
+   if(!dirent_validate(f,p,f->block_size-pos,&child,&nl))return false;
+   if(child){
+    if(used>cap||(size_t)nl+1u>cap-used)return false;
+    memcpy(out+used,p+8u,nl);used+=nl;out[used++]='\n';
    }
+   pos+=rd16(p+4u);
   }
-  off+=f->block_size-(off%f->block_size);
-  if(off==0u)break;
  }
  if(written)*written=used;
  return true;

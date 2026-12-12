@@ -112,6 +112,57 @@ static void symlink_edge_tests(void){
  assert(!ddvm_ext2_lookup(&fs,"/sub/empty",&ino));
 }
 
+static bool bytes_contain(const uint8_t *data,size_t size,const char *needle,size_t length){
+ if(length>size)return false;
+ for(size_t i=0u;i<=size-length;i++)if(memcmp(data+i,needle,length)==0)return true;
+ return false;
+}
+static void malformed_directory_case(uint32_t block,uint32_t offset,uint32_t field,uint32_t value){
+ uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
+ tree_make(disk,sizeof disk);uint8_t *entry=disk+(size_t)block*1024u+offset;
+ if(block==6u&&offset==36u){
+  p16(entry-12u+4u,12u);p32(entry,16u);p16(entry+4u,988u);
+  entry[6]=1u;entry[7]=2u;entry[8]='x';
+ }
+ if(field==0u)p16(entry+4u,(uint16_t)value);
+ else if(field==1u)entry[6]=(uint8_t)value;
+ else if(field==2u)entry[7]=(uint8_t)value;
+ else if(field==3u)p32(entry,value);
+ else if(field==4u)entry[8]=(uint8_t)value;
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));
+ memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
+ uint32_t ino=0u;size_t written=0u;
+ const char *lookup_path=block==6u?"/sub":"/sub/data";
+ const char *list_path=block==6u?"/":"/sub";
+ assert(!ddvm_ext2_lookup(&fs,lookup_path,&ino));
+ assert(!ddvm_ext2_list_path(&fs,list_path,(char*)listing,sizeof listing,&written));
+ assert(written==0u);
+}
+static void directory_validation_tests(void){
+ uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;size_t written=0u;
+ tree_make(disk,sizeof disk);assert(ddvm_block_device_init(&dev,disk,sizeof disk));
+ memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
+ assert(ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ assert(written>0u&&bytes_contain(listing,written,"sub\n",4u));
+ written=0u;assert(ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
+ assert(written>0u&&bytes_contain(listing,written,"data\n",5u));
+ malformed_directory_case(6u,0u,0u,0u);
+ malformed_directory_case(6u,0u,0u,8u);
+ malformed_directory_case(6u,0u,0u,10u);
+ malformed_directory_case(6u,0u,0u,2048u);
+ malformed_directory_case(6u,36u,0u,0u);
+ malformed_directory_case(7u,24u,0u,8u);
+ malformed_directory_case(6u,24u,1u,255u);
+ malformed_directory_case(6u,24u,2u,8u);
+ malformed_directory_case(6u,24u,3u,17u);
+ malformed_directory_case(6u,24u,4u,'/');
+ malformed_directory_case(7u,24u,4u,0u);
+ tree_make(disk,sizeof disk);p32(disk+5u*1024u+128u+4u,1023u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));uint32_t ino=0u;
+ assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
+}
+
 int main(void){
  uint8_t disk[256u*1024u],buf[4096];ddvm_block_device d;ddvm_ext2_fs f;ddvm_ext2_group g;
  const uint32_t sizes[]={1024u,2048u,4096u};
@@ -149,6 +200,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();
+ symlink_edge_tests();directory_validation_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

@@ -177,8 +177,8 @@ static void inode_allocation_tests(void){
  assert(!ddvm_ext2_list_path(&fs,"/sub",listing,sizeof listing,&written)&&written==0u);
 }
 static void data_block_allocation_tests(void){
- uint8_t disk[256u*1024u],out[64];ddvm_block_device dev;ddvm_ext2_fs fs;
- size_t got=0u;uint32_t number=0u;
+ uint8_t disk[256u*1024u],out[64],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
+ size_t got=0u,written=0u;uint32_t number=0u;
  tree_make(disk,sizeof disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
@@ -189,7 +189,9 @@ static void data_block_allocation_tests(void){
  disk[3u*1024u+((7u-1u)/8u)]&=(uint8_t)~(1u<<((7u-1u)%8u));
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
- assert(!ddvm_ext2_lookup(&fs,"/sub",&number));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
+ assert(!ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
+ assert(written==0u);
 }
 static void inode_lifetime_metadata_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;

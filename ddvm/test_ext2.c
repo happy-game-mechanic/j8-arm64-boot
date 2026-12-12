@@ -444,12 +444,15 @@ static void acl_block_header_validation_tests(void){
   p16(x+1004u,32u);p16(x+1006u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Combined access/default ACL namespace fixture must be a directory. */
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);}
  /* Keep the default-ACL value disjoint from later access-ACL fixtures. */
  {uint8_t*x=disk+13u*1024u;p16(x+50u,80u);p32(x+80u,1u);}
  /* ACL values require ext2 ACL version 1. */
  {uint8_t*x=disk+13u*1024u;p32(x+1008u,2u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_REG|0644u);}
  /* Unknown ACL tags and truncated ID-bearing entries are rejected. */
  {uint8_t*x=disk+13u*1024u;x[48]=0u;x[49]=0u;p16(x+34u,88u);p32(x+40u,8u);
   p32(x+88u,1u);p16(x+92u,0x7777u);p16(x+94u,7u);}

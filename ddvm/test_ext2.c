@@ -324,11 +324,16 @@ static void indirect_block_allocation_tests(void){
  assert(!ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
 }
 static void duplicate_indirect_cross_branch_data_pointer_tests(void){
- uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
+ uint8_t disk[1024u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
- tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ tree_make(disk,sizeof disk);
+ /* Expand the fixture to 1024 blocks so its 525 KiB file is geometrically valid. */
+ p32(disk+1024u+4u,1024u);p32(disk+1024u+12u,48u);
+ p32(disk+1024u+32u,1023u);p32(disk+1024u+36u,1023u);
+ p16(disk+2048u+12u,48u);
+ raw=disk+5u*1024u+3u*128u;
  /* Double-indirect root 13 has two distinct leaf blocks which alias data block 14. */
- p32(raw+4u,65805u*1024u);p32(raw+28u,10u);p32(raw+40u+13u*4u,13u);
+ p32(raw+4u,525u*1024u);p32(raw+28u,10u);p32(raw+40u+13u*4u,13u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);mark_block(disk,14u);
  p32(disk+13u*1024u,11u);p32(disk+13u*1024u+4u,12u);
  p32(disk+11u*1024u,14u);p32(disk+12u*1024u,14u);

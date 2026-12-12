@@ -505,6 +505,7 @@ static void acl_block_header_validation_tests(void){
  test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
+ test_finalize_accounting(disk);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Keep the default-ACL value disjoint from later access-ACL fixtures. */
  {uint8_t*x=disk+13u*1024u;p16(x+50u,80u);p32(x+80u,1u);}

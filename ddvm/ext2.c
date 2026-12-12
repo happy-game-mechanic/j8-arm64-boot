@@ -5,6 +5,7 @@
 #define COMPAT_JOURNAL 0x0004u
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0007u
+static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -96,7 +97,6 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  }
  return true;
 }
-static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
  ddvm_ext2_group g;uint8_t bitmap[4096];uint32_t group,bit;uint64_t start,end;
  if(!f||!f->mounted||block<f->first_data_block||block>=f->block_count)return false;

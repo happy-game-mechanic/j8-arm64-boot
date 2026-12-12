@@ -197,3 +197,8 @@ Expanded the synthetic ext2 fixtures to validate fast and data-block-backed symb
 ## Milestone 34: ext2 directory-entry validation and malformed-directory handling
 
 Path lookup and directory listing now share strict ext2 directory-entry validation. Each directory must have a nonzero size made of complete filesystem blocks, and every referenced directory block must be allocated and readable. Records must be at least eight bytes, four-byte aligned, contained within the current block, and large enough for their name. Live entries must reference an existing inode, have a nonempty name, use a supported file-type value, and contain neither NUL nor slash in the name. Lookup validates the entire directory before returning a match, so malformed trailing entries cannot be hidden by an earlier successful match. Listing applies the same checks and retains bounded output handling. Tests cover valid root/nested listings and malformed record lengths, names, file types, inode references, and directory sizes. The filesystem remains read-only.
+
+
+## Milestone 35: ext2 directory-entry and inode consistency
+
+Every live directory entry is now checked against its referenced inode. Stale or unsupported inode references are rejected, and nonzero ext2 directory-entry file types must agree with the inode mode. The ext2 unknown file type value (zero) remains accepted when the referenced inode is valid. Both path lookup and directory listing use this shared validation. Tests cover directory/file type mismatches, unknown-type compatibility, and references to unused inodes. Filesystem access remains read-only.

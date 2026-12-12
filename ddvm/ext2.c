@@ -114,7 +114,16 @@ static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remain
  if(rec<8u||(rec&3u)||rec>remaining||minimum>rec||
     (child&&(!nl||child>f->inode_count||type>7u)))return false;
  if(child){
+  ddvm_ext2_inode inode;uint8_t actual_type;
   for(uint32_t i=0;i<nl;i++)if(p[8u+i]==0u||p[8u+i]=='/')return false;
+  if(!ddvm_ext2_read_inode(f,child,&inode))return false;
+  switch(inode.mode&DDVM_EXT2_MODE_TYPE){
+   case DDVM_EXT2_MODE_REG:actual_type=1u;break;
+   case DDVM_EXT2_MODE_DIR:actual_type=2u;break;
+   case DDVM_EXT2_MODE_SYMLINK:actual_type=7u;break;
+   default:return false;
+  }
+  if(type!=0u&&type!=actual_type)return false;
  }
  if(child_out)*child_out=child;
  if(name_len_out)*name_len_out=nl;

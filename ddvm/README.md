@@ -467,3 +467,8 @@ The extended-attribute parser now accepts zero-length names only for the POSIX a
 ## Milestone 94: ext2 extended-attribute value-range edge cases
 
 Expanded external-attribute regression coverage for canonical zero-length values (zero offset), rejection of zero-length entries with misleading nonzero offsets, value ranges that intrude into the entry list, adjacent non-overlapping values, and partially overlapping values across separate entries. These tests exercise the existing bounded range checks through inode loading; no filesystem writes are introduced.
+
+
+## Milestone 96: ext2 POSIX ACL value validation
+
+The external-attribute parser now validates values in the POSIX access-ACL and default-ACL namespaces. ACL values must carry ext2 ACL version 1 and contain a complete sequence of supported short entries (user-object, group-object, mask, other) or ID-bearing named-user/named-group entries. Permission bits outside the three defined rwx bits, unknown entry tags, and truncated ID-bearing entries are rejected. ACL entries with zero-length values are rejected; other extended-attribute namespaces remain opaque and retain the existing generic value-range checks. Regression coverage includes valid empty ACL lists, unsupported versions, unknown tags, truncated named entries, and zero-length ACL values. Filesystem access remains strictly read-only.

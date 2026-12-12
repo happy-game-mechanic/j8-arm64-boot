@@ -335,6 +335,22 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
  }
  return false;
 }
+static bool acl_xattr_value_valid(const uint8_t*value,uint32_t size){
+ uint32_t pos=4u;
+ if(!value||size<4u||rd32(value)!=1u)return false;
+ while(pos<size){
+  uint16_t tag,perm;
+  if(size-pos<4u)return false;
+  tag=rd16(value+pos);perm=rd16(value+pos+2u);
+  if((perm&~7u)!=0u)return false;
+  switch(tag){
+   case 1u:case 4u:case 16u:case 32u:pos+=4u;break;
+   case 2u:case 8u:if(size-pos<8u)return false;pos+=8u;break;
+   default:return false;
+  }
+ }
+ return pos==size;
+}
 static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
  uint8_t raw[4096];uint16_t value_start[256],value_end[256],name_pos[256];
  uint8_t name_len_seen[256],name_index_seen[256];
@@ -366,9 +382,11 @@ static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
   if(value_size){
    uint64_t end=(uint64_t)value_offs+value_size;
    if((value_offs&3u)!=0u||value_offs<32u||end>f->block_size)return false;
+   if((name_index==2u||name_index==3u)&&
+      !acl_xattr_value_valid(raw+value_offs,value_size))return false;
    value_start[count]=value_offs;value_end[count]=(uint16_t)end;
   }else{
-   if(value_offs!=0u)return false;
+   if(value_offs!=0u||(name_index==2u||name_index==3u))return false;
    value_start[count]=value_end[count]=0u;
   }
   ++count;pos=(uint32_t)entry_end;

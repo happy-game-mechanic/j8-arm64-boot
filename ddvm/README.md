@@ -317,3 +317,8 @@ Mount now requires the ext2 superblock state to be exactly VALID_FS (clean). Fil
 ## Milestone 59: ext2 reserved-inode boundary validation
 
 Mount validates the superblock's first non-reserved inode number. Dynamic-revision filesystems must place it between ext2's reserved inode range (starting at inode 11) and the filesystem's inode count. Revision-zero filesystems use the ext2 default of inode 11. Regression tests cover the valid lower and upper bounds and reject values below the reserved range, zero, and values beyond the inode table. This prevents malformed superblock metadata from redefining reserved inode numbering outside the filesystem's valid range.
+
+
+## Milestone 60: primary ext2 superblock group-number validation
+
+Mount now validates the primary superblock's `s_block_group_nr` field and requires it to identify block group zero. This field is nonzero in backup superblock copies, but DDVM reads the primary superblock at its canonical location; accepting a backup-copy group number there would mean the primary metadata is internally inconsistent. Regression tests accept zero and reject nonzero and maximum encoded group numbers. The filesystem remains read-only.

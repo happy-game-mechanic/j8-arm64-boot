@@ -10,3 +10,8 @@ The read-only ext2 inode validator rejects duplicate data-block references when 
 ## M84 — ext2 triple-indirect cross-branch data-pointer integrity
 
 The read-only ext2 inode validator rejects duplicate data-block references when they occur in separate middle branches of a triple-indirect tree. Distinct allocated data blocks across those branches remain valid. Regression coverage exercises both the rejected alias and a valid non-aliased control image.
+
+
+## M85 — ext2 direct-to-indirect data-block alias validation
+
+The read-only ext2 inode validator rejects a data block referenced both by a direct inode pointer and by an indirect leaf. Distinct allocated indirect data blocks remain valid. Regression coverage includes the rejected alias and a valid control image.

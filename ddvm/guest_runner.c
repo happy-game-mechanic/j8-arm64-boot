@@ -32,7 +32,7 @@ static size_t run_guest_commands(ddvm_machine *m,const char *input,uint64_t limi
 static void put16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void put32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
 static void inode_set(uint8_t*d,uint32_t n,uint16_t mode,uint32_t size,uint32_t block,uint32_t bs){
- uint8_t*p=d+5u*bs+(size_t)(n-1u)*128u;put16(p,mode);put32(p+4u,size);put16(p+26u,1u);
+ uint8_t*p=d+5u*bs+(size_t)(n-1u)*128u;put16(p,mode);put32(p+4u,size);put16(p+26u,(mode&0xf000u)==0x4000u?2u:1u);
  put32(p+28u,bs/512u);put32(p+40u,block);
 }
 static void dir_entry(uint8_t*p,uint32_t ino,uint16_t rec,uint8_t nl,uint8_t type,const char*name){

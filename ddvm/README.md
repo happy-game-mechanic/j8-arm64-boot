@@ -487,3 +487,8 @@ ACL values must contain the mandatory user-object, group-object, and other entri
 ## Milestone 99: ext2 default ACL inode compatibility
 
 Default POSIX ACL xattrs (namespace index 3) are accepted only on directory inodes. Access ACLs remain valid on regular files and directories. Regression coverage rejects a structurally valid default ACL on a regular file and accepts it on a directory. The filesystem remains read-only.
+
+
+## Milestone 100: ext2 POSIX ACL inode-type compatibility
+
+POSIX access ACL extended attributes are accepted only on regular files and directories; symbolic links are rejected. Default ACLs remain directory-only. The inode type is passed into xattr validation so namespace compatibility is checked before accepting ACL values. Regression coverage verifies access ACL acceptance on regular files and directories, default ACL acceptance on directories, and rejection of both ACL namespaces on symbolic links, alongside the existing default-ACL regular-file rejection. Filesystem access remains strictly read-only.

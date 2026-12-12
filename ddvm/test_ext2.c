@@ -482,6 +482,22 @@ static void acl_block_header_validation_tests(void){
   x[33]=2u;p16(ino,DDVM_EXT2_MODE_REG|0644u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Access ACLs are also valid on directories. */
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);p32(ino+4u,1024u);p16(ino+26u,2u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Neither access nor default ACLs are valid on symbolic links. */
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_SYMLINK|0777u);p32(ino+4u,19u);p16(ino+26u,1u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
+  x[33]=3u;p16(ino,DDVM_EXT2_MODE_SYMLINK|0777u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
+  x[33]=2u;p16(ino,DDVM_EXT2_MODE_REG|0644u);p32(ino+4u,19u);p16(ino+26u,1u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A named user requires a mask entry in addition to the three base entries. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,80u);p32(x+40u,28u);p32(x+80u,1u);

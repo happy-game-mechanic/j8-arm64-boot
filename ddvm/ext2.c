@@ -16,7 +16,7 @@ static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsign
 static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target);
 static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target);
 static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target);
-static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,bool is_directory);
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -230,7 +230,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
   uint32_t acl_block=rd32(p+104u);
   if(acl_block){
    if(!block_allocated(f,acl_block)||block_is_filesystem_metadata(f,acl_block)||
-      !acl_xattr_header_valid(f,acl_block,type==DDVM_EXT2_MODE_DIR))return false;
+      !acl_xattr_header_valid(f,acl_block,type))return false;
    for(unsigned i=0u;i<12u;i++)if(out->block[i]==acl_block)return false;
    if((out->block[12]&&indirect_tree_contains_block(f,out->block[12],1u,acl_block))||
       (out->block[13]&&indirect_tree_contains_block(f,out->block[13],2u,acl_block))||
@@ -372,7 +372,7 @@ static bool acl_xattr_value_valid(const uint8_t*value,uint32_t size){
  }
  return pos==size&&(seen&11u)==11u&&((seen&4u)!=0u||(!have_previous_user&&!have_previous_group));
 }
-static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,bool is_directory){
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type){
  uint8_t raw[4096];uint16_t value_start[256],value_end[256],name_pos[256];
  uint8_t name_len_seen[256],name_index_seen[256];
  uint32_t pos=32u,count=0u,terminator_end=0u;
@@ -390,7 +390,8 @@ static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,bool is_d
   name_len=raw[pos];name_index=raw[pos+1u];value_offs=rd16(raw+pos+2u);
   value_block=rd32(raw+pos+4u);value_size=rd32(raw+pos+8u);
   if((name_len==0u&&name_index!=2u&&name_index!=3u)||name_index==0u||name_index>7u||value_block!=0u)return false;
-  if(name_index==3u&&!is_directory)return false;
+  if((name_index==2u&&inode_type!=DDVM_EXT2_MODE_REG&&inode_type!=DDVM_EXT2_MODE_DIR)||
+     (name_index==3u&&inode_type!=DDVM_EXT2_MODE_DIR))return false;
   name_end=(uint64_t)pos+16u+name_len;
   entry_end=(name_end+3u)&~(uint64_t)3u;
   if(entry_end>f->block_size||entry_end<=pos)return false;

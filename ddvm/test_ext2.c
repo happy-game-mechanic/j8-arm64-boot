@@ -328,7 +328,7 @@ static void duplicate_indirect_cross_branch_data_pointer_tests(void){
  uint8_t *raw;
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
  /* Double-indirect root 13 has two distinct leaf blocks which alias data block 14. */
- p32(raw+4u,269u*1024u);p32(raw+28u,10u);p32(raw+40u+13u*4u,13u);
+ p32(raw+4u,525u*1024u);p32(raw+28u,10u);p32(raw+40u+13u*4u,13u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);mark_block(disk,14u);
  p32(disk+13u*1024u,11u);p32(disk+13u*1024u+4u,12u);
  p32(disk+11u*1024u,14u);p32(disk+12u*1024u,14u);

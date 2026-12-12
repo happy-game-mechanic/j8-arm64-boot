@@ -909,6 +909,41 @@ static void test_branch_exchange(void) {
     assert(cpu.r[14] == 0x04u);
 }
 
+static void test_count_leading_zeros(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+
+    cpu.r[0] = 0u;
+    put32(memory, 0u, 0xe16f1f10u); /* CLZ r1,r0 */
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 32u);
+
+    cpu.r[0] = 1u;
+    cpu.r[15] = 4u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 31u);
+
+    cpu.r[0] = 0x00f00000u;
+    cpu.r[15] = 8u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 8u);
+
+    cpu.r[0] = 0x80000000u;
+    cpu.r[15] = 12u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0u);
+
+    cpu.r[0] = 0x00000010u;
+    cpu.r[1] = 0xfeedfaceu;
+    cpu.cpsr |= DDVM_ARM32_Z;
+    cpu.r[15] = 16u;
+    put32(memory, 16u, 0x016f1f10u); /* CLZ r1,r0, EQ */
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 27u);
+
+    cpu.cpsr &= ~DDVM_ARM32_Z;
+    cpu.r[1] = 0xfeedfaceu;
+    cpu.r[15] = 20u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0xfeedfaceu);
+}
+
 static void test_reverse_subtract(void) {
     uint8_t memory[64] = {0};
     ddvm_arm32 cpu;
@@ -1013,6 +1048,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_count_leading_zeros();
     test_halfword_and_signed_load_store();
     test_branch_exchange();
     test_reverse_subtract();

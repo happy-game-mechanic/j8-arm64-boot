@@ -503,6 +503,21 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return true;
     }
 
+    /* CLZ: count leading zero bits in an ARM register. */
+    if ((insn & 0x0fff0ff0u) == 0x016f0f10u) {
+        const unsigned rd = (insn >> 12) & 15u;
+        const unsigned rm = insn & 15u;
+        if (rd == 15u || rm == 15u) return false;
+        uint32_t value = c->r[rm];
+        unsigned count = 0u;
+        while (count < 32u && (value & 0x80000000u) == 0u) {
+            ++count;
+            value <<= 1;
+        }
+        c->r[rd] = count;
+        return true;
+    }
+
     /* CP15 system-control register transfers. */
     if ((insn & 0x0f000010u) == 0x0e000010u && ((insn >> 8) & 15u) == 15u)
         return cp15_transfer(c, insn, pc);

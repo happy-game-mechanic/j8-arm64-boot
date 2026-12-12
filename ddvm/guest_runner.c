@@ -66,14 +66,14 @@ int main(int argc,char**argv){
  assert(m.reset_entry==((uint32_t)elf[24]|((uint32_t)elf[25]<<8)|
                          ((uint32_t)elf[26]<<16)|((uint32_t)elf[27]<<24)));
  assert(ddvm_machine_start(&m)&&m.cpu.r[13]==0x11000u);
- const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\ncd ..\npwd\ncd /missing\npwd\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
+ const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
  assert(memcmp(disk+DDVM_BLOCK_SECTOR_SIZE,"\xa5\xa4\xa7\xa6",4u)==0);
  assert(ddvm_machine_start(&m));const char second[]="verify\nexit\n";
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
- assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], disk, file, verify, exit\n"));
+ assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, verify, exit\n"));
  assert(strstr(output.bytes,"/\ndd> \nDirectory changed.\ndd> \n/docs\n"));
  assert(strstr(output.bytes,"hello.txt\n"));
  assert(strstr(output.bytes,"Directory change: FAIL\n"));
@@ -82,7 +82,11 @@ int main(int argc,char**argv){
  assert(strstr(output.bytes,"File metadata: FAIL\n"));
  assert(strstr(output.bytes,"DroidDiag guest 0.1 (ARM32)\n"));
  assert(strstr(output.bytes,"Disk read/write: PASS\n"));
- assert(strstr(output.bytes,"DDVM ext2 file read: PASS\n"));
+ const char *file_text="DDVM ext2 file read: PASS\n";
+ const char *file_at=output.bytes;unsigned file_occurrences=0u;
+ while((file_at=strstr(file_at,file_text))!=NULL){++file_occurrences;file_at+=strlen(file_text);}
+ assert(file_occurrences==3u); /* legacy file plus relative and absolute multi-chunk cat */
+ assert(strstr(output.bytes,"File display: FAIL\n"));
  assert(strstr(output.bytes,"Disk persistence: PASS\n"));
  assert(!strstr(output.bytes,"Disk read/write: FAIL\n"));
  assert(!strstr(output.bytes,"Disk persistence: FAIL\n"));

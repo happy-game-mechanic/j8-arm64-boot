@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], disk, file, verify, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -11,6 +11,7 @@ static const char disk_fail[] = "Disk read/write: FAIL\n";
 static const char verify_pass[] = "Disk persistence: PASS\n";
 static const char verify_fail[] = "Disk persistence: FAIL\n";
 static const char file_fail[] = "Filesystem read: FAIL\n";
+static const char cat_fail[] = "File display: FAIL\n";
 static const char list_fail[] = "Directory list: FAIL\n";
 static const char stat_pass[] = "File metadata: PASS\n";
 static const char stat_fail[] = "File metadata: FAIL\n";
@@ -90,6 +91,20 @@ void *memset(void *destination, int value, size_t count) {
 
 static void print(const char *text) { (void)ddvm_write(1u,text,length_of(text)); }
 
+/* Stream a regular file through bounded SVC reads; zero bytes marks EOF. */
+static int display_file(const char *path) {
+    char chunk[8];
+    uint32_t offset=0u;
+    for (;;) {
+        const int32_t count=ddvm_file_read(path,chunk,offset,sizeof(chunk));
+        if(count<0 || (uint32_t)count>sizeof(chunk)) return 0;
+        if(count==0) return 1;
+        if(ddvm_write(1u,chunk,(uint32_t)count)!=count) return 0;
+        if(offset>UINT32_MAX-(uint32_t)count) return 0;
+        offset+=(uint32_t)count;
+    }
+}
+
 void _start(void) {
     char command[280], cwd[256]="/";
     print(banner);
@@ -134,6 +149,10 @@ void _start(void) {
                 ((metadata[1]&0170000u)==0100000u ||
                  (metadata[1]&0170000u)==0040000u);
             print(ok?stat_pass:stat_fail);
+        } else if(equal(command,"cat")) {
+            char target[256];
+            if(!argument || !resolve_path(cwd,argument,target,sizeof(target)) ||
+               !display_file(target)) print(cat_fail);
         } else if(equal(command,"disk")) {
             unsigned char sector[512]; make_disk_pattern(sector);
             int ok=ddvm_disk_write(1u,sector,1u)==512;

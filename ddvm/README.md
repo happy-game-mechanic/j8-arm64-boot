@@ -167,3 +167,18 @@ Partition discovery now supports a primary GPT in addition to MBR. The GPT reade
 ## Milestone 28: guest filesystem navigation
 
 The guest console adds `ls` for listing the root directory and `stat` for displaying a metadata-validation result for `/docs/hello.txt`. New DDVM SVC calls provide bounded directory listing and file metadata without exposing host pointers: SVC #6 takes a guest path in r0, writable output buffer in r1, and capacity in r2, returning newline-delimited entry names; SVC #7 takes a guest path in r0 and a writable 20-byte result buffer in r1, returning five little-endian 32-bit fields (inode number, mode, size, link count, and 512-byte block count). Both calls require a mounted ext2 filesystem, NUL-terminated guest paths within 256 bytes, and guest RAM buffers. Directory traversal and metadata access are read-only. Tests exercise root listing, nested file metadata, and the guest shell commands. The ABI remains DDVM-specific; permissions display, sorting, mutation, and ext3/ext4 are not included.
+
+
+## Milestone 29: guest filesystem path arguments
+
+The guest shell accepts optional paths for `ls` and `stat`. The default targets remain the current directory and the existing default file behavior, while explicit nested and absolute paths are resolved by the ext2 path layer. Integration tests cover nested directories, files, missing paths, and metadata.
+
+
+## Milestone 30: guest working-directory navigation
+
+The guest shell maintains a working directory and implements `pwd` and `cd [path]`. Relative paths for `cd`, `ls`, and `stat` are normalized against that directory, including lexical `.` and `..` handling. A failed directory change leaves the working directory unchanged. Integration tests exercise navigation, relative listing and metadata, root traversal, and failed changes.
+
+
+## Milestone 31: streamed guest file display
+
+The guest shell adds `cat <path>`. It resolves relative paths against the current working directory and accepts absolute paths. File contents are fetched through the existing read-only SVC #5 in eight-byte chunks and written to the console as they arrive, so file size is not limited by a whole-file guest buffer. A zero-byte read ends the stream; invalid paths, directories, and failed output are reported as errors. Integration tests exercise relative and absolute paths, multi-chunk output, and rejection of a directory and a missing file. No filesystem metadata is modified.

@@ -244,3 +244,8 @@ Inode validation now checks that i_blocks is aligned to the filesystem's 512-byt
 ## Milestone 44: ext2 indirect-pointer cycle and alias detection
 
 Indirect-tree validation tracks active pointer-block ancestry and rejects child pointers that refer back to an ancestor, preventing self-referential and multi-level pointer cycles. Inode validation also rejects duplicate indirect roots, direct-data/indirect-root aliases, and external extended-attribute blocks that alias an inode data or pointer root. Traversal remains bounded by filesystem block count, sparse zero pointers remain valid, and on-disk data is never modified. Regression tests cover a double-indirect self-cycle and a direct/indirect root alias.
+
+
+## Milestone 45: ext2 directory topology validation
+
+Directory-entry validation now checks special `.` and `..` relationships while scanning directories. A `.` entry must reference the directory being scanned; `..` must reference a directory, and the root directory's parent entry must point back to the root inode. These checks are shared by path lookup and directory listing. Regression tests cover valid nested entries, incorrect self references, an invalid root-parent reference, and special entries that point to regular files. Filesystem access remains read-only.

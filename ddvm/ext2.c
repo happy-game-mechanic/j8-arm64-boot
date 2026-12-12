@@ -191,7 +191,7 @@ bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t
  if(read_out)*read_out=total;
  return true;
 }
-static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remaining,
+static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remaining,uint32_t self,
                              uint32_t*child_out,uint8_t*name_len_out){
  uint32_t child=rd32(p);uint16_t rec=rd16(p+4);uint8_t nl=p[6],type=p[7];
  uint32_t minimum=(8u+(uint32_t)nl+3u)&~3u;
@@ -201,6 +201,11 @@ static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remain
   ddvm_ext2_inode inode;uint8_t actual_type;
   for(uint32_t i=0;i<nl;i++)if(p[8u+i]==0u||p[8u+i]=='/')return false;
   if(!ddvm_ext2_read_inode(f,child,&inode))return false;
+  if(nl==1u&&p[8]=='.'&&child!=self)return false;
+  if(nl==2u&&p[8]=='.'&&p[9]=='.'&&self==DDVM_EXT2_ROOT_INODE&&child!=DDVM_EXT2_ROOT_INODE)return false;
+  if((nl==1u&&p[8]=='.')||(nl==2u&&p[8]=='.'&&p[9]=='.')){
+   if((inode.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
+  }
   switch(inode.mode&DDVM_EXT2_MODE_TYPE){
    case DDVM_EXT2_MODE_REG:actual_type=1u;break;
    case DDVM_EXT2_MODE_DIR:actual_type=2u;break;
@@ -213,7 +218,7 @@ static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remain
  if(name_len_out)*name_len_out=nl;
  return true;
 }
-static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,const char*name,size_t len,uint32_t*ino_out){
+static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,uint32_t number,const char*name,size_t len,uint32_t*ino_out){
  uint8_t block[4096];bool found=false;uint32_t match=0u;
  if(!f||!dir||!name||!ino_out||(dir->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR||
     !dir->size||dir->size%f->block_size)return false;
@@ -223,7 +228,7 @@ static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,const char*n
      !ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
   for(uint32_t pos=0u;pos<f->block_size;){
    const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
-   if(!dirent_validate(f,p,f->block_size-pos,&child,&nl))return false;
+   if(!dirent_validate(f,p,f->block_size-pos,number,&child,&nl))return false;
    if(child&&!found&&nl==len&&memcmp(p+8u,name,len)==0){match=child;found=true;}
    pos+=rd16(p+4u);
   }
@@ -263,14 +268,14 @@ bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
    if(len==1u&&start[0]=='.')continue;
    if(len==2u&&start[0]=='.'&&start[1]=='.'){
     uint32_t parent;
-    if(!dir_find(f,&cur,"..",2u,&parent)||!ddvm_ext2_read_inode(f,parent,&cur))return false;
+    if(!dir_find(f,&cur,number,"..",2u,&parent)||!ddvm_ext2_read_inode(f,parent,&cur))return false;
     number=parent;
     if(prefix_len>1u){--prefix_len;while(prefix_len>1u&&prefix[prefix_len-1u]!='/')--prefix_len;prefix[prefix_len]='\0';}
     continue;
    }
    if((cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
    uint32_t child;ddvm_ext2_inode node;
-   if(!dir_find(f,&cur,start,len,&child)||!ddvm_ext2_read_inode(f,child,&node))return false;
+   if(!dir_find(f,&cur,number,start,len,&child)||!ddvm_ext2_read_inode(f,child,&node))return false;
    if((node.mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK){
     char target[4097],expanded[4097];size_t used=0u;
     if(links==16u||!read_symlink(f,&node,target,sizeof(target)))return false;
@@ -320,7 +325,7 @@ bool ddvm_ext2_list_path(const ddvm_ext2_fs*f,const char*path,char*out,size_t ca
      !ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
   for(uint32_t pos=0u;pos<f->block_size;){
    const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
-   if(!dirent_validate(f,p,f->block_size-pos,&child,&nl))return false;
+   if(!dirent_validate(f,p,f->block_size-pos,number,&child,&nl))return false;
    if(child){
     if(used>cap||(size_t)nl+1u>cap-used)return false;
     memcpy(out+used,p+8u,nl);used+=nl;out[used++]='\n';

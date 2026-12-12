@@ -3,7 +3,7 @@ CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
 ARM_CC ?= arm-linux-gnueabihf-gcc
 ARM_OBJDUMP ?= arm-linux-gnueabihf-objdump
 ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv7-a -marm -mfloat-abi=soft
-ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,guest/linker.ld -Wl,--no-undefined
+ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
 .PHONY: all test guest guest-test clean
 all: test_arm32
 test_arm32: arm32.c mmu.c devices.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h
@@ -17,6 +17,8 @@ guest_runner: arm32.c mmu.c devices.c machine.c guest_runner.c arm32.h mmu.h dev
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
 guest-test: test_arm32 guest.elf guest_runner
+	$(ARM_OBJDUMP) -d guest.elf
+	arm-linux-gnueabihf-readelf -l guest.elf
 	./test_arm32
 	./guest_runner guest.elf
 clean:

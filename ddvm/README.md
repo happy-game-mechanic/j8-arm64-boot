@@ -269,3 +269,8 @@ Directory validation requires the first record in the first directory block to b
 ## Milestone 49: legacy ext2 directory-entry format compatibility
 
 Directory parsing now follows the superblock's FILETYPE incompat feature flag. Filesystems with FILETYPE enabled use the one-byte name length and file-type fields; older ext2 filesystems without it use the original 16-bit name-length field and have no directory-entry file type. Legacy names longer than 255 bytes are rejected safely. Synthetic fixtures explicitly advertise FILETYPE when using typed entries, and regression tests verify valid legacy root/nested lookup and listing plus rejection of malformed 16-bit name lengths. Filesystem access remains read-only.
+
+
+## Milestone 50: reject unsupported ext2 indexed directories
+
+The mount-time read-only-compatible feature mask now excludes the ext2 directory-index (HTree) feature. This reader scans conventional linear directory blocks and does not implement HTree root/node parsing; accepting an indexed filesystem could misinterpret index metadata as ordinary directory entries. Mount therefore rejects filesystems advertising DIR_INDEX rather than exposing potentially misleading directory contents. Sparse-super and large-file feature flags remain accepted, while per-inode high-size validation remains in force. Regression tests cover supported read-only-compatible flags, DIR_INDEX rejection, and a mixed supported/unsupported feature set. The filesystem remains read-only.

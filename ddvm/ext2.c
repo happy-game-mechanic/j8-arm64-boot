@@ -4,7 +4,7 @@
 #define GD_SIZE 32u
 #define COMPAT_JOURNAL 0x0004u
 #define INCOMPAT_SUPPORTED 0x0002u
-#define RO_SUPPORTED 0x0007u
+#define RO_SUPPORTED 0x0003u
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}

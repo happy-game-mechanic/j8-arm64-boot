@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(machine.reset_entry == 0x1000u);
     assert(ddvm_machine_start(&machine) && machine.cpu.r[13] == 0x11000u);
-    const char first[] = "help\nversion\ndisk\nfile\nexit\n";
+    const char first[] = "help\nversion\nls\nstat\ndisk\nfile\nexit\n";
     const size_t first_count = run_guest_commands(&machine, first, 300000u);
     assert(first_count == sizeof(first) - 1u);
     assert(memcmp(disk + DDVM_BLOCK_SECTOR_SIZE, "\xa5\xa4\xa7\xa6", 4u) == 0);
@@ -116,7 +116,9 @@ int main(int argc, char **argv) {
     assert(output.fd == 1u && output.length < sizeof(output.bytes));
     output.bytes[output.length] = '\0';
     assert(strstr(output.bytes, "DroidDiag DDVM console\n") != NULL);
-    assert(strstr(output.bytes, "Commands: help, version, disk, file, verify, exit\n") != NULL);
+    assert(strstr(output.bytes, "Commands: help, version, ls, stat, disk, file, verify, exit\n") != NULL);
+    assert(strstr(output.bytes, "docs\n") != NULL);
+    assert(strstr(output.bytes, "File metadata: PASS\n") != NULL);
     assert(strstr(output.bytes, "DroidDiag guest 0.1 (ARM32)\n") != NULL);
     assert(strstr(output.bytes, "Disk read/write: PASS\n") != NULL);
     assert(strstr(output.bytes, "DDVM ext2 file read: PASS\n") != NULL);

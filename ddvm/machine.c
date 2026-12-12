@@ -456,6 +456,74 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 }
             }
         }
+    } else if (number == DDVM_GUEST_SYSCALL_DIR_LIST) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        const uint32_t capacity = machine->cpu.r[2];
+        char path[256];
+        char listing[DDVM_GUEST_IO_MAX];
+        bool terminated = false;
+        if (machine->filesystem_mounted && capacity <= sizeof(listing) &&
+            guest_ram_range(machine, destination, capacity, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated) {
+                size_t count = 0u;
+                if (ddvm_ext2_list_path(&machine->ext2_fs, path, listing,
+                                        capacity, &count)) {
+                    bool copied = true;
+                    for (size_t i = 0; i < count; ++i) {
+                        if (!ddvm_bus_write(&machine->cpu.bus,
+                                            destination + (uint32_t)i,
+                                            1u, (uint8_t)listing[i])) {
+                            copied = false; break;
+                        }
+                    }
+                    if (copied) result = (uint32_t)count;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_STAT) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        char path[256]; bool terminated = false;
+        if (machine->filesystem_mounted &&
+            guest_ram_range(machine, destination, 20u, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated) {
+                uint32_t inode_number;
+                ddvm_ext2_inode inode;
+                if (ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
+                    ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode)) {
+                    const uint32_t fields[5] = { inode_number, inode.mode,
+                        inode.size, inode.links_count, inode.blocks_512 };
+                    bool copied = true;
+                    for (uint32_t field = 0; field < 5u && copied; ++field)
+                        for (uint32_t byte = 0; byte < 4u; ++byte)
+                            if (!ddvm_bus_write(&machine->cpu.bus,
+                                destination + field * 4u + byte, 1u,
+                                (fields[field] >> (byte * 8u)) & 0xffu)) {
+                                copied = false; break;
+                            }
+                    if (copied) result = 20u;
+                }
+            }
+        }
     } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ ||
                number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
         const uint32_t first_sector = machine->cpu.r[0];

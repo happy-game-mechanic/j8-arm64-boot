@@ -2,7 +2,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, disk, file, verify, exit\n";
+static const char help[] = "Commands: help, version, ls, stat, disk, file, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -10,6 +10,9 @@ static const char disk_fail[] = "Disk read/write: FAIL\n";
 static const char verify_pass[] = "Disk persistence: PASS\n";
 static const char verify_fail[] = "Disk persistence: FAIL\n";
 static const char file_fail[] = "Filesystem read: FAIL\n";
+static const char list_fail[] = "Directory list: FAIL\n";
+static const char stat_pass[] = "File metadata: PASS\n";
+static const char stat_fail[] = "File metadata: FAIL\n";
 
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
@@ -58,7 +61,21 @@ void _start(void) {
         command[used] = '\0';
         if (equal(command, "help")) print(help);
         else if (equal(command, "version")) print(version);
-        else if (equal(command, "disk")) {
+        else if (equal(command, "ls")) {
+            static const char root[] = "/";
+            char listing[256];
+            const int32_t count = ddvm_dir_list(root, listing, sizeof(listing));
+            if (count >= 0) (void)ddvm_write(1u, listing, (uint32_t)count);
+            else print(list_fail);
+        } else if (equal(command, "stat")) {
+            static const char path[] = "/docs/hello.txt";
+            uint32_t metadata[5] = {0u,0u,0u,0u,0u};
+            const int32_t count = ddvm_file_stat(path, metadata);
+            const int ok = count == 20 && metadata[0] == 4u &&
+                           (metadata[1] & 0170000u) == 0100000u &&
+                           metadata[2] != 0u;
+            print(ok ? stat_pass : stat_fail);
+        } else if (equal(command, "disk")) {
             unsigned char sector[512];
             make_disk_pattern(sector);
             int ok = ddvm_disk_write(1u, sector, 1u) == 512;

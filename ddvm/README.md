@@ -162,3 +162,8 @@ Added a bounded primary-MBR parser that validates the signature, boot indicators
 ## Milestone 27: read-only GPT partition discovery
 
 Partition discovery now supports a primary GPT in addition to MBR. The GPT reader validates the EFI PART signature, revision, header size and CRC, bounded entry-array geometry and CRC, entry size/count limits, usable-LBA bounds, nonzero unique partition GUIDs, and non-overlapping partition extents. It selects exactly one Linux filesystem partition using the standard Linux filesystem type GUID. DDVM attempts whole-device ext2 first, then the existing MBR Linux partition path, then GPT. GPT backup-header recovery, alternate entry sizes, more than 128 entries, and GPT writes are intentionally unsupported. All disk access remains read-only.
+
+
+## Milestone 28: guest filesystem navigation
+
+The guest console adds `ls` for listing the root directory and `stat` for displaying a metadata-validation result for `/docs/hello.txt`. New DDVM SVC calls provide bounded directory listing and file metadata without exposing host pointers: SVC #6 takes a guest path in r0, writable output buffer in r1, and capacity in r2, returning newline-delimited entry names; SVC #7 takes a guest path in r0 and a writable 20-byte result buffer in r1, returning five little-endian 32-bit fields (inode number, mode, size, link count, and 512-byte block count). Both calls require a mounted ext2 filesystem, NUL-terminated guest paths within 256 bytes, and guest RAM buffers. Directory traversal and metadata access are read-only. Tests exercise root listing, nested file metadata, and the guest shell commands. The ABI remains DDVM-specific; permissions display, sorting, mutation, and ext3/ext4 are not included.

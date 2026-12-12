@@ -24,6 +24,19 @@ static inline int32_t ddvm_file_read(const char *path, void *buffer,
     __asm__ volatile("svc #5" : "+r"(r0) : "r"(r1), "r"(r2), "r"(r3) : "memory", "cc");
     return (int32_t)(uintptr_t)r0;
 }
+static inline int32_t ddvm_dir_list(const char *path, void *buffer, uint32_t capacity) {
+    register const char *r0 __asm__("r0") = path;
+    register void *r1 __asm__("r1") = buffer;
+    register uint32_t r2 __asm__("r2") = capacity;
+    __asm__ volatile("svc #6" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
+static inline int32_t ddvm_file_stat(const char *path, uint32_t metadata[5]) {
+    register const char *r0 __asm__("r0") = path;
+    register uint32_t *r1 __asm__("r1") = metadata;
+    __asm__ volatile("svc #7" : "+r"(r0) : "r"(r1) : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
 static inline int32_t ddvm_disk_read(uint32_t first_sector, void *buffer,
                                      uint32_t sector_count) {
     register uint32_t r0 __asm__("r0") = first_sector;

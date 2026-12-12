@@ -131,3 +131,10 @@ Added an optional host-backed virtual block device with fixed 512-byte sectors. 
 The guest ABI provides SVC #3 for block reads and SVC #4 for block writes. Both calls take the first 512-byte sector in r0, a guest RAM buffer address in r1, and a sector count in r2; success returns the transferred byte count and invalid requests return -1. Transfers are limited to eight sectors (4096 bytes) per call. The host validates the complete guest RAM range and sector range before accessing the caller-owned backing store; the host pointer is never exposed to guest code. The guest runtime exposes `ddvm_disk_read()` and `ddvm_disk_write()`.
 
 The real ARM32 guest test writes a patterned sector, reads it back, checks invalid sector/count/address requests, exits, restarts the guest through machine reset, and verifies that the sector contents persist. This is a DDVM-specific block ABI, not a filesystem, partition parser, USB integration, or media formatter. Guest block calls currently use physical guest RAM addresses and do not translate buffers through the guest MMU.
+
+ 
+## Milestone 23: read-only ext2 filesystem foundation
+
+Added a separate host-side ext2 reader over the existing caller-owned block device. Mounting validates the superblock, supported 1/2/4 KiB block sizes, inode and block counts, group geometry, backing-volume bounds, inode size, and filesystem feature flags. Journaling and unsupported incompatible or read-only-compatible features are rejected; no filesystem metadata is modified. Group descriptors are read through bounded filesystem-block access and their bitmap and inode-table references are checked against the volume. Tests use a synthetic ext2 image and cover valid mounting, descriptor and block reads, bad magic, unsupported features, invalid geometry, short buffers, and volumes larger than the backing device.
+
+This is not yet inode lookup, directory traversal, path resolution, or guest-visible file access; those are reserved for M24.

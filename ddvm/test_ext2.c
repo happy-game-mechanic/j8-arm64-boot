@@ -380,7 +380,7 @@ static void indirect_block_allocation_tests(void){
 static void duplicate_indirect_tree_metadata_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
- tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+4u,(12u+256u+256u*256u+1u)*1024u);
  /* Block 11 is a double-indirect leaf and is illegally reused as a triple-indirect middle node. */
  p32(raw+28u,18u);p32(raw+40u+13u*4u,13u);p32(raw+40u+14u*4u,14u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);
@@ -710,7 +710,7 @@ static void acl_block_cross_inode_alias_tests(void){
 static void duplicate_indirect_tree_data_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
- tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+4u,(12u+256u+256u*256u+1u)*1024u);
  /* Double-indirect and triple-indirect trees must not alias data block 16. */
  p32(raw+28u,14u);p32(raw+40u+13u*4u,13u);p32(raw+40u+14u*4u,14u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);
@@ -729,7 +729,7 @@ static void duplicate_indirect_tree_data_pointer_tests(void){
 static void duplicate_triple_indirect_cross_branch_data_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
- tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+4u,(12u+256u+256u*256u+1u)*1024u);
  /* Triple-indirect root 13 has two middle branches whose leaves alias data block 16. */
  p32(raw+28u,14u);p32(raw+40u+14u*4u,13u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);

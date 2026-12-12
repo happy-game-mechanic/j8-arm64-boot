@@ -65,20 +65,32 @@ static void make_gpt(uint8_t *disk) {
         0x8eu,0x79u,0x3du,0x69u,0xd8u,0x47u,0x7du,0xe4u
     };
     uint8_t *mbr=disk, *header=disk+512u, *entries=disk+2u*512u;
+    uint8_t *backup_entries=disk+(DISK_SECTORS-2u)*512u;
+    uint8_t *backup=disk+(DISK_SECTORS-1u)*512u;
     mbr[510]=0x55u; mbr[511]=0xaau;
     mbr[450]=0xeeu; put32(mbr+454u,1u); put32(mbr+458u,DISK_SECTORS-1u);
     memcpy(header,"EFI PART",8u);
     put32(header+8u,0x00010000u); put32(header+12u,92u);
     put64(header+24u,1u); put64(header+32u,DISK_SECTORS-1u);
-    put64(header+40u,34u); put64(header+48u,DISK_SECTORS-2u);
+    put64(header+40u,34u); put64(header+48u,DISK_SECTORS-3u);
     for(unsigned i=0;i<16u;i++) header[56u+i]=(uint8_t)(0x30u+i);
     put64(header+72u,2u); put32(header+80u,4u); put32(header+84u,128u);
     memcpy(entries,linux_guid,16u);
     for(unsigned i=0;i<16u;i++) entries[16u+i]=(uint8_t)(i+1u);
     put64(entries+32u,GPT_PARTITION_START);
     put64(entries+40u,GPT_PARTITION_START+PARTITION_SECTORS-1u);
+    memcpy(backup_entries,entries,4u*128u);
+    memcpy(backup,"EFI PART",8u);
+    put32(backup+8u,0x00010000u); put32(backup+12u,92u);
+    put64(backup+24u,DISK_SECTORS-1u); put64(backup+32u,1u);
+    put64(backup+40u,34u); put64(backup+48u,DISK_SECTORS-3u);
+    memcpy(backup+56u,header+56u,16u);
+    put64(backup+72u,DISK_SECTORS-2u);
+    put32(backup+80u,4u); put32(backup+84u,128u);
     put32(header+88u,crc32(entries,4u*128u));
+    put32(backup+88u,crc32(backup_entries,4u*128u));
     put32(header+16u,crc32(header,92u));
+    put32(backup+16u,crc32(backup,92u));
 }
 static void verify_partition_mount(bool gpt) {
     uint8_t disk[DISK_SECTORS*512u], fs[FS_BYTES], ram[4096], data[1024];

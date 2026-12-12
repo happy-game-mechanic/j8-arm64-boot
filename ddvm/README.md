@@ -350,3 +350,6 @@ GPT discovery now requires a structurally valid protective MBR before reading th
 ## Milestone 66: GPT backup metadata integrity
 
 GPT discovery now validates the backup header and backup partition-entry array in addition to the primary copies. It checks reciprocal header LBAs, matching disk GUID and usable-LBA geometry, matching entry-array geometry and CRC, backup-array placement, and both backup CRCs. Regression tests cover malformed backup-header fields and corrupted backup entries. All tests use in-memory storage; discovery remains read-only.
+
+
+M66 fixture correction: the machine-storage GPT fixture now includes a mirrored backup entry array and reciprocal backup header, matching the stricter GPT reader.

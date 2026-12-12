@@ -472,3 +472,8 @@ Expanded external-attribute regression coverage for canonical zero-length values
 ## Milestone 96: ext2 POSIX ACL value validation
 
 The external-attribute parser now validates values in the POSIX access-ACL and default-ACL namespaces. ACL values must carry ext2 ACL version 1 and contain a complete sequence of supported short entries (user-object, group-object, mask, other) or ID-bearing named-user/named-group entries. Permission bits outside the three defined rwx bits, unknown entry tags, and truncated ID-bearing entries are rejected. ACL entries with zero-length values are rejected; other extended-attribute namespaces remain opaque and retain the existing generic value-range checks. Regression coverage includes valid empty ACL lists, unsupported versions, unknown tags, truncated named entries, and zero-length ACL values. Filesystem access remains strictly read-only.
+
+
+## Milestone 97: ext2 POSIX ACL entry ordering and uniqueness
+
+POSIX ACL value validation now enforces canonical user-object, named-user, group-object, named-group, mask, and other ordering. Singleton entry tags cannot repeat, named user and group IDs must be strictly increasing, and later entry classes require their preceding base-object entries. Regression coverage rejects out-of-order base entries, duplicate singleton entries, and non-increasing named-user IDs. Existing permission-bit, tag, version, and record-length checks remain in force; filesystem access remains strictly read-only.

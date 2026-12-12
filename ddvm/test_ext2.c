@@ -487,6 +487,24 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;p32(x+36u,0u);p32(x+28u,1u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Canonical ACL ordering rejects group-object before user-object. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,4u);p16(x+94u,7u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Named user IDs must be strictly increasing within their ordered section. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,80u);p32(x+40u,24u);p32(x+80u,1u);
+  p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,9u);
+  p16(x+96u,2u);p16(x+98u,7u);p32(x+100u,9u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* A repeated singleton ACL entry is invalid. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,80u);p32(x+40u,12u);p32(x+80u,1u);
+  p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,1u);p16(x+90u,5u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
 }
 static void acl_block_indirect_alias_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;

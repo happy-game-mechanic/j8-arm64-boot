@@ -336,16 +336,37 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
  return false;
 }
 static bool acl_xattr_value_valid(const uint8_t*value,uint32_t size){
- uint32_t pos=4u;
+ uint32_t pos=4u,seen=0u,previous_user=0u,previous_group=0u;
+ unsigned stage=0u;bool have_user=false,have_group=false,have_previous_user=false,have_previous_group=false;
  if(!value||size<4u||rd32(value)!=1u)return false;
  while(pos<size){
-  uint16_t tag,perm;
+  uint16_t tag,perm;uint32_t id;
   if(size-pos<4u)return false;
   tag=rd16(value+pos);perm=rd16(value+pos+2u);
   if((perm&~7u)!=0u)return false;
   switch(tag){
-   case 1u:case 4u:case 16u:case 32u:pos+=4u;break;
-   case 2u:case 8u:if(size-pos<8u)return false;pos+=8u;break;
+   case 1u:
+    if(stage!=0u||(seen&1u))return false;
+    seen|=1u;have_user=true;stage=1u;pos+=4u;break;
+   case 2u:
+    if(!have_user||stage>1u||size-pos<8u)return false;
+    id=rd32(value+pos+4u);
+    if(have_previous_user&&id<=previous_user)return false;
+    previous_user=id;have_previous_user=true;stage=1u;pos+=8u;break;
+   case 4u:
+    if(!have_user||stage>2u||(seen&2u))return false;
+    seen|=2u;have_group=true;stage=2u;pos+=4u;break;
+   case 8u:
+    if(!have_group||stage>3u||size-pos<8u)return false;
+    id=rd32(value+pos+4u);
+    if(have_previous_group&&id<=previous_group)return false;
+    previous_group=id;have_previous_group=true;stage=3u;pos+=8u;break;
+   case 16u:
+    if(!have_group||stage>4u||(seen&4u))return false;
+    seen|=4u;stage=4u;pos+=4u;break;
+   case 32u:
+    if(!have_group||stage>5u||(seen&8u))return false;
+    seen|=8u;stage=5u;pos+=4u;break;
    default:return false;
   }
  }

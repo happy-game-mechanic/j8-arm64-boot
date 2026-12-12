@@ -2,7 +2,7 @@ CC ?= cc
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
 ARM_CC ?= arm-linux-gnueabihf-gcc
 ARM_OBJDUMP ?= arm-linux-gnueabihf-objdump
-ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv7-a -marm -mfloat-abi=soft
+ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv7-a -marm -mno-movt -mfloat-abi=soft
 ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
 .PHONY: all test guest guest-test clean
 all: test_arm32

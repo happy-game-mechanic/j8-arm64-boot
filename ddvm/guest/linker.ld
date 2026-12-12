@@ -1,14 +1,13 @@
 ENTRY(_start)
 PHDRS
 {
-    text PT_LOAD FLAGS(5);
-    data PT_LOAD FLAGS(6);
+    image PT_LOAD FLAGS(7);
 }
 SECTIONS
 {
     . = 0x1000;
-    .text : { *(.text*) } :text
-    .rodata : { *(.rodata*) } :text
-    .data : { *(.data*) } :data
-    .bss : { *(.bss*) *(COMMON) } :data
+    .text : { *(.text*) } :image
+    .rodata : { *(.rodata*) } :image
+    .data : { *(.data*) } :image
+    .bss : { *(.bss*) *(COMMON) } :image
 }

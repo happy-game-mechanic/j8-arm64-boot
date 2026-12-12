@@ -208,6 +208,24 @@ static void directory_special_entry_count_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
  assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
 }
+static void duplicate_directory_name_tests(void){
+ uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
+ uint32_t ino=0u;size_t written=0u;
+ /* Duplicate the live "sub" name in the root directory. */
+ tree_make(disk,sizeof disk);p16(disk+6u*1024u+28u,12u);
+ p32(disk+6u*1024u+36u,3u);p16(disk+6u*1024u+40u,988u);
+ disk[6u*1024u+42u]=3u;disk[6u*1024u+43u]=2u;memcpy(disk+6u*1024u+44u,"sub",3u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_lookup(&fs,"/sub",&ino));
+ assert(!ddvm_ext2_list_path(&fs,"/",(char*)listing,sizeof listing,&written));
+ /* Duplicate the live "data" name in a nested directory. */
+ tree_make(disk,sizeof disk);p16(disk+7u*1024u+64u,12u);
+ p32(disk+7u*1024u+72u,4u);p16(disk+7u*1024u+76u,952u);
+ disk[7u*1024u+78u]=4u;disk[7u*1024u+79u]=1u;memcpy(disk+7u*1024u+80u,"data",4u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_lookup(&fs,"/sub/data",&ino));
+ assert(!ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
+}
 static void inode_allocation_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;uint32_t number=0u;size_t written=0u;char listing[2048];
  tree_make(disk,sizeof disk);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
@@ -411,6 +429,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

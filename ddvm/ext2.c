@@ -218,6 +218,21 @@ static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remain
  if(name_len_out)*name_len_out=nl;
  return true;
 }
+static bool dir_name_unique(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,uint32_t self,
+                             uint32_t index,uint32_t position,const uint8_t*name,uint8_t length){
+ uint8_t block[4096];
+ for(uint32_t i=0u;i<=index;i++){
+  uint32_t phys,limit=i==index?position:f->block_size;
+  if(!data_block(f,dir,i,&phys)||!phys||!ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
+  for(uint32_t pos=0u;pos<limit;){
+   const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
+   if(!dirent_validate(f,p,f->block_size-pos,self,&child,&nl))return false;
+   if(child&&nl==length&&memcmp(p+8u,name,length)==0)return false;
+   pos+=rd16(p+4u);
+  }
+ }
+ return true;
+}
 static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,uint32_t number,const char*name,size_t len,uint32_t*ino_out){
  uint8_t block[4096];bool found=false;uint32_t match=0u,dot_count=0u,dotdot_count=0u;
  if(!f||!dir||!name||!ino_out||(dir->mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR||
@@ -229,6 +244,7 @@ static bool dir_find(const ddvm_ext2_fs*f,const ddvm_ext2_inode*dir,uint32_t num
   for(uint32_t pos=0u;pos<f->block_size;){
    const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
    if(!dirent_validate(f,p,f->block_size-pos,number,&child,&nl))return false;
+   if(child&&!dir_name_unique(f,dir,number,index,pos,p+8u,nl))return false;
    if(child&&nl==1u&&p[8]=='.'&&++dot_count>1u)return false;
    if(child&&nl==2u&&p[8]=='.'&&p[9]=='.'&&++dotdot_count>1u)return false;
    if(child&&!found&&nl==len&&memcmp(p+8u,name,len)==0){match=child;found=true;}
@@ -328,6 +344,7 @@ bool ddvm_ext2_list_path(const ddvm_ext2_fs*f,const char*path,char*out,size_t ca
   for(uint32_t pos=0u;pos<f->block_size;){
    const uint8_t*p=block+pos;uint32_t child;uint8_t nl;
    if(!dirent_validate(f,p,f->block_size-pos,number,&child,&nl))return false;
+   if(child&&!dir_name_unique(f,&dir,number,index,pos,p+8u,nl))return false;
    if(child&&nl==1u&&p[8]=='.'&&++dot_count>1u)return false;
    if(child&&nl==2u&&p[8]=='.'&&p[9]=='.'&&++dotdot_count>1u)return false;
    if(child){

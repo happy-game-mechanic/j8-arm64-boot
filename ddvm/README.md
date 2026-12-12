@@ -254,3 +254,8 @@ Directory-entry validation now checks special `.` and `..` relationships while s
 ## Milestone 46: ext2 mandatory directory-entry validation
 
 Directory scans now require exactly one live `.` entry and exactly one live `..` entry. Missing or duplicate special entries cause both path lookup and directory listing to fail, while deleted entries (inode zero) do not count. The checks run across the complete directory scan and preserve the read-only filesystem contract. Regression tests cover missing `.` and `..` entries and a duplicate live `.` entry.
+
+
+## Milestone 47: ext2 duplicate directory-name detection
+
+Directory scans now reject duplicate live names within the same directory. The check is applied during both path lookup and directory listing, including entries later in the directory so an earlier match cannot hide an ambiguous name. Deleted entries (inode zero) do not participate. Regression tests cover duplicate names in the root and a nested directory. Filesystem access remains read-only.

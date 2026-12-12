@@ -401,3 +401,8 @@ Inode reads now validate the ext2 inode flag word before interpreting the classi
 ## Milestone 77: ext2 directory link-count consistency
 
 Directory scans now count immediate child directories and require the directory inode link count to equal two plus that count, accounting for the mandatory `.` and `..` links. The invariant is enforced by both path lookup and directory listing, including nested directories. Regression tests cover valid root and nested counts plus independently understated and overstated root and nested counts. Synthetic fixtures now encode the correct root link count when child directories are present. The filesystem remains strictly read-only.
+
+
+## Milestone 78: ext2 directory parent-reference consistency
+
+When scanning a parent directory, DDVM now verifies that every immediate child directory begins with valid `.` and `..` entries and that the child's `..` entry points back to the directory containing it. This check is shared by path lookup and directory listing, so a nested directory with a structurally valid but incorrect parent reference cannot be exposed. Regression tests retain valid nested traversal/listing and reject a child directory whose parent entry incorrectly points to itself. The filesystem remains strictly read-only.

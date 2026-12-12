@@ -388,6 +388,31 @@ static void inode_lifetime_metadata_tests(void){
   assert(written==0u);
  }
 }
+static void inode_flag_validation_tests(void){
+ uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
+ ddvm_ext2_inode inode;uint32_t number=0u;size_t written=0u;
+ /* Flags that do not change the classic i_block mapping remain readable. */
+ tree_make(disk,sizeof disk);p32(disk+5u*1024u+3u*128u+32u,0x000004fbu);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ assert(ddvm_ext2_lookup(&fs,"/sub/data",&number)&&number==4u);
+ /* Directory-only synchronization and top-directory hints are harmless. */
+ tree_make(disk,sizeof disk);p32(disk+5u*1024u+2u*128u+32u,0x00030000u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,3u,&inode));
+ /* Compression, indexed/alternate mappings, and unknown flags are unsupported. */
+ const uint32_t bad[]={0x00000004u,0x00000200u,0x00000800u,0x00001000u,
+  0x00002000u,0x00004000u,0x00008000u,0x00040000u,0x00080000u,
+  0x00200000u,0x00400000u,0x80000000u,0x40000000u};
+ for(size_t i=0u;i<sizeof(bad)/sizeof(bad[0]);i++){
+  tree_make(disk,sizeof disk);p32(disk+5u*1024u+3u*128u+32u,bad[i]);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+  assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
+  assert(!ddvm_ext2_list_path(&fs,"/sub",(char*)listing,sizeof listing,&written));
+  assert(written==0u);
+ }
+}
 static void directory_inode_consistency_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  uint32_t ino=0u;size_t written=0u;
@@ -719,6 +744,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

@@ -7,6 +7,7 @@
 #define COMPAT_DIR_INDEX 0x0020u
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0003u
+#define INODE_FLAGS_SUPPORTED 0x000304fbu
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
@@ -190,7 +191,8 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  const uint8_t*p=block+off;memset(out,0,sizeof(*out));
  out->mode=rd16(p);out->size=rd32(p+4);out->links_count=rd16(p+26);out->blocks_512=rd32(p+28);
  for(unsigned i=0;i<15u;i++)out->block[i]=rd32(p+40u+i*4u);
- if(out->links_count==0u||rd32(p+20u)!=0u)return false;
+ if(out->links_count==0u||rd32(p+20u)!=0u||
+    (rd32(p+32u)&~INODE_FLAGS_SUPPORTED)!=0u)return false;
  uint16_t type=(uint16_t)(out->mode&DDVM_EXT2_MODE_TYPE);
  if(type==DDVM_EXT2_MODE_DIR&&out->links_count<2u)return false;
  if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;

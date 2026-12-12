@@ -379,3 +379,8 @@ Mount now rejects block-group block bitmaps, inode bitmaps, and inode-table exte
 ## Milestone 72: ext2 directory link-count integrity
 
 Inode validation now rejects directory inodes whose link count is below two. A directory must account for its own `.` entry and its parent `..` entry; lower values indicate inconsistent inode metadata. The check is applied to root and nested directories whenever they are read. Regression tests cover malformed root and nested directory link counts and retain valid two-link directories. The filesystem remains strictly read-only.
+
+
+## Milestone 73: ext2 inode flag compatibility
+
+Inode reads now validate the ext2 inode flag word before interpreting the classic direct/indirect block map. Known flags that do not alter block mapping remain accepted, including ordinary access/immutability hints, the no-compression hint, and directory synchronization/top-directory hints. Compression-related flags, indexed-directory flags, alternate block-mapping features, and unknown flag bits are rejected rather than being misread as classic block pointers. Regression tests cover accepted file and directory flags plus malformed/unsupported flags through direct inode reads, path lookup, and directory listing. The filesystem remains strictly read-only.

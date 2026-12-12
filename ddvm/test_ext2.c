@@ -61,9 +61,9 @@ static void edge_slow(uint8_t *disk,uint32_t ino,const uint8_t *target,size_t n,
  edge_inode(disk,ino,DDVM_EXT2_MODE_SYMLINK|0777u,(uint32_t)n,2u,block,0u);
  memcpy(disk+(size_t)block*1024u,target,n);
 }
-static void edge_dirent(uint8_t *dir,size_t *pos,uint32_t ino,const char *name,uint16_t rec){
+static void edge_dirent(uint8_t *dir,size_t *pos,uint32_t ino,const char *name,uint8_t type,uint16_t rec){
  size_t n=strlen(name);p32(dir+*pos,ino);p16(dir+*pos+4u,rec);
- dir[*pos+6u]=(uint8_t)n;dir[*pos+7u]=2u;memcpy(dir+*pos+8u,name,n);*pos+=rec;
+ dir[*pos+6u]=(uint8_t)n;dir[*pos+7u]=type;memcpy(dir+*pos+8u,name,n);*pos+=rec;
 }
 static void symlink_edge_tests(void){
  static const char payload[]="nested ext2 payload";
@@ -87,16 +87,16 @@ static void symlink_edge_tests(void){
  edge_inode(disk,15u,DDVM_EXT2_MODE_SYMLINK|0777u,0u,0u,0u,0u);edge_fast(disk,16u,"sub");
  memcpy(disk+10u*1024u,payload,19u);memset(disk+11u*1024u,65u,1024u);memset(disk+12u*1024u,66u,1024u);
  uint8_t *root=disk+8u*1024u;size_t pos=0u;
- edge_dirent(root,&pos,2u,".",12u);edge_dirent(root,&pos,2u,"..",12u);
- edge_dirent(root,&pos,3u,"sub",12u);edge_dirent(root,&pos,16u,"subdir",(uint16_t)(1024u-pos));
+ edge_dirent(root,&pos,2u,".",2u,12u);edge_dirent(root,&pos,2u,"..",2u,12u);
+ edge_dirent(root,&pos,3u,"sub",2u,12u);edge_dirent(root,&pos,16u,"subdir",7u,(uint16_t)(1024u-pos));
  uint8_t *sub=disk+9u*1024u;pos=0u;
- edge_dirent(sub,&pos,3u,".",12u);edge_dirent(sub,&pos,2u,"..",12u);
- edge_dirent(sub,&pos,4u,"data",12u);edge_dirent(sub,&pos,5u,"big",12u);
- edge_dirent(sub,&pos,6u,"rel",12u);edge_dirent(sub,&pos,7u,"abs",12u);
- edge_dirent(sub,&pos,8u,"relslow",16u);edge_dirent(sub,&pos,9u,"absslow",16u);
- edge_dirent(sub,&pos,10u,"chain1",16u);edge_dirent(sub,&pos,11u,"chain2",16u);
- edge_dirent(sub,&pos,12u,"loop1",16u);edge_dirent(sub,&pos,13u,"loop2",16u);
- edge_dirent(sub,&pos,14u,"badnul",16u);edge_dirent(sub,&pos,15u,"empty",(uint16_t)(1024u-pos));
+ edge_dirent(sub,&pos,3u,".",2u,12u);edge_dirent(sub,&pos,2u,"..",2u,12u);
+ edge_dirent(sub,&pos,4u,"data",1u,12u);edge_dirent(sub,&pos,5u,"big",1u,12u);
+ edge_dirent(sub,&pos,6u,"rel",7u,12u);edge_dirent(sub,&pos,7u,"abs",7u,12u);
+ edge_dirent(sub,&pos,8u,"relslow",7u,16u);edge_dirent(sub,&pos,9u,"absslow",7u,16u);
+ edge_dirent(sub,&pos,10u,"chain1",7u,16u);edge_dirent(sub,&pos,11u,"chain2",7u,16u);
+ edge_dirent(sub,&pos,12u,"loop1",7u,16u);edge_dirent(sub,&pos,13u,"loop2",7u,16u);
+ edge_dirent(sub,&pos,14u,"badnul",7u,16u);edge_dirent(sub,&pos,15u,"empty",7u,(uint16_t)(1024u-pos));
  disk[15u*1024u]='d';disk[15u*1024u+1u]=0u;disk[15u*1024u+2u]='a';
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);assert(ddvm_ext2_mount(&fs,&dev));
  uint32_t ino=0u;char out[64]={0};size_t got=0u;

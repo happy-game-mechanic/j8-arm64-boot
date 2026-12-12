@@ -382,7 +382,7 @@ static void acl_block_filesystem_metadata_alias_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* An ordinary allocated data block remains a valid ACL target. */
- p32(raw+104u,13u);mark_block(disk,13u);
+ p32(raw+104u,13u);mark_block(disk,13u);p32(raw+28u,4u);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
 }

@@ -406,3 +406,8 @@ Directory scans now count immediate child directories and require the directory 
 ## Milestone 78: ext2 directory parent-reference consistency
 
 When scanning a parent directory, DDVM now verifies that every immediate child directory begins with valid `.` and `..` entries and that the child's `..` entry points back to the directory containing it. This check is shared by path lookup and directory listing, so a nested directory with a structurally valid but incorrect parent reference cannot be exposed. Regression tests retain valid nested traversal/listing and reject a child directory whose parent entry incorrectly points to itself. The filesystem remains strictly read-only.
+
+
+## Milestone 79: ext2 directory inode uniqueness
+
+A directory inode may appear under only one live non-special name in its parent directory. Directory scans now reject a second entry that references an already-seen child directory inode, while preserving legitimate regular-file hard links. The check is enforced during path lookup and directory listing. Regression coverage constructs two distinct names for the same child directory inode and verifies both operations reject the malformed parent. The filesystem remains strictly read-only.

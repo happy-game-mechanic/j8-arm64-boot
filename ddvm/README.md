@@ -421,3 +421,8 @@ The ext2 bad-blocks inode (inode 1) is reserved filesystem metadata and must nev
 ## Milestone 81: ext2 duplicate direct-block pointer rejection
 
 Inode validation now rejects repeated nonzero direct data-block pointers within a single inode, including pointers beyond EOF. This prevents a malformed inode from aliasing one physical block at multiple logical offsets even when its `i_blocks` sector count is adjusted to match the repeated references. Regression coverage uses an allocated block referenced by two direct pointers with internally consistent sector accounting and verifies direct inode reads, path lookup, and directory listing reject it. The filesystem remains strictly read-only.
+
+
+## Milestone 82: ext2 duplicate indirect sibling-pointer rejection
+
+Indirect-block validation now rejects repeated nonzero child pointers within the same pointer block. This covers duplicate data-block references in single-indirect trees and duplicate metadata/data references at deeper levels, while retaining valid sparse entries. Regression coverage creates a single-indirect block with the same allocated data block in two entries and verifies inode validation rejects it even with matching sector accounting. The filesystem remains strictly read-only.

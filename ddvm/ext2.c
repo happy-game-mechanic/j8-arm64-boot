@@ -261,6 +261,7 @@ static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned 
  for(uint32_t i=0u;i<f->block_size/4u;i++){
   uint32_t child=rd32(raw+i*4u);
   if(!child)continue;
+  for(uint32_t j=0u;j<i;j++)if(rd32(raw+j*4u)==child)return false;
   if(*budget==0u||child>=f->block_count||!block_allocated(f,child))return false;
   for(unsigned j=0u;j<=level;j++)if(ancestors[j]==child)return false;
   --*budget;

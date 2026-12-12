@@ -345,3 +345,8 @@ Expanded partition-parser tests to cover GPT primary-header invariants independe
 ## Milestone 65: GPT protective-MBR validation
 
 GPT discovery now requires a structurally valid protective MBR before reading the primary GPT header: a valid MBR signature, one non-bootable 0xEE entry beginning at LBA 1 with a sector count matching the disk extent (saturated to the MBR 32-bit limit), and no additional hybrid entries. This deliberately rejects hybrid MBR layouts rather than guessing which partition map is authoritative. Regression tests cover a missing signature, missing protective type, incorrect start/count, bootable protective entry, and hybrid entry. Discovery remains read-only.
+
+
+## Milestone 66: GPT backup metadata integrity
+
+GPT discovery now validates the backup header and backup partition-entry array in addition to the primary copies. It checks reciprocal header LBAs, matching disk GUID and usable-LBA geometry, matching entry-array geometry and CRC, backup-array placement, and both backup CRCs. Regression tests cover malformed backup-header fields and corrupted backup entries. All tests use in-memory storage; discovery remains read-only.

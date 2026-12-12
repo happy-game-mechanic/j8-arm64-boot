@@ -17,22 +17,33 @@ static uint32_t crc32(const uint8_t *p,size_t n) {
 }
 static void make_gpt(uint8_t *disk) {
     uint8_t *h=disk+512u, *e=disk+2u*512u;
+    uint8_t *backup_entries=disk+126u*512u, *backup=disk+127u*512u;
     static const uint8_t guid[16]={0xafu,0x3du,0xc6u,0x0fu,0x83u,0x84u,0x72u,0x47u,0x8eu,0x79u,0x3du,0x69u,0xd8u,0x47u,0x7du,0xe4u};
     memset(disk,0,128u*512u); disk[510]=0x55u; disk[511]=0xaau;
     mbr_entry(disk,0,0xeeu,1u,127u);
     memcpy(h,"EFI PART",8u); put32(h+8u,0x00010000u); put32(h+12u,92u);
-    put64(h+24u,1u); put64(h+32u,127u); put64(h+40u,34u); put64(h+48u,126u);
+    put64(h+24u,1u); put64(h+32u,127u); put64(h+40u,34u); put64(h+48u,125u);
     for(unsigned i=0;i<16u;i++) h[56u+i]=(uint8_t)(0xa0u+i);
     put64(h+72u,2u); put32(h+80u,4u); put32(h+84u,128u);
     memcpy(e,guid,16u); for(unsigned i=0;i<16u;i++) e[16u+i]=(uint8_t)(i+1u);
     put64(e+32u,40u); put64(e+40u,79u);
-    put32(h+88u,crc32(e,4u*128u)); put32(h+16u,crc32(h,92u));
+    memcpy(backup_entries,e,4u*128u);
+    memcpy(backup,"EFI PART",8u); put32(backup+8u,0x00010000u); put32(backup+12u,92u);
+    put64(backup+24u,127u); put64(backup+32u,1u);
+    put64(backup+40u,34u); put64(backup+48u,125u);
+    memcpy(backup+56u,h+56u,16u); put64(backup+72u,126u);
+    put32(backup+80u,4u); put32(backup+84u,128u);
+    put32(h+88u,crc32(e,4u*128u)); put32(backup+88u,crc32(backup_entries,4u*128u));
+    put32(h+16u,crc32(h,92u)); put32(backup+16u,crc32(backup,92u));
 }
 static void refresh_gpt_crc(uint8_t *disk) {
     uint8_t *h=disk+512u, *e=disk+2u*512u;
+    uint8_t *backup_entries=disk+126u*512u, *backup=disk+127u*512u;
+    memcpy(backup_entries,e,4u*128u);
     put32(h+88u,crc32(e,4u*128u));
-    put32(h+16u,0u);
-    put32(h+16u,crc32(h,92u));
+    put32(backup+88u,crc32(backup_entries,4u*128u));
+    put32(h+16u,0u); put32(h+16u,crc32(h,92u));
+    put32(backup+16u,0u); put32(backup+16u,crc32(backup,92u));
 }
 
 static void refresh_header_crc(uint8_t *disk) {
@@ -81,6 +92,29 @@ static void gpt_protective_mbr_tests(ddvm_block_device *d,uint8_t *disk,
     REJECT_MBR_CHANGE(mbr[446u] = 0x80u);
     REJECT_MBR_CHANGE(mbr_entry(mbr,1u,0x83u,40u,20u));
 #undef REJECT_MBR_CHANGE
+}
+
+static void gpt_backup_header_tests(ddvm_block_device *d,uint8_t *disk,
+                                      uint32_t *first,uint32_t *count) {
+    uint8_t *h=disk+127u*512u;
+    uint8_t *entries=disk+126u*512u;
+#define REJECT_BACKUP_CHANGE(statement) do { \
+    make_gpt(disk); statement; \
+    assert(!ddvm_gpt_find_linux_partition(d,first,count)); \
+} while (0)
+    REJECT_BACKUP_CHANGE(h[0] = 0u);
+    REJECT_BACKUP_CHANGE(put64(h+24u,126u));
+    REJECT_BACKUP_CHANGE(put64(h+32u,2u));
+    REJECT_BACKUP_CHANGE(put64(h+40u,35u));
+    REJECT_BACKUP_CHANGE(put64(h+48u,124u));
+    REJECT_BACKUP_CHANGE(h[56u] ^= 1u);
+    REJECT_BACKUP_CHANGE(put64(h+72u,125u));
+    REJECT_BACKUP_CHANGE(put32(h+80u,3u));
+    REJECT_BACKUP_CHANGE(put32(h+84u,256u));
+    REJECT_BACKUP_CHANGE(put32(h+88u,0u));
+    REJECT_BACKUP_CHANGE(put32(h+20u,1u));
+    REJECT_BACKUP_CHANGE(entries[0] ^= 1u);
+#undef REJECT_BACKUP_CHANGE
 }
 
 static void gpt_integrity_tests(ddvm_block_device *d,uint8_t *disk,
@@ -134,6 +168,7 @@ int main(void) {
     put32(disk+512u+16u,crc32(disk+512u,92u));
     assert(!ddvm_gpt_find_linux_partition(&d,&first,&count));
     gpt_integrity_tests(&d,disk,&first,&count);
+    gpt_backup_header_tests(&d,disk,&first,&count);
     gpt_header_integrity_tests(&d,disk,&first,&count);
     puts("DDVM MBR/GPT partition tests passed"); return 0;
 }

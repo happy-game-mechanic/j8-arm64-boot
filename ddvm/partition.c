@@ -87,6 +87,52 @@ static bool protective_mbr_valid(const ddvm_block_device *d) {
     return true;
 }
 
+
+static bool backup_gpt_valid(const ddvm_block_device *d, uint64_t backup_lba,
+                             uint64_t first_usable, uint64_t last_usable,
+                             const uint8_t *disk_guid, uint32_t entry_count,
+                             uint32_t entry_size, uint32_t expected_entries_crc,
+                             uint64_t array_bytes, uint64_t array_sectors) {
+    uint8_t header[DDVM_BLOCK_SECTOR_SIZE], copy[DDVM_BLOCK_SECTOR_SIZE];
+    uint8_t sector[DDVM_BLOCK_SECTOR_SIZE];
+    if (backup_lba >= d->sector_count ||
+        !ddvm_block_read(d, (uint32_t)backup_lba, 1u, header) ||
+        memcmp(header, "EFI PART", 8u) != 0)
+        return false;
+    const uint32_t size = le32(header + 12u);
+    if (le32(header + 8u) != 0x00010000u || size < 92u ||
+        size > DDVM_BLOCK_SECTOR_SIZE || le32(header + 20u) != 0u ||
+        le64(header + 24u) != backup_lba || le64(header + 32u) != 1u ||
+        le64(header + 40u) != first_usable ||
+        le64(header + 48u) != last_usable ||
+        memcmp(header + 56u, disk_guid, 16u) != 0 ||
+        le32(header + 80u) != entry_count ||
+        le32(header + 84u) != entry_size ||
+        le32(header + 88u) != expected_entries_crc)
+        return false;
+    const uint64_t entries_lba = le64(header + 72u);
+    if (entries_lba <= last_usable ||
+        entries_lba > UINT64_MAX - array_sectors ||
+        entries_lba + array_sectors != backup_lba)
+        return false;
+    memcpy(copy, header, sizeof(copy));
+    memset(copy + 16u, 0, 4u);
+    if ((crc32_update(0xffffffffu, copy, size) ^ 0xffffffffu) != le32(header + 16u))
+        return false;
+    uint32_t crc = 0xffffffffu;
+    uint64_t remaining = array_bytes;
+    for (uint64_t i = 0; i < array_sectors; ++i) {
+        if (entries_lba + i >= d->sector_count ||
+            !ddvm_block_read(d, (uint32_t)(entries_lba + i), 1u, sector))
+            return false;
+        const size_t take = remaining < DDVM_BLOCK_SECTOR_SIZE
+                          ? (size_t)remaining : DDVM_BLOCK_SECTOR_SIZE;
+        crc = crc32_update(crc, sector, take);
+        remaining -= take;
+    }
+    return remaining == 0u && (crc ^ 0xffffffffu) == expected_entries_crc;
+}
+
 bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
                                    uint32_t *first_out, uint32_t *count_out) {
     static const uint8_t linux_fs_guid[16] = {
@@ -151,7 +197,10 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
         entries_crc = crc32_update(entries_crc, sector, take);
         remaining -= take;
     }
-    if ((entries_crc ^ 0xffffffffu) != expected_entries_crc)
+    if ((entries_crc ^ 0xffffffffu) != expected_entries_crc ||
+        !backup_gpt_valid(d, backup_lba, first_usable, last_usable,
+                          header + 56u, entry_count, entry_size,
+                          expected_entries_crc, array_bytes, array_sectors))
         return false;
     for (uint32_t i = 0; i < entry_count; ++i) {
         const uint64_t byte_offset = (uint64_t)i * entry_size;

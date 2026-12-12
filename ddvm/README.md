@@ -381,6 +381,10 @@ Mount now rejects block-group block bitmaps, inode bitmaps, and inode-table exte
 Inode validation now rejects directory inodes whose link count is below two. A directory must account for its own `.` entry and its parent `..` entry; lower values indicate inconsistent inode metadata. The check is applied to root and nested directories whenever they are read. Regression tests cover malformed root and nested directory link counts and retain valid two-link directories. The filesystem remains strictly read-only.
 
 
+## Milestone 75: ext2 directory data-block completeness
+
+Directory inode validation now verifies that every logical block covered by the directory size resolves to a nonzero, allocated physical block. This check is performed when the inode is read, rather than waiting for a particular path scan, and the logical-block count is bounded by the filesystem block count. Regression tests reject missing root and nested directory data blocks through direct inode reads and path lookup. The filesystem remains strictly read-only.
+
 ## Milestone 74: ext2 directory inode size integrity
 
 Directory inode reads now reject zero-length directories and directory sizes that are not exact multiples of the filesystem block size. This invariant is checked before directory traversal, so malformed root and nested directory metadata cannot be exposed through lookup or listing. Regression tests cover valid root and nested directory sizes, a zero-length root directory, and a misaligned nested directory size. The filesystem remains strictly read-only.

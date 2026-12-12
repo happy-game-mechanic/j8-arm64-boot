@@ -9,6 +9,8 @@
 #define RO_SUPPORTED 0x0003u
 #define INODE_FLAGS_SUPPORTED 0x000304fbu
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
+static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t logical,uint32_t*out);
+
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
@@ -196,6 +198,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  uint16_t type=(uint16_t)(out->mode&DDVM_EXT2_MODE_TYPE);
  if(type==DDVM_EXT2_MODE_DIR&&out->links_count<2u)return false;
  if(type==DDVM_EXT2_MODE_DIR&&(!out->size||out->size%f->block_size))return false;
+ if(type==DDVM_EXT2_MODE_DIR&&out->size/f->block_size>f->block_count)return false;
  if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;
  if(type!=DDVM_EXT2_MODE_REG&&type!=DDVM_EXT2_MODE_DIR&&
     !(type==DDVM_EXT2_MODE_SYMLINK&&out->size<=4096u))return false;
@@ -222,6 +225,12 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
   }
   uint64_t sectors=allocated*(f->block_size/512u);
   if((out->blocks_512%(f->block_size/512u))!=0u||sectors>out->blocks_512)return false;
+  if(type==DDVM_EXT2_MODE_DIR){
+   for(uint32_t logical=0u;logical<out->size/f->block_size;logical++){
+    uint32_t phys;
+    if(!data_block(f,out,logical,&phys)||!phys)return false;
+   }
+  }
  }
  return true;
 }

@@ -6,7 +6,7 @@
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0007u
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
-static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated);
+static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -98,13 +98,20 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
    if(out->block[i]>=f->block_count||!block_allocated(f,out->block[i]))return false;
    ++allocated;
   }
-  for(unsigned i=12u;i<15u;i++)
+  for(unsigned i=12u;i<15u;i++){
    if(out->block[i]&&(out->block[i]>=f->block_count||!block_allocated(f,out->block[i])))return false;
-  if((out->block[12]&&!validate_indirect_tree(f,out->block[12],1u,&budget,&allocated))||
-     (out->block[13]&&!validate_indirect_tree(f,out->block[13],2u,&budget,&allocated))||
-     (out->block[14]&&!validate_indirect_tree(f,out->block[14],3u,&budget,&allocated)))return false;
+   for(unsigned j=0u;j<i;j++)if(out->block[i]&&out->block[i]==out->block[j])return false;
+  }
+  uint32_t ancestors[3]={0u,0u,0u};
+  if((out->block[12]&&!validate_indirect_tree(f,out->block[12],1u,&budget,&allocated,ancestors,0u))||
+     (out->block[13]&&!validate_indirect_tree(f,out->block[13],2u,&budget,&allocated,ancestors,0u))||
+     (out->block[14]&&!validate_indirect_tree(f,out->block[14],3u,&budget,&allocated,ancestors,0u)))return false;
   uint32_t acl_block=rd32(p+104u);
-  if(acl_block){if(!block_allocated(f,acl_block))return false;++allocated;}
+  if(acl_block){
+   if(!block_allocated(f,acl_block))return false;
+   for(unsigned i=0u;i<15u;i++)if(out->block[i]==acl_block)return false;
+   ++allocated;
+  }
   uint64_t sectors=allocated*(f->block_size/512u);
   if((out->blocks_512%(f->block_size/512u))!=0u||sectors>out->blocks_512)return false;
  }
@@ -125,19 +132,21 @@ static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
 static bool read_pointer_block(const ddvm_ext2_fs*f,uint32_t block,uint32_t*ptrs){
  return block_allocated(f,block)&&ddvm_ext2_read_block(f,block,ptrs,f->block_size);
 }
-static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated){
+static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level){
  uint8_t raw[4096];
- if(!f||!budget||!allocated||depth==0u||depth>3u||!block_allocated(f,block)||
-    !ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
+ if(!f||!budget||!allocated||!ancestors||depth==0u||depth>3u||level>=3u||!block_allocated(f,block))return false;
+ for(unsigned i=0u;i<level;i++)if(ancestors[i]==block)return false;
+ ancestors[level]=block;
+ if(!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
  ++*allocated;
  for(uint32_t i=0u;i<f->block_size/4u;i++){
   uint32_t child=rd32(raw+i*4u);
   if(!child)continue;
   if(*budget==0u||child>=f->block_count||!block_allocated(f,child))return false;
+  for(unsigned j=0u;j<=level;j++)if(ancestors[j]==child)return false;
   --*budget;
-  if(depth>1u){
-   if(!validate_indirect_tree(f,child,depth-1u,budget,allocated))return false;
-  }else ++*allocated;
+  if(depth>1u){if(!validate_indirect_tree(f,child,depth-1u,budget,allocated,ancestors,level+1u))return false;}
+  else ++*allocated;
  }
  return true;
 }

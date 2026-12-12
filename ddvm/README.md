@@ -240,3 +240,7 @@ Inode validation now walks every nonzero entry in each single-, double-, and tri
 ## Milestone 43: ext2 inode block-accounting integrity
 
 Inode validation now checks that i_blocks is aligned to the filesystem's 512-byte sector units and does not under-report the blocks referenced by the inode. Accounting includes direct data blocks, all levels of indirect pointer metadata and data blocks, and an allocated external extended-attribute block when present. Sparse pointers contribute no blocks, and fast symlinks retain their inline-data exception. The check deliberately permits additional reported sectors so supported filesystem extensions or reserved accounting are not rejected solely for an over-count. Regression tests cover missing direct-block accounting, sector misalignment, missing indirect metadata/data accounting, sparse files, and fast symlinks. The filesystem remains read-only.
+
+## Milestone 44: ext2 indirect-pointer cycle and alias detection
+
+Indirect-tree validation tracks active pointer-block ancestry and rejects child pointers that refer back to an ancestor, preventing self-referential and multi-level pointer cycles. Inode validation also rejects duplicate indirect roots, direct-data/indirect-root aliases, and external extended-attribute blocks that alias an inode data or pointer root. Traversal remains bounded by filesystem block count, sparse zero pointers remain valid, and on-disk data is never modified. Regression tests cover a double-indirect self-cycle and a direct/indirect root alias.

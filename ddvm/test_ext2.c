@@ -213,6 +213,17 @@ static void indirect_block_allocation_tests(void){
  disk[3u*1024u+((12u-1u)/8u)]&=(uint8_t)~(1u<<((12u-1u)%8u));
  assert(!ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
 }
+static void indirect_pointer_cycle_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;uint8_t *raw;
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ p32(raw+28u,6u);p32(raw+40u+13u*4u,11u);mark_block(disk,11u);p32(disk+11u*1024u,11u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ p32(raw+28u,4u);p32(raw+40u,11u);p32(raw+40u+12u*4u,11u);mark_block(disk,11u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+}
 static void inode_block_accounting_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
@@ -360,6 +371,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();
+ symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

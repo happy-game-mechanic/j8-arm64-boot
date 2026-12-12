@@ -23,6 +23,7 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
  uint64_t group_start=(uint64_t)f->first_data_block+(uint64_t)g*f->blocks_per_group;
  uint64_t group_end=group_start+f->blocks_per_group;
  uint64_t inode_first=(uint64_t)g*f->inodes_per_group;
+ if(inode_first>=f->inode_count)return false;
  uint64_t group_inodes=f->inode_count-inode_first;
  uint64_t table_bytes,table_blocks,table_end;
  if(group_end>f->block_count)group_end=f->block_count;

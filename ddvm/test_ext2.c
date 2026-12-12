@@ -208,7 +208,7 @@ int main(void){
  image_make(disk,sizeof disk,1024u);p32(disk+1024u+4u,0xffffffffu);assert(!ddvm_ext2_mount(&f,&d));
  image_make(disk,sizeof disk,1024u);p32(disk+1024u+76u,2u);assert(!ddvm_ext2_mount(&f,&d));
  image_make(disk,sizeof disk,1024u);p32(disk+2048u+4u,3u);assert(!ddvm_ext2_mount(&f,&d));
- image_make(disk,sizeof disk,1024u);p32(disk+2048u+8u,62u);assert(!ddvm_ext2_mount(&f,&d));
+ image_make(disk,sizeof disk,1024u);p32(disk+2048u+8u,63u);assert(!ddvm_ext2_mount(&f,&d));
  image_make(disk,sizeof disk,1024u);p32(disk+2048u+8u,4u);assert(!ddvm_ext2_mount(&f,&d));
  image_make(disk,sizeof disk,1024u);tree_make(disk,sizeof disk);
  assert(ddvm_block_device_init(&d,disk,sizeof disk));memset(&f,0,sizeof f);assert(ddvm_ext2_mount(&f,&d));

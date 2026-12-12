@@ -663,7 +663,7 @@ static void test_machine_flat_image_loader(void) {
     assert(machine.running && !machine.cpu.halted && machine.cpu.r[15] == 0x1100u);
     ddvm_machine_stop(&machine);
 
-    const uint8_t bad_instruction[] = {0xf0u, 0x00u, 0xf0u, 0xe7u}; /* A32 UDF */
+    const uint8_t bad_instruction[] = {0x10u, 0x0eu, 0x00u, 0xeeu}; /* Unsupported CP14 instruction */
     assert(ddvm_machine_load_flat_image(&machine, bad_instruction,
                                          sizeof(bad_instruction), 0x1200u, 0u));
     assert(ddvm_machine_start(&machine));

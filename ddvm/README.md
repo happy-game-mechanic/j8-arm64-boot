@@ -287,3 +287,8 @@ Mount now verifies the block-allocation bitmap for every group descriptor. Each 
 ## Milestone 53: ext2 block and inode bitmap padding validation
 
 Mount now validates the unused tail bits in every block-group allocation bitmap. Bits beyond the actual block or inode count in a group's final partial range must be set, as required for ext2 bitmap padding; otherwise the filesystem could expose out-of-range blocks or inodes as allocatable. Regression tests reject independently cleared block-bitmap and inode-bitmap padding bits, and synthetic fixtures mark their reserved padding correctly. The filesystem remains read-only.
+
+
+## Milestone 54: ext2 reserved-block and primary metadata integrity
+
+Mount now verifies that the superblock's reserved-block count cannot exceed the filesystem's usable block capacity (`block_count - first_data_block`); reserved blocks remain part of ext2's free-block pool and are not incorrectly treated as already allocated. It also checks the group-zero block bitmap for the primary superblock block and every block occupied by the primary group-descriptor table, rejecting images that mark either metadata region free. Synthetic ext2 fixtures now mark these primary metadata blocks allocated. Regression tests cover the maximum usable-capacity boundary for the reserved-block count, an impossible count, and independently cleared superblock and descriptor-table allocation bits. The reader remains strictly read-only; backup-superblock placement and reserved-GDT layouts are not inferred or modified.

@@ -46,6 +46,7 @@ static void make_ext2_fixture(uint8_t*d){
  put32(s+76u,1u);put32(s+84u,11u);put16(s+88u,128u);put32(s+96u,2u);
  put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,20u);put16(g+14u,12u);put16(g+16u,1u);
  for(uint32_t block=3u;block<=8u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
+ for(uint32_t block=1u;block<=2u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t ino=2u;ino<=4u;ino++){uint32_t bit=ino-1u;d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t bit=31u;bit<bs*8u;bit++)d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  for(uint32_t bit=16u;bit<bs*8u;bit++)d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));

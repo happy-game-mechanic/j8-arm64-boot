@@ -58,6 +58,17 @@ static bool group_bitmap_padding_valid(const ddvm_ext2_fs*f,uint32_t group,const
  return bitmap_tail_allocated(f,gd->block_bitmap,(uint32_t)blocks)&&
         bitmap_tail_allocated(f,gd->inode_bitmap,(uint32_t)inodes);
 }
+static bool primary_metadata_allocated(const ddvm_ext2_fs*f,uint64_t descriptor_blocks,const ddvm_ext2_group*gd){
+ uint8_t bitmap[4096];uint64_t start=f->first_data_block;
+ uint64_t metadata_blocks=1u+descriptor_blocks;
+ if(!ddvm_ext2_read_block(f,gd->block_bitmap,bitmap,sizeof(bitmap)))return false;
+ for(uint64_t i=0u;i<metadata_blocks;i++){
+  uint64_t block=start+i,bit=block-start;
+  if(block>=f->block_count||bit>=f->block_size*8u||
+     !(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
+ }
+ return true;
+}
 static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const ddvm_ext2_group*gd){
  uint8_t bitmap[4096];uint64_t start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
  uint64_t inode_start=(uint64_t)group*f->inodes_per_group,group_inodes=f->inode_count-inode_start;
@@ -89,7 +100,8 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  c.feature_incompat=rev?rd32(s+96):0;c.feature_ro_compat=rev?rd32(s+100):0;
  if(log>2u||!c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||
  c.inode_size<128u||c.inode_size>(1024u<<log)||(c.inode_size&(c.inode_size-1u))||
- c.reserved_blocks_count>c.block_count||c.free_blocks_count>c.block_count||
+ c.first_data_block>c.block_count||
+ c.reserved_blocks_count>c.block_count-c.first_data_block||c.free_blocks_count>c.block_count||
  c.free_inodes_count>c.inode_count||(c.feature_compat&COMPAT_JOURNAL)||
  (c.feature_incompat&~INCOMPAT_SUPPORTED)||(c.feature_ro_compat&~RO_SUPPORTED))return false;
  c.block_size=1024u<<log;
@@ -123,7 +135,8 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
   for(uint32_t group=0u;group<c.group_count;group++){
    ddvm_ext2_group gd;
    if(!ddvm_ext2_read_group(&c,group,&gd)||!group_metadata_allocated(&c,group,&gd)||
-      !group_bitmap_padding_valid(&c,group,&gd))return false;
+      !group_bitmap_padding_valid(&c,group,&gd)||
+      (group==0u&&!primary_metadata_allocated(&c,gtbl,&gd)))return false;
   }
  }
  *f=c;return true;

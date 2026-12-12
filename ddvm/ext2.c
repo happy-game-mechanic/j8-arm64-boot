@@ -195,6 +195,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
     (rd32(p+32u)&~INODE_FLAGS_SUPPORTED)!=0u)return false;
  uint16_t type=(uint16_t)(out->mode&DDVM_EXT2_MODE_TYPE);
  if(type==DDVM_EXT2_MODE_DIR&&out->links_count<2u)return false;
+ if(type==DDVM_EXT2_MODE_DIR&&(!out->size||out->size%f->block_size))return false;
  if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;
  if(type!=DDVM_EXT2_MODE_REG&&type!=DDVM_EXT2_MODE_DIR&&
     !(type==DDVM_EXT2_MODE_SYMLINK&&out->size<=4096u))return false;

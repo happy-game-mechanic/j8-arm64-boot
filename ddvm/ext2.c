@@ -106,6 +106,45 @@ static bool group_metadata_disjoint_from_super(const ddvm_ext2_fs*f,uint32_t gro
   return false;
  return true;
 }
+static bool group_accounting_valid(const ddvm_ext2_fs*f,uint32_t group,
+                                     const ddvm_ext2_group*gd,uint32_t first_inode,
+                                     uint64_t*free_blocks,uint64_t*free_inodes){
+ uint8_t block_bitmap[4096],inode_bitmap[4096],inode_block[4096];
+ uint64_t block_start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
+ uint64_t inode_start=(uint64_t)group*f->inodes_per_group;
+ uint64_t valid_blocks=f->block_count-block_start,valid_inodes=f->inode_count-inode_start;
+ uint64_t free_b=0u,free_i=0u,dirs=0u;
+ uint32_t cached_inode_block=UINT32_MAX;
+ if(valid_blocks>f->blocks_per_group)valid_blocks=f->blocks_per_group;
+ if(valid_inodes>f->inodes_per_group)valid_inodes=f->inodes_per_group;
+ if(!ddvm_ext2_read_block(f,gd->block_bitmap,block_bitmap,sizeof(block_bitmap))||
+    !ddvm_ext2_read_block(f,gd->inode_bitmap,inode_bitmap,sizeof(inode_bitmap)))return false;
+ for(uint32_t bit=0u;bit<(uint32_t)valid_blocks;bit++)
+  if(!(block_bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))++free_b;
+ for(uint32_t bit=0u;bit<(uint32_t)valid_inodes;bit++){
+  if(!(inode_bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))){++free_i;continue;}
+  uint64_t byte_offset=(uint64_t)bit*f->inode_size;
+  uint32_t table_block=gd->inode_table+(uint32_t)(byte_offset/f->block_size);
+  uint32_t in_block=(uint32_t)(byte_offset%f->block_size);
+  if(table_block>=f->block_count||in_block+2u>f->block_size)return false;
+  if(cached_inode_block!=table_block){
+   if(!ddvm_ext2_read_block(f,table_block,inode_block,sizeof(inode_block)))return false;
+   cached_inode_block=table_block;
+  }
+  if((rd16(inode_block+in_block)&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_DIR)++dirs;
+ }
+ if(group==0u){
+  for(uint32_t ino=1u;ino<first_inode;ino++){
+   uint32_t bit=ino-1u;
+   if(bit>=valid_inodes||
+      !(inode_bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))return false;
+  }
+ }
+ if(free_b!=gd->free_blocks_count||free_i!=gd->free_inodes_count||
+    dirs!=gd->used_dirs_count)return false;
+ *free_blocks=free_b;*free_inodes=free_i;
+ return true;
+}
 static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const ddvm_ext2_group*gd){
  uint8_t bitmap[4096];uint64_t start=(uint64_t)f->first_data_block+(uint64_t)group*f->blocks_per_group;
  uint64_t inode_start=(uint64_t)group*f->inodes_per_group,group_inodes=f->inode_count-inode_start;
@@ -164,12 +203,15 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
    uint64_t group_inodes=c.inode_count-inode_start;
    if(group_blocks>c.blocks_per_group)group_blocks=c.blocks_per_group;
    if(group_inodes>c.inodes_per_group)group_inodes=c.inodes_per_group;
+   uint64_t actual_free_blocks=0u,actual_free_inodes=0u;
    if(!ddvm_ext2_read_group(&c,group,&gd)||
       gd.free_blocks_count>group_blocks||
       gd.free_inodes_count>group_inodes||
-      gd.used_dirs_count>group_inodes-gd.free_inodes_count)return false;
-   free_blocks+=gd.free_blocks_count;
-   free_inodes+=gd.free_inodes_count;
+      gd.used_dirs_count>group_inodes-gd.free_inodes_count||
+      !group_accounting_valid(&c,group,&gd,first_inode,
+                              &actual_free_blocks,&actual_free_inodes))return false;
+   free_blocks+=actual_free_blocks;
+   free_inodes+=actual_free_inodes;
   }
   if(free_blocks!=c.free_blocks_count||free_inodes!=c.free_inodes_count)return false;
   for(uint32_t group=0u;group<c.group_count;group++){

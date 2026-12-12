@@ -492,3 +492,8 @@ Default POSIX ACL xattrs (namespace index 3) are accepted only on directory inod
 ## Milestone 100: ext2 POSIX ACL inode-type compatibility
 
 POSIX access ACL extended attributes are accepted only on regular files and directories; symbolic links are rejected. Default ACLs remain directory-only. The inode type is passed into xattr validation so namespace compatibility is checked before accepting ACL values. Regression coverage verifies access ACL acceptance on regular files and directories, default ACL acceptance on directories, and rejection of both ACL namespaces on symbolic links, alongside the existing default-ACL regular-file rejection. Filesystem access remains strictly read-only.
+
+
+## E1: ext2 bitmap and inode accounting
+
+Filesystem mounting now derives each block group's free-block and free-inode totals directly from the valid bitmap bits and requires exact agreement with the group descriptor and superblock counters. Reserved inode numbers below `s_first_ino` must be marked allocated. The group descriptor's used-directory count is checked against the inode types of allocated inodes in that group. Regression fixtures now initialize reserved inode bits and derive their accounting fields from the fixture bitmaps and inode tables. The filesystem remains strictly read-only.

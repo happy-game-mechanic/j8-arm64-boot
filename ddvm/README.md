@@ -482,3 +482,8 @@ POSIX ACL value validation now enforces canonical user-object, named-user, group
 ## Milestone 98: ext2 POSIX ACL mandatory entries
 
 ACL values must contain the mandatory user-object, group-object, and other entries. If any named-user or named-group entries are present, a mask entry is also mandatory. The canonical ordering and strictly increasing named IDs from M97 remain enforced. Tests cover a valid minimal ACL, a valid named-user ACL with a mask, a missing mandatory other entry, and a missing mask for named entries. Filesystem access remains read-only.
+
+
+## Milestone 99: ext2 default ACL inode compatibility
+
+Default POSIX ACL xattrs (namespace index 3) are accepted only on directory inodes. Access ACLs remain valid on regular files and directories. Regression coverage rejects a structurally valid default ACL on a regular file and accepts it on a directory. The filesystem remains read-only.

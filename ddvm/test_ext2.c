@@ -468,6 +468,17 @@ static void acl_block_header_validation_tests(void){
   p16(x+92u,1u);p16(x+94u,7u);p16(x+96u,4u);p16(x+98u,5u);p16(x+100u,32u);p16(x+102u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Default ACLs are directory-only; access ACLs remain valid on regular files. */
+ {uint8_t*x=disk+13u*1024u;x[33]=3u;}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*ino=disk+5u*1024u+3u*128u;p16(ino,DDVM_EXT2_MODE_DIR|0755u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;uint8_t*ino=disk+5u*1024u+3u*128u;
+  x[33]=2u;p16(ino,DDVM_EXT2_MODE_REG|0644u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A named user requires a mask entry in addition to the three base entries. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,80u);p32(x+40u,28u);p32(x+80u,1u);

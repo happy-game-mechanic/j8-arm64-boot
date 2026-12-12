@@ -390,6 +390,14 @@ static void acl_block_header_validation_tests(void){
   p16(x+34u,1020u);p32(x+40u,1u);x[48]='a';x[52]=0u;x[1020]='v';}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Distinct attribute names are valid; duplicate (index,name) pairs are not. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);
+  x[32]=1u;x[33]=1u;x[48]='a';x[52]=1u;x[53]=1u;x[68]='b';}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ {uint8_t*x=disk+13u*1024u;x[68]='a';}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Reject invalid name index, unterminated list, out-of-range and overlapping values. */
  {uint8_t*x=disk+13u*1024u;x[33]=0u;}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);

@@ -336,7 +336,8 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
  return false;
 }
 static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
- uint8_t raw[4096];uint16_t value_start[256],value_end[256];
+ uint8_t raw[4096];uint16_t value_start[256],value_end[256],name_pos[256];
+ uint8_t name_len_seen[256],name_index_seen[256];
  uint32_t pos=32u,count=0u,terminator_end=0u;
  if(!f||!f->mounted||!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
  /* Accept one-owner, one-block xattrs; h_hash is defined data, not reserved. */
@@ -356,6 +357,11 @@ static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
   entry_end=(name_end+3u)&~(uint64_t)3u;
   if(entry_end>f->block_size||entry_end<=pos)return false;
   for(uint32_t i=0u;i<name_len;i++)if(raw[pos+16u+i]==0u)return false;
+  for(uint32_t i=0u;i<count;i++){
+   if(name_index_seen[i]==name_index&&name_len_seen[i]==name_len&&
+      memcmp(raw+name_pos[i]+16u,raw+pos+16u,name_len)==0)return false;
+  }
+  name_pos[count]=(uint16_t)pos;name_len_seen[count]=name_len;name_index_seen[count]=name_index;
   for(uint64_t i=name_end;i<entry_end;i++)if(raw[i]!=0u)return false;
   if(value_size){
    uint64_t end=(uint64_t)value_offs+value_size;

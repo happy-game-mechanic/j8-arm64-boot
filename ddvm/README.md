@@ -455,3 +455,7 @@ Inode validation now checks the on-disk ext2 external-attribute block header bef
 ## Milestone 92: ext2 external-attribute entry and value integrity
 
 External-attribute block validation now parses the entry list after the 32-byte header and requires a bounded zero terminator. Each entry must have a supported nonzero name index, a nonempty NUL-free name, correctly aligned/padded entry storage, and an in-block value (external value blocks remain unsupported). Nonempty values must be aligned, lie wholly after the entry terminator and within the block, and not overlap another value. Empty values require a zero offset. All four reserved header words are checked; the defined header hash field is accepted rather than incorrectly treated as reserved. Regression tests cover a valid empty list and populated entry, nonzero header hash, invalid index, out-of-range value, nonzero value-block pointer, and reserved-header corruption. The filesystem remains strictly read-only.
+
+## Milestone 93: ext2 duplicate extended-attribute rejection
+
+External-attribute block parsing now rejects duplicate keys: two entries may not repeat the same name bytes under the same name-index namespace. The check is bounded by the existing 256-entry parser limit and compares only previously validated name ranges. Distinct names remain valid. Regression coverage accepts two distinct attributes and rejects a repeated (name index, name) pair. Filesystem access remains strictly read-only.

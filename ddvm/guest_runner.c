@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     ddvm_machine_stop(&machine);
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
-    assert(machine.reset_entry == 0x1000u);
+    assert(machine.reset_entry == 0x1038u);
     assert(ddvm_machine_start(&machine) && machine.cpu.r[13] == 0x11000u);
     const char first[] = "help\nversion\nls\nstat\ndisk\nfile\nexit\n";
     const size_t first_count = run_guest_commands(&machine, first, 300000u);

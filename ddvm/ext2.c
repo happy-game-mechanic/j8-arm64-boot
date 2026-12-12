@@ -251,6 +251,17 @@ static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
 static bool read_pointer_block(const ddvm_ext2_fs*f,uint32_t block,uint32_t*ptrs){
  return block_allocated(f,block)&&ddvm_ext2_read_block(f,block,ptrs,f->block_size);
 }
+static bool indirect_leaf_data_overlap(const ddvm_ext2_fs*f,uint32_t left,uint32_t right){
+ uint8_t a[4096],b[4096];
+ if(!block_allocated(f,left)||!block_allocated(f,right)||
+    !ddvm_ext2_read_block(f,left,a,sizeof(a))||!ddvm_ext2_read_block(f,right,b,sizeof(b)))return false;
+ for(uint32_t i=0u;i<f->block_size/4u;i++){
+  uint32_t x=rd32(a+i*4u);if(!x)continue;
+  for(uint32_t j=0u;j<f->block_size/4u;j++)
+   if(x==rd32(b+j*4u))return true;
+ }
+ return false;
+}
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level){
  uint8_t raw[4096];
  if(!f||!budget||!allocated||!ancestors||depth==0u||depth>3u||level>=3u||!block_allocated(f,block))return false;
@@ -264,6 +275,12 @@ static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned 
   for(uint32_t j=0u;j<i;j++)if(rd32(raw+j*4u)==child)return false;
   if(*budget==0u||child>=f->block_count||!block_allocated(f,child))return false;
   for(unsigned j=0u;j<=level;j++)if(ancestors[j]==child)return false;
+  if(depth==2u){
+   for(uint32_t j=0u;j<i;j++){
+    uint32_t prior=rd32(raw+j*4u);
+    if(prior&&indirect_leaf_data_overlap(f,prior,child))return false;
+   }
+  }
   --*budget;
   if(depth>1u){if(!validate_indirect_tree(f,child,depth-1u,budget,allocated,ancestors,level+1u))return false;}
   else ++*allocated;

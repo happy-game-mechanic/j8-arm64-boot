@@ -323,6 +323,22 @@ static void indirect_block_allocation_tests(void){
  disk[3u*1024u+((12u-1u)/8u)]&=(uint8_t)~(1u<<((12u-1u)%8u));
  assert(!ddvm_ext2_read_path(&fs,"/sub/data",12u*1024u,out,sizeof out,&got));
 }
+static void duplicate_indirect_cross_branch_data_pointer_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
+ uint8_t *raw;
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
+ /* Double-indirect root 13 has two distinct leaf blocks which alias data block 14. */
+ p32(raw+4u,269u*1024u);p32(raw+28u,10u);p32(raw+40u+13u*4u,13u);
+ mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);mark_block(disk,14u);
+ p32(disk+13u*1024u,11u);p32(disk+13u*1024u+4u,12u);
+ p32(disk+11u*1024u,14u);p32(disk+12u*1024u,14u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Distinct allocated data blocks in those branches remain valid. */
+ p32(disk+12u*1024u,15u);mark_block(disk,15u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+}
 static void duplicate_indirect_sibling_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
@@ -861,6 +877,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();duplicate_direct_block_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();duplicate_direct_block_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

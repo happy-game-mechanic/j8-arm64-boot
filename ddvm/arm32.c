@@ -748,9 +748,11 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         if (register_offset) {
             const unsigned rm = insn & 15u;
             const unsigned shift = (insn >> 7) & 31u;
-            offset = c->r[rm] << shift;
+            const uint32_t rm_value = rm == 15u ? pc + 8u : c->r[rm];
+            offset = rm_value << shift;
         }
-        const uint32_t base = c->r[rn];
+        /* In A32 state, PC reads as the current instruction address + 8. */
+        const uint32_t base = rn == 15u ? pc + 8u : c->r[rn];
         const uint32_t adjusted = up ? base + offset : base - offset;
         const uint32_t address = pre ? adjusted : base;
         const unsigned width = byte ? 1u : 4u;

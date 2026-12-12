@@ -832,6 +832,19 @@ static void test_machine_flat_image_loader(void) {
     assert(machine.last_exception_address == 0x5000u);
 }
 
+
+static void test_pc_relative_literal_load(void) {
+    uint8_t memory[32] = {0};
+    ddvm_arm32 cpu;
+    put32(memory, 0u, 0xe59f1004u); /* LDR r1,[pc,#4] */
+    put32(memory, 8u, 0xdeadbeefu);
+    put32(memory, 12u, 0x12345678u);
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == 0x12345678u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -885,6 +898,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_pc_relative_literal_load();
     test_mode_banking_and_mrs_msr();
     test_cp15_system_control();
     test_cp15_fault_register_integration();

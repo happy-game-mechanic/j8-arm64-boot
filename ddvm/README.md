@@ -376,6 +376,6 @@ GPT discovery now requires all bytes after each primary or backup header's decla
 
 Mount now rejects block-group block bitmaps, inode bitmaps, and inode-table extents that overlap the backup superblock or backup group-descriptor table in groups that carry backup metadata. This is checked independently of allocation bits: marking a reserved backup-metadata block allocated cannot make it valid for another metadata structure. Regression tests construct allocated-but-overlapping bitmap and inode-table placements in a sparse-super image and verify mount rejection, while retaining valid layouts. The filesystem remains strictly read-only.
 
-## Milestone 72: ext2 group-descriptor padding integrity
+## Milestone 72: ext2 directory link-count integrity
 
-The classic 32-byte ext2 group-descriptor reader now requires its two-byte padding field to be zero for every descriptor, including descriptors beyond group zero. The three reserved 32-bit words remain uninterpreted rather than being required to contain zero, preserving compatibility with real ext2 images whose producers may retain values there. Regression tests reject nonzero padding in primary and later-group descriptors and confirm opaque reserved words do not prevent mounting. The filesystem remains strictly read-only.
+Inode validation now rejects directory inodes whose link count is below two. A directory must account for its own `.` entry and its parent `..` entry; lower values indicate inconsistent inode metadata. The check is applied to root and nested directories whenever they are read. Regression tests cover malformed root and nested directory link counts and retain valid two-link directories. The filesystem remains strictly read-only.

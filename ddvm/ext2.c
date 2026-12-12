@@ -21,9 +21,7 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs*f,uint32_t g,ddvm_ext2_group*out){
  uint64_t off=(uint64_t)g*GD_SIZE;uint32_t base=f->first_data_block+1u;
  uint32_t b=base+(uint32_t)(off/f->block_size),in=(uint32_t)(off%f->block_size);
  if(in+GD_SIZE>f->block_size||!ddvm_ext2_read_block(f,b,buf,sizeof(buf)))return false;
- const uint8_t*p=buf+in;
- if(p[18]!=0u||p[19]!=0u)return false;
- out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
+ const uint8_t*p=buf+in;out->block_bitmap=rd32(p);out->inode_bitmap=rd32(p+4);
  out->inode_table=rd32(p+8);out->free_blocks_count=rd16(p+12);
  out->free_inodes_count=rd16(p+14);out->used_dirs_count=rd16(p+16);
  uint64_t group_start=(uint64_t)f->first_data_block+(uint64_t)g*f->blocks_per_group;
@@ -194,6 +192,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  for(unsigned i=0;i<15u;i++)out->block[i]=rd32(p+40u+i*4u);
  if(out->links_count==0u||rd32(p+20u)!=0u)return false;
  uint16_t type=(uint16_t)(out->mode&DDVM_EXT2_MODE_TYPE);
+ if(type==DDVM_EXT2_MODE_DIR&&out->links_count<2u)return false;
  if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;
  if(type!=DDVM_EXT2_MODE_REG&&type!=DDVM_EXT2_MODE_DIR&&
     !(type==DDVM_EXT2_MODE_SYMLINK&&out->size<=4096u))return false;

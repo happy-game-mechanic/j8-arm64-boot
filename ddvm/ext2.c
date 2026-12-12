@@ -3,6 +3,7 @@
 #define SB_SIZE 1024u
 #define GD_SIZE 32u
 #define COMPAT_JOURNAL 0x0004u
+#define COMPAT_RESIZE_INODE 0x0010u
 #define INCOMPAT_SUPPORTED 0x0002u
 #define RO_SUPPORTED 0x0003u
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
@@ -98,7 +99,7 @@ static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const d
  return true;
 }
 bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
- uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,rev;uint64_t bg,ig,gtb,gtbl;
+ uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,rev;uint16_t reserved_gdt_blocks;uint64_t bg,ig,gtb,gtbl;
  if(!f||!d||!d->initialized||d->sector_count<4u||
  !ddvm_block_read(d,2u,2u,s)||rd16(s+56)!=DDVM_EXT2_SUPER_MAGIC)return false;
  memset(&c,0,sizeof(c));c.inode_count=rd32(s);c.block_count=rd32(s+4);
@@ -108,11 +109,12 @@ bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
  if(rev>1u)return false;
  c.inode_size=rev?rd16(s+88):128u;c.feature_compat=rev?rd32(s+92):0;
  c.feature_incompat=rev?rd32(s+96):0;c.feature_ro_compat=rev?rd32(s+100):0;
+ reserved_gdt_blocks=rev?rd16(s+206):0u;
  if(log>2u||!c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||
  c.inode_size<128u||c.inode_size>(1024u<<log)||(c.inode_size&(c.inode_size-1u))||
  c.first_data_block>c.block_count||
  c.reserved_blocks_count>c.block_count-c.first_data_block||c.free_blocks_count>c.block_count||
- c.free_inodes_count>c.inode_count||(c.feature_compat&COMPAT_JOURNAL)||
+ c.free_inodes_count>c.inode_count||(c.feature_compat&(COMPAT_JOURNAL|COMPAT_RESIZE_INODE))||reserved_gdt_blocks!=0u||
  (c.feature_incompat&~INCOMPAT_SUPPORTED)||(c.feature_ro_compat&~RO_SUPPORTED))return false;
  c.block_size=1024u<<log;
  if((c.block_size==1024u&&c.first_data_block!=1u)||(c.block_size!=1024u&&c.first_data_block!=0u)||

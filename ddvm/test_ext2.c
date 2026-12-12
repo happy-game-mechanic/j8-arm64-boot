@@ -487,6 +487,25 @@ static void multi_group_make(uint8_t *disk,bool sparse){
  }
  for(uint32_t bit=16u;bit<bs*8u;bit++)disk[67u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u)),disk[130u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
 }
+static void reserved_gdt_resize_inode_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ /* Ordinary ext2 images have no reserved GDT area and remain mountable. */
+ tree_make(disk,sizeof disk);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ /* RESIZE_INODE requires reserved-GDT and inode-7 pointer semantics we do not implement. */
+ tree_make(disk,sizeof disk);p32(disk+1024u+92u,0x00000010u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ /* A nonzero reserved-GDT count is rejected even if the feature flag is absent. */
+ tree_make(disk,sizeof disk);p16(disk+1024u+206u,1u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ /* Reject the largest encoded count too; no reserved area may be silently ignored. */
+ tree_make(disk,sizeof disk);p16(disk+1024u+206u,0xffffu);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+}
 static void sparse_super_metadata_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
  multi_group_make(disk,true);
@@ -602,6 +621,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();sparse_super_metadata_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

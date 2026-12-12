@@ -297,3 +297,8 @@ Mount now verifies that the superblock's reserved-block count cannot exceed the 
 ## Milestone 55: ext2 backup-superblock and sparse-super metadata integrity
 
 Mount now determines which block groups must contain backup superblock and group-descriptor metadata. Without SPARSE_SUPER, every group is checked; with SPARSE_SUPER, only group 0, group 1, and groups whose numbers are powers of 3, 5, or 7 are checked. For each required group, the block bitmap must mark the backup-superblock block and the complete backup group-descriptor-table extent allocated. The same generalized validation covers the primary metadata in group 0. Multi-group fixtures exercise sparse and non-sparse layouts, missing backup-superblock allocation, missing backup descriptor-table allocation, and groups correctly omitted by sparse-super rules. The reader does not write or repair backup copies.
+
+
+## Milestone 56: ext2 reserved-GDT and resize-inode metadata safety
+
+Mount now reads the superblock's reserved-GDT block count and explicitly rejects any nonzero value. It also rejects the RESIZE_INODE compatible feature flag. The resize-inode format uses inode 7 and reserved descriptor blocks to describe online-resize metadata; this read-only implementation does not parse or validate that pointer structure, so accepting it would risk silently overlooking filesystem metadata. Ordinary ext2 images with a zero reserved-GDT count and without RESIZE_INODE continue to mount. Regression tests cover the valid baseline, the feature flag, a nonzero reserved-GDT count without the flag, and the maximum encoded count. No filesystem data is modified.

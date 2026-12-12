@@ -227,3 +227,8 @@ Every non-sparse data block returned by inode block mapping is now checked again
 ## Milestone 40: ext2 indirect-pointer block allocation integrity
 
 Single-, double-, and triple-indirect pointer blocks are now checked against their owning block-group allocation bitmap before they are read. Every level of an indirect tree must reference an allocated in-range metadata block; sparse zero pointers remain valid. Regression tests exercise a single-indirect file read and independently clear the pointer-block and referenced data-block allocation bits, verifying that both corrupt references are rejected. This complements M39 data-block validation; the reader remains read-only.
+
+
+## Milestone 41: ext2 inode block-pointer integrity
+
+The inode reader now validates every nonzero direct and indirect root pointer stored in an inode before exposing it. Pointers must be within the filesystem and marked allocated in their owning block group's bitmap, including nonzero direct pointers beyond the current EOF. Sparse zero pointers remain valid. Fast symbolic links are explicitly exempt because their inline target bytes occupy the i_block area and are not block addresses. Regression tests cover an unallocated out-of-EOF direct pointer and an out-of-range pointer, and verify that inode reads and file access reject them. Deeper indirect-tree entries remain validated when traversed. The filesystem remains read-only.

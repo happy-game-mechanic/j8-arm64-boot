@@ -176,6 +176,22 @@ static void inode_allocation_tests(void){
  assert(!ddvm_ext2_read_inode(&fs,4u,&inode));assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
  assert(!ddvm_ext2_list_path(&fs,"/sub",listing,sizeof listing,&written)&&written==0u);
 }
+static void inode_pointer_validation_tests(void){
+ uint8_t disk[256u*1024u],out[32];ddvm_block_device dev;ddvm_ext2_fs fs;
+ ddvm_ext2_inode inode;uint32_t number=0u;size_t got=0u;
+ tree_make(disk,sizeof disk);
+ /* A nonzero direct pointer beyond EOF must still be allocated and in range. */
+ p32(disk+5u*1024u+3u*128u+40u+4u*4u,20u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));
+ tree_make(disk,sizeof disk);
+ p32(disk+5u*1024u+3u*128u+40u+4u*4u,64u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(!ddvm_ext2_read_path(&fs,"/sub/data",0u,out,sizeof out,&got));
+}
 static void indirect_block_allocation_tests(void){
  uint8_t disk[256u*1024u],out[16];ddvm_block_device dev;ddvm_ext2_fs fs;
  size_t got=0u;
@@ -295,6 +311,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();
+ symlink_edge_tests();directory_validation_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

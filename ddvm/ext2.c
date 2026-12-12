@@ -85,12 +85,18 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
  out->mode=rd16(p);out->size=rd32(p+4);out->links_count=rd16(p+26);out->blocks_512=rd32(p+28);
  for(unsigned i=0;i<15u;i++)out->block[i]=rd32(p+40u+i*4u);
  if(out->links_count==0u||rd32(p+20u)!=0u)return false;
- if((out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_REG)
-  if(rd32(p+108u)!=0u)return false;
- return (out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_REG||
-        (out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_DIR||
-        ((out->mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK && out->size<=4096u);
+ uint16_t type=(uint16_t)(out->mode&DDVM_EXT2_MODE_TYPE);
+ if(type==DDVM_EXT2_MODE_REG&&rd32(p+108u)!=0u)return false;
+ if(type!=DDVM_EXT2_MODE_REG&&type!=DDVM_EXT2_MODE_DIR&&
+    !(type==DDVM_EXT2_MODE_SYMLINK&&out->size<=4096u))return false;
+ /* Fast symlinks store target bytes in i_block, not block addresses. */
+ if(!(type==DDVM_EXT2_MODE_SYMLINK&&out->blocks_512==0u&&out->size<=60u)){
+  for(unsigned i=0u;i<15u;i++)
+   if(out->block[i]&&(out->block[i]>=f->block_count||!block_allocated(f,out->block[i])))return false;
+ }
+ return true;
 }
+static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block);
 static bool block_allocated(const ddvm_ext2_fs*f,uint32_t block){
  ddvm_ext2_group g;uint8_t bitmap[4096];uint32_t group,bit;uint64_t start,end;
  if(!f||!f->mounted||block<f->first_data_block||block>=f->block_count)return false;

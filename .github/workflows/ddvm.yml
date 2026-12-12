@@ -1,5 +1,4 @@
 name: DDVM ARM32 Core
-
 on:
   push:
     branches:
@@ -8,11 +7,14 @@ on:
       - "ddvm/**"
       - ".github/workflows/ddvm.yml"
   workflow_dispatch:
-
 jobs:
   arm32-core:
     runs-on: ubuntu-latest
     steps:
+      - name: Install ARM32 cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
       - name: Download source snapshot
         env:
           GH_TOKEN: ${{ github.token }}
@@ -24,5 +26,7 @@ jobs:
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
             -o source.tar.gz
           tar -xzf source.tar.gz --strip-components=1 -C source
-      - name: Build and run ARM32 interpreter tests
-        run: make -C source/ddvm clean test
+      - name: Build ARM32 guest ELF and run DDVM tests
+        run: make -C source/ddvm clean guest-test
+      - name: Inspect guest ELF program headers
+        run: arm-linux-gnueabihf-readelf -l source/ddvm/guest.elf

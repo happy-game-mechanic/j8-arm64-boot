@@ -459,17 +459,17 @@ static void acl_block_header_validation_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Valid short and ID-bearing ACL records are accepted. */
- {uint8_t*x=disk+13u*1024u;p16(x+34u,88u);p32(x+40u,8u);
-  p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,7u);}
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
- {uint8_t*x=disk+13u*1024u;p16(x+34u,88u);p32(x+40u,12u);
-  p32(x+88u,1u);p16(x+92u,2u);p16(x+94u,7u);p32(x+96u,42u);}
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,88u);p32(x+40u,12u);p32(x+88u,1u);p16(x+92u,2u);p16(x+94u,7u);p32(x+96u,42u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* ACL permissions are limited to rwx bits. */
- {uint8_t*x=disk+13u*1024u;p16(x+34u,88u);p32(x+40u,8u);
-  p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,8u);}
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,8u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Empty names are not valid in ordinary user attributes. */

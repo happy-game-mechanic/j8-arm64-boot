@@ -458,17 +458,31 @@ static void acl_block_header_validation_tests(void){
  {uint8_t*x=disk+13u*1024u;p16(x+34u,0u);p32(x+40u,0u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
- /* Valid short and ID-bearing ACL records are accepted. */
+ /* A minimal ACL requires user-object, group-object, and other entries. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,88u);p32(x+40u,16u);p32(x+88u,1u);
+  p16(x+92u,1u);p16(x+94u,7u);p16(x+96u,4u);p16(x+98u,5u);p16(x+100u,32u);p16(x+102u,7u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* A named user requires a mask entry in addition to the three base entries. */
+ {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
+  p16(x+34u,80u);p32(x+40u,28u);p32(x+80u,1u);
+  p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,42u);
+  p16(x+96u,4u);p16(x+98u,7u);p16(x+100u,16u);p16(x+102u,7u);p16(x+104u,32u);p16(x+106u,7u);}
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Reject an ACL missing its mandatory other entry. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
- assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
+ /* Named entries without a mask are invalid even when base entries exist. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,80u);p32(x+40u,24u);p32(x+80u,1u);
   p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,42u);
   p16(x+96u,4u);p16(x+98u,7u);p16(x+100u,32u);p16(x+102u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
- assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
+ assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* ACL permissions are limited to rwx bits. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
   p16(x+34u,88u);p32(x+40u,8u);p32(x+88u,1u);p16(x+92u,1u);p16(x+94u,8u);}

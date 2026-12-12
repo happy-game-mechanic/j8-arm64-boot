@@ -477,3 +477,8 @@ The external-attribute parser now validates values in the POSIX access-ACL and d
 ## Milestone 97: ext2 POSIX ACL entry ordering and uniqueness
 
 POSIX ACL value validation now enforces canonical user-object, named-user, group-object, named-group, mask, and other ordering. Singleton entry tags cannot repeat, named user and group IDs must be strictly increasing, and later entry classes require their preceding base-object entries. Regression coverage rejects out-of-order base entries, duplicate singleton entries, and non-increasing named-user IDs. Existing permission-bit, tag, version, and record-length checks remain in force; filesystem access remains strictly read-only.
+
+
+## Milestone 98: ext2 POSIX ACL mandatory entries
+
+ACL values must contain the mandatory user-object, group-object, and other entries. If any named-user or named-group entries are present, a mask entry is also mandatory. The canonical ordering and strictly increasing named IDs from M97 remain enforced. Tests cover a valid minimal ACL, a valid named-user ACL with a mask, a missing mandatory other entry, and a missing mask for named entries. Filesystem access remains read-only.

@@ -370,7 +370,7 @@ static bool acl_xattr_value_valid(const uint8_t*value,uint32_t size){
    default:return false;
   }
  }
- return pos==size;
+ return pos==size&&(seen&11u)==11u&&((seen&4u)!=0u||(!have_previous_user&&!have_previous_group));
 }
 static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block){
  uint8_t raw[4096];uint16_t value_start[256],value_end[256],name_pos[256];

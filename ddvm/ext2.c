@@ -100,18 +100,20 @@ static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const d
  return true;
 }
 bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
- uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,rev;uint16_t reserved_gdt_blocks;uint64_t bg,ig,gtb,gtbl;
+ uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,frag_log,rev,fragments_per_group;uint16_t reserved_gdt_blocks;uint64_t bg,ig,gtb,gtbl;
  if(!f||!d||!d->initialized||d->sector_count<4u||
  !ddvm_block_read(d,2u,2u,s)||rd16(s+56)!=DDVM_EXT2_SUPER_MAGIC)return false;
  memset(&c,0,sizeof(c));c.inode_count=rd32(s);c.block_count=rd32(s+4);
  c.reserved_blocks_count=rd32(s+8);c.free_blocks_count=rd32(s+12);
  c.free_inodes_count=rd32(s+16);c.first_data_block=rd32(s+20);log=rd32(s+24);
- c.blocks_per_group=rd32(s+32);c.inodes_per_group=rd32(s+40);rev=rd32(s+76);
+ frag_log=rd32(s+28);c.blocks_per_group=rd32(s+32);fragments_per_group=rd32(s+36);
+ c.inodes_per_group=rd32(s+40);rev=rd32(s+76);
  if(rev>1u)return false;
  c.inode_size=rev?rd16(s+88):128u;c.feature_compat=rev?rd32(s+92):0;
  c.feature_incompat=rev?rd32(s+96):0;c.feature_ro_compat=rev?rd32(s+100):0;
  reserved_gdt_blocks=rev?rd16(s+206):0u;uint32_t first_inode=rev?rd32(s+84):11u;uint16_t state=rd16(s+58),errors=rd16(s+60);uint16_t super_group=rd16(s+90);
- if(log>2u||!c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||
+ if(log>2u||frag_log!=log||fragments_per_group!=c.blocks_per_group||
+ !c.inode_count||!c.block_count||!c.blocks_per_group||!c.inodes_per_group||
  c.inode_size<128u||c.inode_size>(1024u<<log)||(c.inode_size&(c.inode_size-1u))||
  c.first_data_block>c.block_count||super_group!=0u||
  c.reserved_blocks_count>c.block_count-c.first_data_block||first_inode<11u||first_inode>c.inode_count||state!=1u||errors<1u||errors>3u||c.free_blocks_count>c.block_count||

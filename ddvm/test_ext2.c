@@ -10,7 +10,7 @@ static void image_make(uint8_t*x,size_t n,uint32_t bs){
  uint32_t first=bs==1024u?1u:0u,log=bs==1024u?0u:(bs==2048u?1u:2u);
  uint8_t*s=x+1024u,*g=x+(size_t)(first+1u)*bs;memset(x,0,n);
  p32(s,16);p32(s+4,64);p32(s+12,50);p32(s+16,12);p32(s+20,first);
- p32(s+24,log);p32(s+32,64u-first);p32(s+40,16);p16(s+56,DDVM_EXT2_SUPER_MAGIC);p16(s+58,1u);p16(s+60,1u);
+ p32(s+24,log);p32(s+28,log);p32(s+32,64u-first);p32(s+36,64u-first);p32(s+40,16);p16(s+56,DDVM_EXT2_SUPER_MAGIC);p16(s+58,1u);p16(s+60,1u);
  p32(s+76,1);p32(s+84,11);p16(s+88,128);p32(g,3);p32(g+4,4);p32(g+8,5);
  p16(g+12,50);p16(g+14,12);p16(g+16,1);
  {uint8_t*bm=x+(size_t)3u*bs,*im=x+(size_t)4u*bs;for(uint32_t b=3u;b<=6u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}for(uint32_t b=first;b<=first+1u;b++){uint32_t bit=b-first;bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));}for(uint32_t bit=64u-first;bit<bs*8u;bit++)bm[bit/8u]|=(uint8_t)(1u<<(bit%8u));for(uint32_t bit=16u;bit<bs*8u;bit++)im[bit/8u]|=(uint8_t)(1u<<(bit%8u));}
@@ -21,7 +21,7 @@ static void tree_make(uint8_t *disk, size_t size) {
  memset(disk,0,size);
  uint8_t *s=disk+1024u,*g=disk+2048u;
  p32(s,16u);p32(s+4u,64u);p32(s+12u,50u);p32(s+16u,12u);p32(s+20u,1u);
- p32(s+24u,0u);p32(s+32u,63u);p32(s+40u,16u);p16(s+56u,DDVM_EXT2_SUPER_MAGIC);p16(s+58u,1u);p16(s+60u,1u);
+ p32(s+24u,0u);p32(s+28u,0u);p32(s+32u,63u);p32(s+36u,63u);p32(s+40u,16u);p16(s+56u,DDVM_EXT2_SUPER_MAGIC);p16(s+58u,1u);p16(s+60u,1u);
  p32(s+76u,1u);p32(s+84u,11u);p16(s+88u,128u);p32(s+96u,2u);
  p32(g,3u);p32(g+4u,4u);p32(g+8u,5u);p16(g+12u,50u);p16(g+14u,12u);p16(g+16u,1u);
  for(uint32_t ino=2u;ino<=7u;ino++)mark_inode(disk,ino);
@@ -78,7 +78,7 @@ static void symlink_edge_tests(void){
  memset(disk,0,sizeof disk);
  uint8_t *sb=disk+1024u,*gd=disk+2048u;
  p32(sb,24u);p32(sb+4u,64u);p32(sb+12u,50u);p32(sb+16u,18u);
- p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+32u,63u);p32(sb+40u,24u);
+ p32(sb+20u,1u);p32(sb+24u,0u);p32(sb+28u,0u);p32(sb+32u,63u);p32(sb+36u,63u);p32(sb+40u,24u);
  p16(sb+56u,DDVM_EXT2_SUPER_MAGIC);p16(sb+58u,1u);p16(sb+60u,1u);p32(sb+76u,1u);p32(sb+84u,11u);p16(sb+88u,128u);p32(sb+96u,2u);
  p32(gd,3u);p32(gd+4u,4u);p32(gd+8u,5u);p16(gd+12u,50u);p16(gd+14u,18u);p16(gd+16u,1u);
  for(uint32_t block=1u;block<=15u;block++)mark_block(disk,block);
@@ -470,7 +470,7 @@ static void multi_group_make(uint8_t *disk,bool sparse){
  const uint32_t bs=1024u;tree_make(disk,256u*1024u);
  uint8_t *s=disk+1024u,*gd=disk+2048u;
  p32(s,48u);p32(s+4u,190u);p32(s+12u,sparse?169u:167u);p32(s+16u,42u);
- p32(s+32u,63u);p32(s+40u,16u);p32(s+100u,sparse?1u:0u);
+ p32(s+32u,63u);p32(s+36u,63u);p32(s+40u,16u);p32(s+100u,sparse?1u:0u);
  p16(gd+12u,53u);p16(gd+14u,10u);p16(gd+16u,1u);
  p32(gd+32u,66u);p32(gd+36u,67u);p32(gd+40u,68u);
  p16(gd+44u,57u);p16(gd+46u,16u);p16(gd+48u,0u);
@@ -539,6 +539,20 @@ static void primary_superblock_group_number_tests(void){
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
  tree_make(disk,sizeof disk);p16(disk+1024u+90u,0xffffu);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+}
+
+static void fragment_geometry_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ tree_make(disk,sizeof disk);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ tree_make(disk,sizeof disk);p32(disk+1024u+28u,1u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ tree_make(disk,sizeof disk);p32(disk+1024u+28u,0xffffffffu);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ tree_make(disk,sizeof disk);p32(disk+1024u+36u,62u);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ tree_make(disk,sizeof disk);p32(disk+1024u+36u,0xffffffffu);assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
 }
 
@@ -659,6 +673,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();primary_superblock_group_number_tests();reserved_inode_boundary_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();inode_block_accounting_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

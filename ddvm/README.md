@@ -322,3 +322,8 @@ Mount validates the superblock's first non-reserved inode number. Dynamic-revisi
 ## Milestone 60: primary ext2 superblock group-number validation
 
 Mount now validates the primary superblock's `s_block_group_nr` field and requires it to identify block group zero. This field is nonzero in backup superblock copies, but DDVM reads the primary superblock at its canonical location; accepting a backup-copy group number there would mean the primary metadata is internally inconsistent. Regression tests accept zero and reject nonzero and maximum encoded group numbers. The filesystem remains read-only.
+
+
+## Milestone 61: ext2 fragment-geometry validation
+
+Mount now requires the ext2 fragment-size logarithm to equal the block-size logarithm and the fragments-per-group count to equal blocks-per-group. DDVM supports block-sized fragments only; mismatched fragment geometry is rejected instead of being silently interpreted as ordinary block geometry. Synthetic fixtures encode matching geometry for 1 KiB, 2 KiB, and 4 KiB filesystems. Regression tests reject smaller, oversized, and otherwise mismatched fragment settings. Filesystem access remains strictly read-only.

@@ -729,7 +729,7 @@ static void duplicate_indirect_tree_data_pointer_tests(void){
 static void duplicate_triple_indirect_cross_branch_data_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
- tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+4u,(12u+256u+256u*256u+1u)*1024u);
+ tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;p32(raw+4u,(12u+256u+256u*256u+256u*256u+1u)*1024u);
  /* Triple-indirect root 13 has two middle branches whose leaves alias data block 16. */
  p32(raw+28u,14u);p32(raw+40u+14u*4u,13u);
  mark_block(disk,11u);mark_block(disk,12u);mark_block(disk,13u);

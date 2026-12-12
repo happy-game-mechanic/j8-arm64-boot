@@ -464,7 +464,9 @@ static void acl_block_header_validation_tests(void){
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
-  p16(x+34u,88u);p32(x+40u,12u);p32(x+88u,1u);p16(x+92u,2u);p16(x+94u,7u);p32(x+96u,42u);}
+  p16(x+34u,80u);p32(x+40u,24u);p32(x+80u,1u);
+  p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,42u);
+  p16(x+96u,4u);p16(x+98u,7u);p16(x+100u,32u);p16(x+102u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));
  /* ACL permissions are limited to rwx bits. */
@@ -494,9 +496,10 @@ static void acl_block_header_validation_tests(void){
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* Named user IDs must be strictly increasing within their ordered section. */
  {uint8_t*x=disk+13u*1024u;memset(x+32u,0,992u);x[32]=0u;x[33]=2u;
-  p16(x+34u,80u);p32(x+40u,24u);p32(x+80u,1u);
+  p16(x+34u,80u);p32(x+40u,32u);p32(x+80u,1u);
   p16(x+84u,1u);p16(x+86u,7u);p16(x+88u,2u);p16(x+90u,7u);p32(x+92u,9u);
-  p16(x+96u,2u);p16(x+98u,7u);p32(x+100u,9u);}
+  p16(x+96u,2u);p16(x+98u,7u);p32(x+100u,9u);
+  p16(x+104u,4u);p16(x+106u,7u);p16(x+108u,32u);p16(x+110u,7u);}
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
  /* A repeated singleton ACL entry is invalid. */

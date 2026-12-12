@@ -65,7 +65,7 @@ int main(void){
  image_make(disk,sizeof disk,1024u);p32(disk+1024u+76u,2u);assert(!ddvm_ext2_mount(&f,&d));
  image_make(disk,sizeof disk,1024u);tree_make(disk,sizeof disk);
  assert(ddvm_block_device_init(&d,disk,sizeof disk));memset(&f,0,sizeof f);assert(ddvm_ext2_mount(&f,&d));
- uint32_t ino=0;assert(ddvm_ext2_lookup(&f,"/sub/data",&ino)&&ino==4u);
+ char text[64]={0};size_t got=0;uint32_t ino=0;assert(ddvm_ext2_lookup(&f,"/sub/data",&ino)&&ino==4u);
  assert(ddvm_ext2_lookup(&f,"/sub/rel",&ino)&&ino==4u);
  assert(ddvm_ext2_lookup(&f,"/sub/abs",&ino)&&ino==4u);
  memset(text,0,sizeof text);assert(ddvm_ext2_read_path(&f,"/sub/rel",0u,text,sizeof text,&got));
@@ -73,7 +73,7 @@ int main(void){
  assert(ddvm_ext2_lookup(&f,"sub/./data",&ino)&&ino==4u);
  assert(!ddvm_ext2_lookup(&f,"/sub/missing",&ino));
  assert(!ddvm_ext2_lookup(&f,"/sub/data/child",&ino));
- char text[64]={0};size_t got=0;assert(ddvm_ext2_read_path(&f,"/sub/data",0u,text,sizeof text,&got));
+ assert(ddvm_ext2_read_path(&f,"/sub/data",0u,text,sizeof text,&got));
  assert(got==19u&&memcmp(text,"nested ext2 payload",19u)==0);
  memset(text,0,sizeof text);assert(ddvm_ext2_read_path(&f,"/sub/data",7u,text,5u,&got));
  assert(got==5u&&memcmp(text,"ext2 ",5u)==0);

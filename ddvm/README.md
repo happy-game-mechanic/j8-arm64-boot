@@ -436,3 +436,8 @@ Cross-tree indirect-pointer validation now rejects a pointer block reused at any
 ## Milestone 88: ext2 external-attribute block alias validation
 
 Inode validation now rejects an external-attribute (ACL) block that aliases any block owned by the inode's single-, double-, or triple-indirect tree, including indirect metadata blocks and leaf data blocks. Previously the ACL pointer was compared only with the inode's direct pointers and top-level indirect roots, allowing a deeper tree block to be double-owned. Regression coverage creates an ACL-to-indirect-data alias and retains a valid control with a distinct allocated ACL block. The filesystem remains strictly read-only.
+
+
+## Milestone 89: ext2 ACL block cross-inode ownership validation
+
+Inode validation now rejects an external-attribute (ACL) block that is also referenced as direct data or anywhere in another allocated inode's single-, double-, or triple-indirect tree. The ownership scan reads allocated inode records without recursively invoking full inode validation. Unreadable inode metadata fails closed when an ACL ownership check is required. Regression cases cover direct and indirect aliases from a second inode.

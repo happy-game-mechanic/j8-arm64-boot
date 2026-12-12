@@ -14,6 +14,7 @@ static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t l
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level,const uint32_t direct[12]);
 static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth);
 static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target);
+static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -230,7 +231,8 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
    for(unsigned i=0u;i<12u;i++)if(out->block[i]==acl_block)return false;
    if((out->block[12]&&indirect_tree_contains_block(f,out->block[12],1u,acl_block))||
       (out->block[13]&&indirect_tree_contains_block(f,out->block[13],2u,acl_block))||
-      (out->block[14]&&indirect_tree_contains_block(f,out->block[14],3u,acl_block)))return false;
+      (out->block[14]&&indirect_tree_contains_block(f,out->block[14],3u,acl_block))||
+      acl_block_aliases_other_inode(f,number,acl_block))return false;
    ++allocated;
   }
   uint64_t sectors=allocated*(f->block_size/512u);
@@ -327,6 +329,34 @@ static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,uns
   uint32_t child=rd32(raw+i*4u);if(!child)continue;
   if(depth==1u){if(child==target)return true;}
   else if(indirect_tree_contains_block(f,child,depth-1u,target))return true;
+ }
+ return false;
+}
+static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target){
+ uint8_t bitmap[4096],inode_block[4096];
+ for(uint32_t number=1u;number<=f->inode_count;number++){
+  ddvm_ext2_group group;uint64_t byteoff;uint32_t group_index,bit,block,offset;
+  const uint8_t*p;uint16_t mode;
+  if(number==owner)continue;
+  group_index=(number-1u)/f->inodes_per_group;
+  if(group_index>=f->group_count||!ddvm_ext2_read_group(f,group_index,&group)||
+     !ddvm_ext2_read_block(f,group.inode_bitmap,bitmap,sizeof(bitmap)))return true;
+  bit=(number-1u)%f->inodes_per_group;
+  if(!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))continue;
+  byteoff=(uint64_t)bit*f->inode_size;
+  block=group.inode_table+(uint32_t)(byteoff/f->block_size);
+  offset=(uint32_t)(byteoff%f->block_size);
+  if(offset+f->inode_size>f->block_size||block>=f->block_count||
+     !ddvm_ext2_read_block(f,block,inode_block,sizeof(inode_block)))return true;
+  p=inode_block+offset;mode=rd16(p);
+  if((mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK&&
+     rd32(p+28u)==0u&&rd32(p+4u)<=60u)continue;
+  for(unsigned i=0u;i<12u;i++)
+   if(rd32(p+40u+i*4u)==target&&target!=0u)return true;
+  for(unsigned i=12u;i<15u;i++){
+   uint32_t root=rd32(p+40u+i*4u);
+   if(root&&indirect_tree_contains_block(f,root,i-11u,target))return true;
+  }
  }
  return false;
 }

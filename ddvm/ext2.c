@@ -208,6 +208,7 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
   uint32_t budget=f->block_count;uint64_t allocated=0u;
   for(unsigned i=0u;i<12u;i++)if(out->block[i]){
    if(out->block[i]>=f->block_count||!block_allocated(f,out->block[i]))return false;
+   for(unsigned j=0u;j<i;j++)if(out->block[j]==out->block[i])return false;
    ++allocated;
   }
   for(unsigned i=12u;i<15u;i++){

@@ -416,3 +416,8 @@ A directory inode may appear under only one live non-special name in its parent 
 ## Milestone 80: ext2 reserved bad-block inode exclusion
 
 The ext2 bad-blocks inode (inode 1) is reserved filesystem metadata and must never be exposed as an ordinary live directory entry. Directory-entry validation now rejects inode 1 even if its inode bitmap bit and inode contents appear valid. Regression coverage constructs an allocated, otherwise well-formed inode 1 referenced by a root directory entry and verifies both path lookup and directory listing reject the filesystem. The filesystem remains strictly read-only.
+
+
+## Milestone 81: ext2 duplicate direct-block pointer rejection
+
+Inode validation now rejects repeated nonzero direct data-block pointers within a single inode, including pointers beyond EOF. This prevents a malformed inode from aliasing one physical block at multiple logical offsets even when its `i_blocks` sector count is adjusted to match the repeated references. Regression coverage uses an allocated block referenced by two direct pointers with internally consistent sector accounting and verifies direct inode reads, path lookup, and directory listing reject it. The filesystem remains strictly read-only.

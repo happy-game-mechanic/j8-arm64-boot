@@ -41,13 +41,13 @@ static void dir_entry(uint8_t*p,uint32_t ino,uint16_t rec,uint8_t nl,uint8_t typ
 static void make_ext2_fixture(uint8_t*d){
  const uint32_t bs=1024u;uint8_t*s=d+1024u,*g=d+2048u;
  const char file[]="DDVM ext2 file read: PASS\n";memset(d,0,64u*512u);
- put32(s,16u);put32(s+4u,32u);put32(s+12u,20u);put32(s+16u,12u);put32(s+20u,1u);
+ put32(s,16u);put32(s+4u,32u);put32(s+12u,23u);put32(s+16u,6u);put32(s+20u,1u);
  put32(s+24u,0u);put32(s+28u,0u);put32(s+32u,31u);put32(s+36u,31u);put32(s+40u,16u);put16(s+56u,0xef53u);put16(s+58u,1u);put16(s+60u,1u);
  put32(s+76u,1u);put32(s+84u,11u);put16(s+88u,128u);put32(s+96u,2u);
- put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,20u);put16(g+14u,12u);put16(g+16u,1u);
+ put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,23u);put16(g+14u,6u);put16(g+16u,2u);
  for(uint32_t block=3u;block<=8u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t block=1u;block<=2u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
- for(uint32_t ino=2u;ino<=4u;ino++){uint32_t bit=ino-1u;d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
+ for(uint32_t ino=1u;ino<=10u;ino++){uint32_t bit=ino-1u;d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t bit=31u;bit<bs*8u;bit++)d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  for(uint32_t bit=16u;bit<bs*8u;bit++)d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
  inode_set(d,2u,0040755u,bs,6u,bs);inode_set(d,3u,0040755u,bs,7u,bs);

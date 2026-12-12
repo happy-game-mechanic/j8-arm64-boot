@@ -858,6 +858,7 @@ static void data_block_allocation_tests(void){
  assert(!ddvm_ext2_read_path(&fs,"/sub/data",0u,out,sizeof out,&got));
  tree_make(disk,sizeof disk);
  disk[3u*1024u+((7u-1u)/8u)]&=(uint8_t)~(1u<<((7u-1u)%8u));
+ test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));
  assert(!ddvm_ext2_lookup(&fs,"/sub/data",&number));

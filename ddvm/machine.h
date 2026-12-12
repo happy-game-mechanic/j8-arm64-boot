@@ -12,6 +12,12 @@
 #define DDVM_MACHINE_TIMER_SIZE 16u
 #define DDVM_MACHINE_IRQC_SIZE 12u
 #define DDVM_MACHINE_UART_SIZE 16u
+#define DDVM_GUEST_SYSCALL_EXIT 0u
+#define DDVM_GUEST_SYSCALL_WRITE 1u
+#define DDVM_GUEST_SYSCALL_READ 2u
+#define DDVM_GUEST_IO_MAX 4096u
+
+typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *data, size_t length);
 
 typedef struct {
     void *ram;
@@ -20,6 +26,8 @@ typedef struct {
     unsigned timer_irq, uart_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;
+    void *guest_io_context;
+    ddvm_guest_write_fn guest_write;
 } ddvm_machine_config;
 
 typedef enum {
@@ -30,6 +38,12 @@ typedef enum {
     DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT,
     DDVM_MACHINE_EXCEPTION_DATA_ABORT
 } ddvm_machine_exception;
+
+typedef enum {
+    DDVM_STOP_NONE = 0, DDVM_STOP_GUEST_EXIT, DDVM_STOP_INSTRUCTION_LIMIT,
+    DDVM_STOP_GUEST_FAULT, DDVM_STOP_BAD_SYSCALL, DDVM_STOP_HOST_IO_ERROR,
+    DDVM_STOP_REQUESTED
+} ddvm_stop_reason;
 
 typedef struct {
     ddvm_arm32 cpu;
@@ -42,6 +56,10 @@ typedef struct {
     unsigned timer_irq, uart_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;
+    void *guest_io_context;
+    ddvm_guest_write_fn guest_write;
+    uint32_t exit_status;
+    ddvm_stop_reason stop_reason;
     ddvm_machine_exception last_exception;
     bool initialized;
     bool running;
@@ -57,6 +75,7 @@ bool ddvm_machine_start(ddvm_machine *);
 void ddvm_machine_stop(ddvm_machine *);
 void ddvm_machine_reset(ddvm_machine *);
 bool ddvm_machine_step(ddvm_machine *);
+ddvm_stop_reason ddvm_machine_run(ddvm_machine *, uint64_t instruction_limit);
 void ddvm_machine_tick(ddvm_machine *, uint32_t ticks);
 bool ddvm_machine_uart_receive(ddvm_machine *, uint8_t value);
 

@@ -620,6 +620,47 @@ static void put16(uint8_t *m, unsigned a, uint16_t v) {
     m[a + 1u] = (uint8_t)(v >> 8);
 }
 
+
+typedef struct { uint8_t bytes[64]; size_t length; uint32_t fd; } guest_output;
+static bool guest_capture_write(void *context, uint32_t fd, const uint8_t *data, size_t length) {
+    guest_output *out = (guest_output *)context;
+    if (!out || length > sizeof(out->bytes) - out->length) return false;
+    memcpy(out->bytes + out->length, data, length);
+    out->length += length; out->fd = fd; return true;
+}
+
+static void test_machine_guest_runtime_abi(void) {
+    uint8_t ram[4096] = {0};
+    guest_output output = {{0}, 0u, 0u};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .timer_base = 0x4000u, .irqc_base = 0x4100u, .uart_base = 0x4200u,
+        .timer_irq = 4u, .uart_irq = 5u,
+        .guest_io_context = &output, .guest_write = guest_capture_write
+    };
+    ddvm_machine machine;
+    const uint32_t program[] = {
+        0xe3a00001u, 0xe3a01c12u, 0xe3a02005u, 0xef000001u,
+        0xe3a00007u, 0xef000000u
+    };
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+    for (unsigned i = 0; i < sizeof(program)/sizeof(program[0]); ++i) put32(ram, i*4u, program[i]);
+    memcpy(&ram[0x200], "hello", 5u);
+    assert(ddvm_machine_run(&machine, 20u) == DDVM_STOP_GUEST_EXIT);
+    assert(!machine.running && machine.cpu.halted && machine.exit_status == 7u);
+    assert(output.fd == 1u && output.length == 5u && memcmp(output.bytes, "hello", 5u) == 0);
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_SVC);
+
+    assert(ddvm_machine_start(&machine));
+    put32(ram, 0u, 0xeafffffeu);
+    assert(ddvm_machine_run(&machine, 3u) == DDVM_STOP_INSTRUCTION_LIMIT);
+    assert(!machine.running && machine.cpu.instructions == 3u);
+
+    assert(ddvm_machine_start(&machine));
+    put32(ram, 0u, 0xef000063u);
+    assert(ddvm_machine_run(&machine, 4u) == DDVM_STOP_BAD_SYSCALL);
+}
+
 static void test_machine_elf32_loader(void) {
     uint8_t ram[4096];
     uint8_t elf[0xa0] = {0};
@@ -845,6 +886,7 @@ int main(void) {
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
     test_machine_integration();
+    test_machine_guest_runtime_abi();
     test_machine_elf32_loader();
     test_machine_flat_image_loader();
     test_block_addressing();

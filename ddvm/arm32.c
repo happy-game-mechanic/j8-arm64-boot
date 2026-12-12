@@ -451,6 +451,17 @@ void ddvm_arm32_set_irq_line(ddvm_arm32 *c, bool asserted) {
     if (c) c->irq_pending = asserted;
 }
 
+
+bool ddvm_arm32_exception_return(ddvm_arm32 *c, uint32_t target) {
+    uint32_t saved;
+    if (!c || (target & 3u) != 0u || !read_spsr(c, &saved) || mode_bank(saved) < 0)
+        return false;
+    switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
+    c->cpsr = saved;
+    c->r[15] = target;
+    return true;
+}
+
 bool ddvm_arm32_step(ddvm_arm32 *c) {
     if (!c || c->halted) return false;
     if (c->irq_pending && !(c->cpsr & UINT32_C(0x80)))

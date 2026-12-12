@@ -74,6 +74,8 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->uart_irq = config->uart_irq;
     machine->uart_tx_context = config->uart_tx_context;
     machine->uart_tx = config->uart_tx;
+    machine->guest_io_context = config->guest_io_context;
+    machine->guest_write = config->guest_write;
     machine->initialized = true;
     ddvm_arm32_reset(&machine->cpu, entry);
     machine->running = true;
@@ -257,6 +259,8 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
     machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
     machine->last_exception_address = 0u;
+    machine->exit_status = 0u;
+    machine->stop_reason = DDVM_STOP_NONE;
     machine->running = true;
 }
 
@@ -272,6 +276,7 @@ void ddvm_machine_stop(ddvm_machine *machine) {
         return;
     machine->cpu.halted = true;
     machine->running = false;
+    if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_REQUESTED;
 }
 
 static void sync_irq(ddvm_machine *machine) {
@@ -304,6 +309,90 @@ static void capture_exception(ddvm_machine *machine, uint32_t old_mode,
     }
 }
 
+
+static bool guest_ram_range(ddvm_machine *machine, uint32_t address,
+                            size_t length, bool write) {
+    if (length == 0u) return true;
+    const uint64_t end = (uint64_t)address + length;
+    if (end > UINT64_C(0x100000000)) return false;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        const uint8_t permission = write ? DDVM_MEM_WRITE : DDVM_MEM_READ;
+        if (region->ram && address >= region->base &&
+            end <= (uint64_t)region->base + region->size &&
+            (region->permissions & permission) != 0u) return true;
+    }
+    return false;
+}
+
+static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
+    uint32_t instruction;
+    if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
+        return false;
+    const uint32_t number = instruction & 0x00ffffffu;
+    uint32_t result = UINT32_MAX;
+    if (number == DDVM_GUEST_SYSCALL_EXIT) {
+        machine->exit_status = machine->cpu.r[0];
+        machine->stop_reason = DDVM_STOP_GUEST_EXIT;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_WRITE) {
+        const uint32_t fd = machine->cpu.r[0], address = machine->cpu.r[1];
+        const uint32_t length = machine->cpu.r[2];
+        uint8_t buffer[DDVM_GUEST_IO_MAX];
+        if ((fd == 1u || fd == 2u) && length <= sizeof(buffer) &&
+            guest_ram_range(machine, address, length, false) && machine->guest_write) {
+            bool copied = true;
+            for (uint32_t i = 0; i < length; ++i) {
+                uint32_t value = 0u;
+                if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) { copied = false; break; }
+                buffer[i] = (uint8_t)value;
+            }
+            if (copied) {
+                if (machine->guest_write(machine->guest_io_context, fd, buffer, length))
+                    result = length;
+                else {
+                    machine->stop_reason = DDVM_STOP_HOST_IO_ERROR;
+                    machine->running = false;
+                    machine->cpu.halted = true;
+                    return true;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_READ) {
+        const uint32_t fd = machine->cpu.r[0], address = machine->cpu.r[1];
+        const uint32_t length = machine->cpu.r[2];
+        if (fd == 0u && length != 0u && guest_ram_range(machine, address, 1u, true)) {
+            if (!machine->uart.rx_ready) result = 0u;
+            else {
+                uint32_t value = 0u;
+                if (!ddvm_bus_read(&machine->cpu.bus,
+                                   machine->uart_base + DDVM_UART_REG_DATA,
+                                   1u, DDVM_ACCESS_READ, &value) ||
+                    !ddvm_bus_write(&machine->cpu.bus, address, 1u, value))
+                    return false;
+                result = 1u;
+            }
+        }
+    } else {
+        machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return true;
+    }
+    machine->cpu.r[0] = result;
+    if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+        machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return false;
+    }
+    return true;
+}
+
 bool ddvm_machine_step(ddvm_machine *machine) {
     if (!machine || !machine->initialized || !machine->running)
         return false;
@@ -317,7 +406,31 @@ bool ddvm_machine_step(ddvm_machine *machine) {
         return false;
     }
     capture_exception(machine, old_mode, old_pc);
+    if (machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC &&
+        machine->last_exception_address == old_pc && !guest_syscall(machine, old_pc)) {
+        machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+        machine->running = false;
+        machine->cpu.halted = true;
+    }
     return true;
+}
+
+ddvm_stop_reason ddvm_machine_run(ddvm_machine *machine, uint64_t instruction_limit) {
+    if (!machine || !machine->initialized || !machine->running || instruction_limit == 0u)
+        return DDVM_STOP_REQUESTED;
+    const uint64_t start = machine->cpu.instructions;
+    while (machine->running && machine->cpu.instructions - start < instruction_limit) {
+        if (!ddvm_machine_step(machine)) {
+            if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            break;
+        }
+    }
+    if (machine->running) {
+        machine->running = false;
+        machine->cpu.halted = true;
+        machine->stop_reason = DDVM_STOP_INSTRUCTION_LIMIT;
+    }
+    return machine->stop_reason;
 }
 
 void ddvm_machine_tick(ddvm_machine *machine, uint32_t ticks) {

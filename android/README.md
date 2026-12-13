@@ -30,3 +30,10 @@ gradle --no-daemon -p android :app:assembleDebug
 
 The APK is produced at
 `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+
+## S1 — Guest storage integration
+
+The Android controller can attach an optional disk image selected through the Storage Access Framework. The image is read into a bounded (maximum 64 MiB), sector-aligned in-memory copy and supplied to DDVM at machine initialization. DDVM performs its existing direct ext2, MBR, and GPT filesystem discovery over that virtual block device. The UI reports device geometry and whether ext2 mounted.
+
+Guest block writes affect only the in-memory copy. The selected source document is never opened for writing, and changes are discarded when the engine is destroyed or the app process ends. Persistent export, USB access, and formatting are not part of S1.

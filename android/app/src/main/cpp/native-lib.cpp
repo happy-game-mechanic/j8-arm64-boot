@@ -17,11 +17,13 @@ constexpr uint32_t kTimerBase = 0x10000000u;
 constexpr uint32_t kIrqControllerBase = 0x10000100u;
 constexpr uint32_t kUartBase = 0x10000200u;
 constexpr size_t kMaxElfSize = 32u * 1024u * 1024u;
+constexpr size_t kMaxDiskSize = 64u * 1024u * 1024u;
 constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
 constexpr uint64_t kMaxSliceInstructions = 250000u;
 
 struct Engine {
     std::vector<uint8_t> ram;
+    std::vector<uint8_t> disk;
     ddvm_machine machine{};
     std::string output;
     bool initialized = false;
@@ -74,11 +76,22 @@ Java_org_droiddiag_app_MainActivity_nativeVersion(JNIEnv *env, jobject) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
-                                                  jbyteArray elf_array) {
+                                                  jbyteArray elf_array,
+                                                  jbyteArray disk_array) {
     if (!elf_array) return env->NewStringUTF("No guest ELF was supplied");
     const jsize length = env->GetArrayLength(elf_array);
     if (length < 52 || static_cast<size_t>(length) > kMaxElfSize)
         return env->NewStringUTF("Guest ELF size is outside the supported range");
+
+    size_t disk_size = 0u;
+    if (disk_array) {
+        const jsize disk_length = env->GetArrayLength(disk_array);
+        if (disk_length < static_cast<jsize>(DDVM_BLOCK_SECTOR_SIZE) ||
+            static_cast<size_t>(disk_length) > kMaxDiskSize ||
+            static_cast<size_t>(disk_length) % DDVM_BLOCK_SECTOR_SIZE != 0u)
+            return env->NewStringUTF("Disk image must be 512-byte aligned and between 512 bytes and 64 MiB");
+        disk_size = static_cast<size_t>(disk_length);
+    }
 
     std::lock_guard<std::mutex> lock(g_mutex);
     g_engine.reset();
@@ -90,8 +103,20 @@ Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
         return env->NewStringUTF("Unable to allocate guest RAM");
     }
 
+    if (disk_size != 0u) {
+        try { engine->disk.resize(disk_size); }
+        catch (...) { return env->NewStringUTF("Unable to allocate guest disk image"); }
+        env->GetByteArrayRegion(disk_array, 0, static_cast<jsize>(disk_size),
+                                reinterpret_cast<jbyte *>(engine->disk.data()));
+        if (env->ExceptionCheck()) return nullptr;
+    }
+
     ddvm_machine_config config{};
     config.ram = engine->ram.data();
+    if (!engine->disk.empty()) {
+        config.block_storage = engine->disk.data();
+        config.block_storage_size = engine->disk.size();
+    }
     config.ram_size = engine->ram.size();
     config.ram_base = kRamBase;
     config.timer_base = kTimerBase;
@@ -196,6 +221,22 @@ Java_org_droiddiag_app_MainActivity_nativeSendInput(JNIEnv *env, jobject,
             return JNI_FALSE;
     }
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeStorageStatus(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized)
+        return env->NewStringUTF("Storage: DDVM is not initialized");
+    if (!g_engine->machine.block_device.initialized)
+        return env->NewStringUTF("Storage: no disk image attached");
+    const auto sectors = g_engine->machine.block_device.sector_count;
+    const auto bytes = g_engine->machine.block_device.storage_size;
+    const std::string filesystem = g_engine->machine.filesystem_mounted
+        ? "ext2 mounted" : "no supported ext2 filesystem detected";
+    return java_string(env, "Storage: " + std::to_string(bytes / (1024u * 1024u)) +
+        " MiB · " + std::to_string(sectors) + " sectors · " + filesystem +
+        " · volatile copy");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

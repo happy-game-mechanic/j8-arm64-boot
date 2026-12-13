@@ -663,3 +663,8 @@ listing, metadata, file-display, disk, and V3 syscall tests remain enabled.
 ## V5: End-to-end guest OS and filesystem validation
 
 The guest integration test runs the ARM32 shell through navigation, directory listing, metadata lookup, file display, bounded writes, file creation, rename, and deletion. It then constructs a fresh DDVM machine instance over the same caller-owned block-storage bytes, reloads the guest ELF, and reads back a changed file through the guest shell. This cold machine reinitialization verifies that filesystem changes reside in persistent block storage rather than only in the prior VM's in-memory state. The test remains a deterministic synthetic ext2 fixture; real ext2 image compatibility and direct/MBR/GPT mount paths are covered separately by the existing image and machine-storage tests. It does not claim a general-purpose OS boot or crash-consistent filesystem transactions.
+
+
+### S1 — Android guest storage attachment
+
+The Android JNI bridge accepts an optional disk image alongside the guest ELF and attaches it through `ddvm_machine_config.block_storage`. The Android controller reads the SAF document into a private in-memory copy capped at 64 MiB and validates 512-byte sector alignment before native initialization. Native code repeats the size and geometry checks and owns the copied bytes for the machine lifetime. Existing machine initialization performs direct ext2, MBR, and GPT discovery; the app reports sector count and mount status. Guest writes remain volatile and cannot modify the selected source document. Persistent image export and USB/formatting are deliberately excluded.

@@ -19,11 +19,12 @@ class MainActivity : Activity() {
     companion object {
         init { System.loadLibrary("droiddiag_native") }
         private const val MAX_ELF_BYTES = 32 * 1024 * 1024
+        private const val MAX_DISK_BYTES = 64 * 1024 * 1024
         private const val RUN_SLICE = 50_000L
     }
 
     private external fun nativeVersion(): String
-    private external fun nativeCreate(elf: ByteArray): String
+    private external fun nativeCreate(elf: ByteArray, disk: ByteArray?): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
     private external fun nativeStart(): Boolean
@@ -31,6 +32,7 @@ class MainActivity : Activity() {
     private external fun nativeReset(): Boolean
     private external fun nativeSendInput(input: ByteArray): Boolean
     private external fun nativeStatus(): String
+    private external fun nativeStorageStatus(): String
     private external fun nativeDestroy()
 
     private lateinit var guestLabel: TextView
@@ -39,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
     private var guestUri: Uri? = null
+    private var diskUri: Uri? = null
     private var guestBytes: ByteArray? = null
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
@@ -78,7 +81,7 @@ class MainActivity : Activity() {
             openDocument(guestPicker, "application/octet-stream")
         })
         diskLabel = TextView(this).apply {
-            text = "Disk image: not selected · storage integration is a later milestone"
+            text = "Disk image: not selected · guest storage is optional"
             textSize = 14f
             setPadding(0, 16, 0, 0)
         }
@@ -145,8 +148,7 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
-        val flags = data.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
         if (flags != 0) runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
         when (requestCode) {
             guestPicker -> {
@@ -161,8 +163,14 @@ class MainActivity : Activity() {
                 appendConsole("Selected guest ELF: $uri")
             }
             diskPicker -> {
-                diskLabel.text = "Disk image: $uri · not attached in A2"
-                appendConsole("Selected disk image; attachment is deferred to storage integration.")
+                if (engineReady) {
+                    stopExecution()
+                    nativeDestroy()
+                    engineReady = false
+                }
+                diskUri = uri
+                diskLabel.text = "Disk image: $uri · attach on next Start (volatile copy)"
+                appendConsole("Selected disk image. The source document will remain unchanged.")
             }
         }
     }
@@ -186,6 +194,26 @@ class MainActivity : Activity() {
         return bytes
     }
 
+    private fun readDisk(uri: Uri): ByteArray {
+        val stream = contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to open the selected disk image")
+        val output = ByteArrayOutputStream()
+        stream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size() > MAX_DISK_BYTES - count)
+                    throw IOException("Disk image exceeds the 64 MiB in-memory limit")
+                output.write(buffer, 0, count)
+            }
+        }
+        val bytes = output.toByteArray()
+        if (bytes.size < 512 || bytes.size % 512 != 0)
+            throw IOException("Disk image size must be a multiple of 512 bytes")
+        return bytes
+    }
+
     private fun startVm() {
         val uri = guestUri
         if (uri == null) {
@@ -196,16 +224,23 @@ class MainActivity : Activity() {
         try {
             if (!engineReady) {
                 val bytes = guestBytes ?: readGuest(uri).also { guestBytes = it }
-                val error = nativeCreate(bytes)
+                val disk = diskUri?.let { readDisk(it) }
+                val error = nativeCreate(bytes, disk)
                 if (error.isNotEmpty()) throw IllegalStateException(error)
                 engineReady = true
+                val storage = nativeStorageStatus()
+                diskLabel.text = if (diskUri == null) "Disk image: none · $storage"
+                    else "Disk image: attached · $storage"
                 appendConsole("Guest ELF loaded and machine started.")
+                appendConsole(storage)
             } else if (!nativeStart()) {
                 throw IllegalStateException("DDVM could not start the guest")
             }
             launchExecution()
         } catch (failure: Exception) {
             statusLabel.text = "Start failed"
+            diskLabel.text = if (diskUri == null) "Disk image: none"
+                else "Disk image: selected · not attached"
             appendConsole("ERROR: ${failure.message ?: "unknown error"}")
         }
     }

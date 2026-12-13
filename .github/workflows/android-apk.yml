@@ -14,11 +14,16 @@ jobs:
   android-debug-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out exact triggering commit
+      - name: Check out triggering branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check out exact triggering commit
+        run: |
+          set -euo pipefail
+          git checkout --detach "$GITHUB_SHA"
       - name: Verify checked-out source revision
         run: |
           set -euo pipefail

@@ -639,3 +639,22 @@ Tests cover boundary amounts, result values, carry behavior, and reserved forms.
 ## V2: MMU and exception handling validation
 
 The standalone MMU-to-CPU fault helper now updates the architectural CP15 fault-register pair as well as DDVM's diagnostic fault record. Instruction-fetch faults populate IFSR/IFAR before Prefetch Abort entry; data read/write faults populate DFSR/DFAR before Data Abort entry, with DFSR.WnR set for writes. Successful translations do not overwrite prior fault-register contents. Regression tests verify abort vectors, architectural return addresses, virtual fault addresses, FSR status, write-not-read state, and successful-translation preservation. This validates the existing short-descriptor subset; it does not claim full ARMv7-A MMU, TLB, cache, or asynchronous-abort support.
+
+
+## V4: Guest shell filesystem utilities
+
+The ARM32 interactive shell exposes `touch PATH`, `write PATH OFFSET TEXT`,
+`mv SOURCE DEST`, and `rm PATH` using the guest filesystem SVC interface.
+Relative paths are resolved against the current working directory; absolute
+paths remain rooted at `/`. The write command accepts a decimal byte offset
+and writes the remaining command-line text to an existing regular file. It
+does not create, extend, or truncate files; the entire write must fit inside
+the existing file. Rename and delete retain the ext2 layer's supported-layout
+and same-filesystem limits. Unsupported operations print a command-specific
+failure message rather than stopping the guest.
+
+The guest-runner integration test covers empty-file creation, duplicate-create
+rejection, an in-place content update and restoration, out-of-range write
+rejection, rename, metadata lookup, and deletion. Existing shell navigation,
+listing, metadata, file-display, disk, and V3 syscall tests remain enabled.
+

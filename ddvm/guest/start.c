@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, mutate, verify, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -76,6 +76,34 @@ static int resolve_path(const char *cwd, const char *path, char *out, uint32_t c
     }
     return copy_text(out,normalized,cap);
 }
+
+static char *next_word(char **cursor) {
+    char *p=*cursor;
+    while(*p==' ') ++p;
+    if(!*p) { *cursor=p; return (char *)0; }
+    char *word=p;
+    while(*p && *p!=' ') ++p;
+    if(*p) *p++='\0';
+    *cursor=p;
+    return word;
+}
+static int parse_u32(const char *text, uint32_t *value) {
+    uint32_t result=0u;
+    if(!text || !*text) return 0;
+    for(;*text;++text) {
+        if(*text<'0' || *text>'9') return 0;
+        const uint32_t digit=(uint32_t)(*text-'0');
+        if(result>(UINT32_MAX-digit)/10u) return 0;
+        result=result*10u+digit;
+    }
+    *value=result;
+    return 1;
+}
+static char *skip_spaces(char *p) {
+    while(*p==' ') ++p;
+    return p;
+}
+
 static void make_disk_pattern(unsigned char *sector) {
     for (uint32_t i=0u;i<512u;++i) sector[i]=(unsigned char)(i^0xa5u);
 }
@@ -156,6 +184,39 @@ void _start(void) {
             char target[256];
             if(!argument || !resolve_path(cwd,argument,target,sizeof(target)) ||
                !display_file(target)) print(cat_fail);
+
+        } else if(equal(command,"touch")) {
+            char *cursor=argument?argument:(char *)"";
+            char *path=next_word(&cursor); char target[256];
+            if(path && !next_word(&cursor) && resolve_path(cwd,path,target,sizeof(target)) &&
+               ddvm_file_create(target)>0) print("Created.\n");
+            else print("Create failed.\n");
+        } else if(equal(command,"write")) {
+            char *cursor=argument?argument:(char *)"";
+            char *path=next_word(&cursor), *offset_text=next_word(&cursor);
+            uint32_t offset=0u; char target[256]; cursor=skip_spaces(cursor);
+            const uint32_t count=length_of(cursor);
+            if(path && offset_text && count>0u &&
+               parse_u32(offset_text,&offset) &&
+               resolve_path(cwd,path,target,sizeof(target)) &&
+               ddvm_file_write(target,offset,cursor,count)==(int32_t)count)
+                print("Written.\n");
+            else print("Write failed.\n");
+        } else if(equal(command,"mv")) {
+            char *cursor=argument?argument:(char *)"";
+            char *source=next_word(&cursor), *destination=next_word(&cursor);
+            char old_target[256], new_target[256];
+            if(source && destination && !next_word(&cursor) &&
+               resolve_path(cwd,source,old_target,sizeof(old_target)) &&
+               resolve_path(cwd,destination,new_target,sizeof(new_target)) &&
+               ddvm_file_rename(old_target,new_target)==0) print("Moved.\n");
+            else print("Move failed.\n");
+        } else if(equal(command,"rm")) {
+            char *cursor=argument?argument:(char *)"";
+            char *path=next_word(&cursor); char target[256];
+            if(path && !next_word(&cursor) && resolve_path(cwd,path,target,sizeof(target)) &&
+               ddvm_file_delete(target)==0) print("Removed.\n");
+            else print("Remove failed.\n");
         } else if(equal(command,"disk")) {
             unsigned char sector[512]; make_disk_pattern(sector);
             int ok=ddvm_disk_write(1u,sector,1u)==512;

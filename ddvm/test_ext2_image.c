@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     assert(ddvm_ext2_mount(&fs, &device));
     assert(fs.block_size == block_size);
     if (create_mode || grow_mode) assert(fs.group_count == 1u);
-    if (multi_create_mode || multi_grow_mode) assert(fs.group_count >= 2u);
+    else if (multi_create_mode || multi_grow_mode) assert(fs.group_count >= 2u);
     else if (block_size < 4096u) assert(fs.group_count >= 2u);
     else assert(fs.group_count >= 1u);
     for (uint32_t group = 0u; group < fs.group_count; ++group) {

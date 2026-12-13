@@ -580,3 +580,20 @@ the selected inode's group and wraps through other groups when needed; tests ver
 both inode and data-block allocation in a nonzero group. 1/2/4 KiB tests run e2fsck
 before and after both file creation and directory growth. Physical-device writes,
 directory growth beyond two blocks, and indirect file allocation remain unsupported.
+
+
+## W5: rename and move regular files and directories
+
+The ext2 writer supports same-filesystem rename and move operations for regular
+files and directories. The source inode and file data blocks are preserved.
+Directory moves update the moved directory's `..` entry and decrement/increment
+the old/new parent link counts. Existing destination names, unsupported inode
+types, missing paths, malformed directory layouts, and moves into the source
+directory or one of its descendants are rejected. The initial implementation
+accepts parent directories with one or two direct data blocks and does not grow
+directories; a destination must have a reusable deleted entry or sufficient
+record slack. It does not overwrite existing targets, delete files, or provide
+multi-block transaction guarantees if the underlying block device fails during
+commit. Real 1/2/4 KiB ext2 image tests verify file data and inode identity,
+same-parent rename, cross-parent move, directory move, parent traversal,
+cycle rejection, existing-target rejection, and e2fsck before/after.

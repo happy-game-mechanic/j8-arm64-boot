@@ -12,5 +12,6 @@ for block_size in 1024 2048 4096; do
     debugfs -w -R "mkdir /docs" "$image" >/dev/null 2>&1
     debugfs -w -R "mkdir /docs/nested" "$image" >/dev/null 2>&1
     debugfs -w -R "write $payload /docs/nested/hello.txt" "$image" >/dev/null 2>&1
+    e2fsck -fn "$image" >/dev/null
     "$root/test_ext2_image" "$image" "$block_size"
 done

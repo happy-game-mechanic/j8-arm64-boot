@@ -64,7 +64,13 @@ bool ddvm_mmu_access_cpu(ddvm_arm32 *cpu,ddvm_mmu *m,ddvm_memory_bus *b,uint32_t
  if(ddvm_mmu_translate(m,b,va,a,priv,pa,&f))return true;
  cpu->mmu_fault.kind=(uint32_t)f.kind;cpu->mmu_fault.access=(uint32_t)f.access;
  cpu->mmu_fault.virtual_address=f.virtual_address;cpu->mmu_fault.fsr=f.fsr;
- if(a==DDVM_MMU_FETCH)(void)ddvm_arm32_raise_prefetch_abort(cpu,va);
- else (void)ddvm_arm32_raise_data_abort(cpu,insn);
+ if(a==DDVM_MMU_FETCH) {
+  cpu->mmu_ifsr=f.fsr;cpu->mmu_ifar=va;
+  (void)ddvm_arm32_raise_prefetch_abort(cpu,va);
+ } else {
+  cpu->mmu_dfsr=f.fsr|(a==DDVM_MMU_WRITE?(1u<<11):0u);
+  cpu->mmu_dfar=va;
+  (void)ddvm_arm32_raise_data_abort(cpu,insn);
+ }
  return false;
 }

@@ -624,3 +624,8 @@ rotate-multiple-of-32 behavior. Shifter carry is preserved for a zero shift and
 updated according to ARM rules for each nonzero shift. Reserved encodings and
 PC use in the shift-register operands enter the Undefined Instruction exception.
 Tests cover boundary amounts, result values, carry behavior, and reserved forms.
+
+
+## V2: MMU and exception handling validation
+
+The standalone MMU-to-CPU fault helper now updates the architectural CP15 fault-register pair as well as DDVM's diagnostic fault record. Instruction-fetch faults populate IFSR/IFAR before Prefetch Abort entry; data read/write faults populate DFSR/DFAR before Data Abort entry, with DFSR.WnR set for writes. Successful translations do not overwrite prior fault-register contents. Regression tests verify abort vectors, architectural return addresses, virtual fault addresses, FSR status, write-not-read state, and successful-translation preservation. This validates the existing short-descriptor subset; it does not claim full ARMv7-A MMU, TLB, cache, or asynchronous-abort support.

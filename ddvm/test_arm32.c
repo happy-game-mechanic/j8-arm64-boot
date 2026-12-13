@@ -1058,6 +1058,55 @@ static void test_register_controlled_shifts(void) {
     }
 }
 
+
+static void test_mmu_helper_updates_cp15_fault_registers(void) {
+    static uint8_t mem[0x10000];
+    ddvm_arm32 cpu;
+    ddvm_mmu mmu = {0};
+    uint32_t pa = 0u;
+    const uint32_t table = 0x4000u;
+    const uint32_t va = 0x00512340u;
+    const uint32_t l1 = table + ((va >> 20) * 4u);
+
+    memset(mem, 0, sizeof(mem));
+    assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
+    ddvm_arm32_reset(&cpu, 0x100u);
+    mmu.enabled = true;
+    mmu.ttbr0 = table;
+    mmu.dacr = 1u;
+
+    /* A missing section on instruction fetch updates IFSR/IFAR. */
+    assert(!ddvm_mmu_access_cpu(&cpu, &mmu, &cpu.bus, va,
+                                DDVM_MMU_FETCH, true, 0x100u, &pa));
+    assert(cpu.r[15] == 0x0cu);
+    assert(cpu.r[14] == va + 4u);
+    assert(cpu.mmu_ifsr == 0x5u && cpu.mmu_ifar == va);
+    assert(cpu.mmu_fault.kind == DDVM_MMU_FAULT_TRANSLATION);
+
+    /* A data translation fault updates DFSR/DFAR without WnR. */
+    ddvm_arm32_reset(&cpu, 0x200u);
+    assert(!ddvm_mmu_access_cpu(&cpu, &mmu, &cpu.bus, va,
+                                DDVM_MMU_READ, true, 0x200u, &pa));
+    assert(cpu.r[15] == 0x10u && cpu.r[14] == 0x208u);
+    assert(cpu.mmu_dfsr == 0x5u && cpu.mmu_dfar == va);
+
+    /* A write fault sets DFSR.WnR and preserves the virtual fault address. */
+    ddvm_arm32_reset(&cpu, 0x300u);
+    assert(!ddvm_mmu_access_cpu(&cpu, &mmu, &cpu.bus, va,
+                                DDVM_MMU_WRITE, true, 0x300u, &pa));
+    assert(cpu.mmu_dfsr == (0x5u | (1u << 11)));
+    assert(cpu.mmu_dfar == va);
+
+    /* Successful translation leaves CP15 fault registers untouched. */
+    put32(mem, l1, 0x00800000u | 2u | (3u << 10));
+    cpu.mmu_dfsr = 0x123u;
+    cpu.mmu_dfar = 0x456u;
+    assert(ddvm_mmu_access_cpu(&cpu, &mmu, &cpu.bus, va,
+                               DDVM_MMU_READ, true, 0x300u, &pa));
+    assert(pa == (0x00800000u | (va & 0xfffffu)));
+    assert(cpu.mmu_dfsr == 0x123u && cpu.mmu_dfar == 0x456u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -1139,6 +1188,7 @@ int main(void) {
     test_mmu_small_pages();
     test_cpu_mmu_pipeline();
     test_mmu_abort_routing();
+    test_mmu_helper_updates_cp15_fault_registers();
 
     puts("DDVM ARM32 core tests: PASS");
     return 0;

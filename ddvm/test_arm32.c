@@ -1033,7 +1033,7 @@ static void test_register_controlled_shifts(void) {
     run_register_shift(3u, 1u, value, false, UINT32_C(0xc091a2b3), true);
     run_register_shift(3u, 32u, value, false, value, true);
     run_register_shift(3u, 33u, value, false, UINT32_C(0xc091a2b3), true);
-    run_register_shift(3u, 255u, value, false, UINT32_C(0x02468ace), false);
+    run_register_shift(3u, 255u, value, false, UINT32_C(0x02468acf), false);
 
     /* Reserved bit[7] and PC as Rs/Rm take Undefined Instruction. */
     {

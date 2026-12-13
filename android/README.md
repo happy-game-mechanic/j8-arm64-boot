@@ -55,19 +55,23 @@ Android or another driver still owns it, the operation fails closed.
 The **Format USB** action is disabled until raw device identity and capacity
 have been read. It displays the vendor, product, and capacity and requires a
 separate confirmation. After confirmation DDVM rechecks the connected device,
-permission, identity, and capacity before writing. Formatting creates an MBR
-partition (type 0x0C, FAT32 LBA) and initializes a FAT32 filesystem, including
-both FAT copies, FSInfo, backup boot sector, and root cluster. USB writes are
-performed in bounded 16 KiB BOT transfers.
+permission, identity, and capacity before writing. Formatting creates one MBR
+Linux partition (type 0x83) containing a 4 KiB-block ext2 filesystem. The ext2
+layout uses 128-byte inodes, 32,768 blocks per group, sparse backup
+superblocks/group descriptors, allocation bitmaps, inode tables, and an
+initial root directory. Its feature flags are limited to FILETYPE and
+SPARSE_SUPER to match DDVM's ext2 reader. No FAT/BPB/FAT-table structures are
+written. The 0x55AA marker exists only in the MBR partition-table sector.
 
 Formatting is destructive. A failure can leave a partially formatted device.
-DDVM never reports success unless all format writes complete.
+DDVM never reports success unless all format writes and metadata read-back
+checks complete.
 
-**Bootability boundary:** B1 creates the partition table and FAT32 filesystem;
+**Bootability boundary:** B1 creates the MBR partition table and ext2 filesystem;
 it does not install an ARM32 bootloader. The current `DroidDiag.bin` entry
-expects the ARM32 handoff supplied by LK2ND. Copying the flat binary to this
-filesystem does not make the USB bootable. A compatible boot-stage installation
-and payload-loading contract must be implemented and validated separately.
+expects the ARM32 handoff supplied by LK2ND. Copying the flat binary into ext2
+does not make the USB bootable. A compatible boot-stage installation and
+payload-loading contract must be implemented and validated separately.
 
 Physical USB validation is still required. Android USB-host behavior, exclusive
 interface claiming, and device-specific BOT behavior cannot be proven by the

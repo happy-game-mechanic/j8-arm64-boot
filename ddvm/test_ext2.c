@@ -1289,6 +1289,48 @@ static void indexed_directory_feature_tests(void){
  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
 }
 
+static void feature_mask_matrix_tests(void){
+ uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;
+ /* ext_attr is a supported COMPAT feature; unknown COMPAT bits are ignorable. */
+ const uint32_t compat_accept[]={0x00000008u,0x80000000u,0x80000008u};
+ for(size_t i=0u;i<sizeof compat_accept/sizeof compat_accept[0];i++){
+  tree_make(disk,sizeof disk);p32(disk+1024u+92u,compat_accept[i]);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(ddvm_ext2_mount(&fs,&dev));
+  assert(fs.feature_compat==compat_accept[i]);
+ }
+ /* Known COMPAT features whose on-disk structures/semantics are unsupported fail closed. */
+ const uint32_t compat_reject[]={0x00000004u,0x00000010u,0x00000020u,
+                                  0x80000004u,0x80000010u,0x80000020u};
+ for(size_t i=0u;i<sizeof compat_reject/sizeof compat_reject[0];i++){
+  tree_make(disk,sizeof disk);p32(disk+1024u+92u,compat_reject[i]);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ }
+ /* FILETYPE is the only supported INCOMPAT feature; unknown bits are fatal. */
+ tree_make(disk,sizeof disk);p32(disk+1024u+96u,0x00000002u);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev)&&fs.feature_incompat==0x00000002u);
+ const uint32_t incompat_reject[]={0x00000001u,0x00000004u,0x80000000u,
+                                    0x00000006u,0x80000002u};
+ for(size_t i=0u;i<sizeof incompat_reject/sizeof incompat_reject[0];i++){
+  tree_make(disk,sizeof disk);p32(disk+1024u+96u,incompat_reject[i]);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ }
+ /* SPARSE_SUPER and LARGE_FILE are supported RO_COMPAT features. */
+ for(uint32_t flags=0u;flags<=0x00000003u;flags++){
+  tree_make(disk,sizeof disk);p32(disk+1024u+100u,flags);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(ddvm_ext2_mount(&fs,&dev)&&fs.feature_ro_compat==flags);
+ }
+ const uint32_t ro_reject[]={0x00000004u,0x80000000u,0x80000003u};
+ for(size_t i=0u;i<sizeof ro_reject/sizeof ro_reject[0];i++){
+  tree_make(disk,sizeof disk);p32(disk+1024u+100u,ro_reject[i]);
+  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+  assert(!ddvm_ext2_mount(&fs,&dev)&&!fs.mounted);
+ }
+}
 static void legacy_directory_entry_format_tests(void){
  uint8_t disk[256u*1024u],listing[2048];ddvm_block_device dev;ddvm_ext2_fs fs;
  uint32_t ino=0u;size_t written=0u;
@@ -1418,6 +1460,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- symlink_edge_tests();path_component_semantics_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();bitmap_accounting_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_shared_block_ownership_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();inode_block_map_eof_tests();indirect_pointer_cycle_tests();
+ symlink_edge_tests();path_component_semantics_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();bitmap_accounting_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();feature_mask_matrix_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_shared_block_ownership_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();inode_block_map_eof_tests();indirect_pointer_cycle_tests();
  puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
 }

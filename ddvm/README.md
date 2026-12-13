@@ -511,3 +511,8 @@ Path lookup now rejects empty pathnames, requires the current inode to be a dire
 ## E4: ext2 shared extended-attribute block compatibility
 
 External-attribute blocks now accept valid shared-reference counts (1 through 1024) when the header count exactly matches the number of allocated inodes that reference the block. Ownership scanning continues to reject unreadable inode metadata and any collision between the xattr block and another inode's direct or indirect data tree. Existing single-owner, header, entry, value, ACL namespace, and inode-type checks remain enforced. Regression coverage accepts a correctly shared block, rejects under- and over-counted references, and rejects a shared xattr block aliased as another inode's data. The filesystem remains strictly read-only.
+
+
+## E5: ext2 feature-mask compatibility
+
+Mount validation now has a dedicated feature-mask regression matrix. It confirms that the supported extended-attribute COMPAT bit and unknown COMPAT bits remain mountable, while known unsupported journal, resize-inode, and directory-index features are rejected. The FILETYPE INCOMPAT bit is accepted and unknown INCOMPAT bits are rejected. The SPARSE_SUPER and LARGE_FILE RO_COMPAT bits are accepted in every supported combination, while unknown RO_COMPAT bits are rejected. The matrix also checks combinations of supported and unsupported bits and verifies failed mounts leave the filesystem unmounted. Existing mount policy is retained; the filesystem remains strictly read-only.

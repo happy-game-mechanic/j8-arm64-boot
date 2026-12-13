@@ -19,6 +19,13 @@ static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target);
 static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type,uint32_t*refcount);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
+
+static void wr16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
+static void wr32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}
+static bool dirent_validate(const ddvm_ext2_fs*,const uint8_t*,uint32_t,uint32_t,uint32_t*,uint8_t*);
+static bool dir_name_unique(const ddvm_ext2_fs*,const ddvm_ext2_inode*,uint32_t,uint32_t,uint32_t,const uint8_t*,uint8_t);
+static bool dir_find(const ddvm_ext2_fs*,const ddvm_ext2_inode*,uint32_t,const char*,size_t,uint32_t*);
+
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
  if(!f||!f->mounted||!f->device||!out||n<f->block_size||b<f->first_data_block||b>=f->block_count)return false;
  uint32_t spb=f->block_size/512u;uint64_t first=(uint64_t)b*spb;
@@ -746,51 +753,51 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
     !ddvm_ext2_read_block(f,(uint32_t)(descriptor_offset/f->block_size),raw,sizeof(raw)))return false;
  if(length&&!ddvm_ext2_read_block(f,new_block,data,sizeof(data)))return false;
  memset(new_inode,0,sizeof(new_inode));
- p16(new_inode,(uint16_t)(DDVM_EXT2_MODE_REG|permissions));
- p32(new_inode+4u,(uint32_t)length);p16(new_inode+26u,1u);
- if(length){p32(new_inode+28u,f->block_size/512u);p32(new_inode+40u,new_block);
+ wr16(new_inode,(uint16_t)(DDVM_EXT2_MODE_REG|permissions));
+ wr32(new_inode+4u,(uint32_t)length);wr16(new_inode+26u,1u);
+ if(length){wr32(new_inode+28u,f->block_size/512u);wr32(new_inode+40u,new_block);
   memset(data,0,f->block_size);memcpy(data,contents,length);}
  /* Construct the directory record in memory; retain all unrelated bytes. */
  if(use_free){
   memset(dir_block+dir_position,0,dir_rec);
-  p32(dir_block+dir_position,new_number);p16(dir_block+dir_position+4u,new_rec);
+  wr32(dir_block+dir_position,new_number);wr16(dir_block+dir_position+4u,new_rec);
   if(f->feature_incompat&INCOMPAT_SUPPORTED){
    dir_block[dir_position+6u]=(uint8_t)name_length;dir_block[dir_position+7u]=1u;
-  }else p16(dir_block+dir_position+6u,(uint16_t)name_length);
+  }else wr16(dir_block+dir_position+6u,(uint16_t)name_length);
   memcpy(dir_block+dir_position+8u,name,name_length);
  }else{
   uint32_t old_name_length=(f->feature_incompat&INCOMPAT_SUPPORTED)?(uint32_t)dir_block[dir_position+6u]:(uint32_t)rd16(dir_block+dir_position+6u);
-  p16(dir_block+dir_position+4u,(uint16_t)((8u+old_name_length+3u)&~3u));
+  wr16(dir_block+dir_position+4u,(uint16_t)((8u+old_name_length+3u)&~3u));
   uint32_t newpos=dir_position+new_rec;
   memset(dir_block+newpos,0,dir_rec-new_rec);
-  p32(dir_block+newpos,new_number);p16(dir_block+newpos+4u,(uint16_t)(dir_rec-new_rec));
+  wr32(dir_block+newpos,new_number);wr16(dir_block+newpos+4u,(uint16_t)(dir_rec-new_rec));
   if(f->feature_incompat&INCOMPAT_SUPPORTED){
    dir_block[newpos+6u]=(uint8_t)name_length;dir_block[newpos+7u]=1u;
-  }else p16(dir_block+newpos+6u,(uint16_t)name_length);
+  }else wr16(dir_block+newpos+6u,(uint16_t)name_length);
   memcpy(dir_block+newpos+8u,name,name_length);
  }
  /* Data and inode precede visibility in the directory; allocation metadata follows. */
- if(length&&!ddvm_ext2_write_bytes(f,(uint64_t)new_block*f->block_size,data,f->block_size))return false;
+ if(length&&!ext2_write_bytes(f,(uint64_t)new_block*f->block_size,data,f->block_size))return false;
  if(!ext2_write_bytes(f,inode_offset,new_inode,f->inode_size))return false;
  inode_bitmap[inode_bit/8u]|=(uint8_t)(1u<<(inode_bit%8u));
- if(!ddvm_ext2_write_bytes(f,(uint64_t)gd.inode_bitmap*f->block_size,
+ if(!ext2_write_bytes(f,(uint64_t)gd.inode_bitmap*f->block_size,
                             inode_bitmap,f->block_size))return false;
  if(length){
   bitmap[block_bit/8u]|=(uint8_t)(1u<<(block_bit%8u));
-  if(!ddvm_ext2_write_bytes(f,(uint64_t)gd.block_bitmap*f->block_size,
+  if(!ext2_write_bytes(f,(uint64_t)gd.block_bitmap*f->block_size,
                              bitmap,f->block_size))return false;
  }
  /* Group descriptor and superblock counters are updated last. */
  if(gd.free_inodes_count==0u||(length&&gd.free_blocks_count==0u))return false;
- p16(descriptor+12u,(uint16_t)(gd.free_blocks_count-(length?1u:0u)));
- p16(descriptor+14u,(uint16_t)(gd.free_inodes_count-1u));
- if(!ddvm_ext2_write_bytes(f,descriptor_offset,descriptor,GD_SIZE))return false;
+ wr16(descriptor+12u,(uint16_t)(gd.free_blocks_count-(length?1u:0u)));
+ wr16(descriptor+14u,(uint16_t)(gd.free_inodes_count-1u));
+ if(!ext2_write_bytes(f,descriptor_offset,descriptor,GD_SIZE))return false;
  uint32_t free_blocks=rd32(super+12u),free_inodes=rd32(super+16u);
  if(free_inodes==0u||(length&&free_blocks==0u))return false;
- p32(super+12u,free_blocks-(length?1u:0u));p32(super+16u,free_inodes-1u);
+ wr32(super+12u,free_blocks-(length?1u:0u));wr32(super+16u,free_inodes-1u);
  if(!ext2_write_bytes(f,1024u,super,sizeof(super)))return false;
  f->free_inodes_count--;if(length)f->free_blocks_count--;
- if(!ddvm_ext2_write_bytes(f,(uint64_t)dir_physical*f->block_size,dir_block,f->block_size))return false;
+ if(!ext2_write_bytes(f,(uint64_t)dir_physical*f->block_size,dir_block,f->block_size))return false;
  if(inode_out)*inode_out=new_number;
  return true;
 }

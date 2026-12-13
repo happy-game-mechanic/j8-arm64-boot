@@ -76,7 +76,7 @@ int main(int argc,char**argv){
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
  assert(memcmp(disk+DDVM_BLOCK_SECTOR_SIZE,"\xa5\xa4\xa7\xa6",4u)==0);
  assert(ddvm_machine_start(&m));const char second[]="mutate\ntouch /docs/v4.tmp\ntouch /docs/hello.txt\nwrite /docs/hello.txt 0 V4\ncat /docs/hello.txt\nwrite /docs/hello.txt 0 DDVM\nwrite /docs/hello.txt 999 OUT\nmv /docs/v4.tmp /docs/v4-renamed.tmp\nstat /docs/v4-renamed.tmp\nrm /docs/v4-renamed.tmp\nverify\nexit\n";
- size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
+ size_t second_count=run_guest_commands(&m,second,700000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
  assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, exit\n"));

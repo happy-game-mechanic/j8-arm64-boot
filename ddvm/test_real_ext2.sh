@@ -55,9 +55,6 @@ for block_size in 1024 2048 4096; do
     debugfs -w -R "mkdir /docs" "$image" >/dev/null 2>&1
     debugfs -w -R "mkdir /docs/nested" "$image" >/dev/null 2>&1
     debugfs -w -R "write $payload /docs/nested/hello.txt" "$image" >/dev/null 2>&1
-    blockfill="$work/blockfill-${block_size}.bin"
-    truncate -s "$((9000 * block_size))" "$blockfill"
-    debugfs -w -R "write $blockfill /docs/blockfill" "$image" >/dev/null 2>&1
     for n in $(seq 1 20); do
         debugfs -w -R "write /dev/null /docs/nested/fill-$n" "$image" >/dev/null 2>&1
     done
@@ -74,9 +71,6 @@ for block_size in 1024 2048 4096; do
     debugfs -w -R "mkdir /docs" "$image" >/dev/null 2>&1
     debugfs -w -R "mkdir /docs/nested" "$image" >/dev/null 2>&1
     debugfs -w -R "write $payload /docs/nested/hello.txt" "$image" >/dev/null 2>&1
-    blockfill="$work/blockfill-${block_size}.bin"
-    truncate -s "$((9000 * block_size))" "$blockfill"
-    debugfs -w -R "write $blockfill /docs/blockfill" "$image" >/dev/null 2>&1
     for n in $(seq 1 20); do
         debugfs -w -R "write /dev/null /docs/nested/fill-$n" "$image" >/dev/null 2>&1
     done

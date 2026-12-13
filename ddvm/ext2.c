@@ -745,7 +745,8 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
  if(!new_number||inode_gd.free_inodes_count==0u)return false;
  required_blocks=(grow_directory?1u:0u)+(length?1u:0u);
  /* Find each data block using that group's own bitmap and group-relative bit. */
- for(uint32_t g=0u;g<f->group_count&&allocated_blocks<required_blocks;g++){
+ for(uint32_t step=0u;step<f->group_count&&allocated_blocks<required_blocks;step++){
+  uint32_t g=(uint32_t)(((uint64_t)inode_group+step)%f->group_count);
   ddvm_ext2_group block_gd;
   uint64_t start=(uint64_t)f->first_data_block+(uint64_t)g*f->blocks_per_group;
   uint64_t count=f->block_count-start;

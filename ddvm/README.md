@@ -575,8 +575,8 @@ bitmap indexes and physical block numbers are kept distinct.
 The operation retains the W2/W3 limits: one-block parent directories, at most
 one block of initial file contents, and growth from one to two direct directory
 blocks. Multi-group real-image tests use four block groups and constrained inode
-groups to force inode allocation beyond group zero; a large allocated file fills
-its first block group so new file and directory data blocks must come from a later
-group. 1/2/4 KiB tests run e2fsck before and after both file creation and directory
-growth. Physical-device writes,
+groups to force inode allocation beyond group zero. The block allocator prefers
+the selected inode's group and wraps through other groups when needed; tests verify
+both inode and data-block allocation in a nonzero group. 1/2/4 KiB tests run e2fsck
+before and after both file creation and directory growth. Physical-device writes,
 directory growth beyond two blocks, and indirect file allocation remain unsupported.

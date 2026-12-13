@@ -94,108 +94,232 @@ internal class UsbMassStorageTransport private constructor(
             blockSize.toInt(), lastLba + 1L)
     }
 
-    /** Formats one MBR partition as FAT32. This creates a filesystem, not a bootloader. */
-    fun formatFat32(info: DeviceInfo) {
+    /** Creates one MBR Linux partition containing a clean ext2 filesystem. No bootloader is installed. */
+    fun formatExt2(info: DeviceInfo) {
         ensureOpen()
-        if (info.blockSize != 512 || info.blockCount < 70000L)
-            throw IOException("USB is too small for this FAT32 layout (minimum about 35 MiB)")
+        if (info.blockSize != 512 || info.blockCount < 2048L + 8192L)
+            throw IOException("USB is too small for the DDVM ext2 layout (minimum about 5 MiB)")
         if (info.blockCount > 0xffffffffL)
             throw IOException("USB exceeds the supported MBR 2 TiB address range")
-        val start = 2048L
-        val partitionSectors = info.blockCount - start
+
+        val partitionStart = 2048L
+        val partitionSectors = info.blockCount - partitionStart
         if (partitionSectors <= 0 || partitionSectors > 0xffffffffL)
             throw IOException("USB capacity cannot be represented by the selected MBR layout")
 
-        val layout = fat32Layout(partitionSectors)
+        // ext2 uses 4 KiB blocks, 32,768 blocks per group, and 128-byte inodes.
+        // These conservative features match DDVM's ext2 reader: FILETYPE + SPARSE_SUPER only.
+        val blockSize = 4096
+        val sectorsPerBlock = blockSize / 512
+        val blockCount = partitionSectors / sectorsPerBlock
+        val blocksPerGroup = 32768L
+        val inodesPerGroup = 128
+        val inodeSize = 128
+        if (blockCount < 1024L || blockCount > 0xffffffffL)
+            throw IOException("USB capacity is outside the supported ext2 block range")
+
+        val groupCountLong = (blockCount + blocksPerGroup - 1L) / blocksPerGroup
+        if (groupCountLong <= 0L || groupCountLong > Int.MAX_VALUE / 32)
+            throw IOException("USB requires too many ext2 block groups")
+        val groupCount = groupCountLong.toInt()
+        val descriptorBlocks = (groupCount * 32 + blockSize - 1) / blockSize
+        val inodeCount = groupCountLong * inodesPerGroup.toLong()
+        if (inodeCount > 0xffffffffL)
+            throw IOException("USB requires too many ext2 inodes")
+
+        data class GroupLayout(
+            val start: Long,
+            val validBlocks: Int,
+            val hasSuper: Boolean,
+            val blockBitmap: Long,
+            val inodeBitmap: Long,
+            val inodeTable: Long,
+            val rootBlock: Long,
+            val allocatedBlocks: Int,
+            val freeBlocks: Int,
+            val freeInodes: Int,
+            val usedDirectories: Int
+        )
+
+        fun hasSparseSuper(group: Int): Boolean {
+            if (group <= 1) return true
+            for (factor in intArrayOf(3, 5, 7)) {
+                var value = group
+                while (value > 1 && value % factor == 0) value /= factor
+                if (value == 1) return true
+            }
+            return false
+        }
+
+        val groups = ArrayList<GroupLayout>(groupCount)
+        var totalFreeBlocks = 0L
+        var totalFreeInodes = 0L
+        for (group in 0 until groupCount) {
+            val groupStart = group.toLong() * blocksPerGroup
+            val validBlocks = min(blocksPerGroup, blockCount - groupStart).toInt()
+            val hasSuper = hasSparseSuper(group)
+            val prefixBlocks = if (hasSuper) 1 + descriptorBlocks else 0
+            val blockBitmap = groupStart + prefixBlocks
+            val inodeBitmap = blockBitmap + 1L
+            val inodeTable = inodeBitmap + 1L
+            val inodeTableBlocks = (inodesPerGroup * inodeSize + blockSize - 1) / blockSize
+            val rootBlock = if (group == 0) inodeTable + inodeTableBlocks else 0L
+            val allocatedBlocks = prefixBlocks + 2 + inodeTableBlocks + if (group == 0) 1 else 0
+            if (allocatedBlocks >= validBlocks)
+                throw IOException("USB is too small for ext2 metadata in block group $group")
+            val freeBlocks = validBlocks - allocatedBlocks
+            val freeInodes = inodesPerGroup - if (group == 0) 10 else 0
+            val usedDirectories = if (group == 0) 1 else 0
+            groups += GroupLayout(
+                groupStart, validBlocks, hasSuper, blockBitmap, inodeBitmap, inodeTable,
+                rootBlock, allocatedBlocks, freeBlocks, freeInodes, usedDirectories
+            )
+            totalFreeBlocks += freeBlocks.toLong()
+            totalFreeInodes += freeInodes.toLong()
+        }
+
+        // Build all filesystem metadata in memory before the first destructive write.
+        val descriptorTable = ByteArray(descriptorBlocks * blockSize)
+        for (group in 0 until groupCount) {
+            val layout = groups[group]
+            val offset = group * 32
+            putU32LE(descriptorTable, offset, layout.blockBitmap)
+            putU32LE(descriptorTable, offset + 4, layout.inodeBitmap)
+            putU32LE(descriptorTable, offset + 8, layout.inodeTable)
+            putU16LE(descriptorTable, offset + 12, layout.freeBlocks)
+            putU16LE(descriptorTable, offset + 14, layout.freeInodes)
+            putU16LE(descriptorTable, offset + 16, layout.usedDirectories)
+        }
+
+        fun makeSuperblock(groupNumber: Int): ByteArray {
+            val superblock = ByteArray(1024)
+            putU32LE(superblock, 0, inodeCount)
+            putU32LE(superblock, 4, blockCount)
+            putU32LE(superblock, 8, 0)
+            putU32LE(superblock, 12, totalFreeBlocks)
+            putU32LE(superblock, 16, totalFreeInodes)
+            putU32LE(superblock, 20, 0)
+            putU32LE(superblock, 24, 2)
+            putU32LE(superblock, 28, 2)
+            putU32LE(superblock, 32, blocksPerGroup)
+            putU32LE(superblock, 36, blocksPerGroup)
+            putU32LE(superblock, 40, inodesPerGroup.toLong())
+            putU16LE(superblock, 52, 0)
+            putU16LE(superblock, 54, 0xffff)
+            putU16LE(superblock, 56, 0xEF53)
+            putU16LE(superblock, 58, 1)
+            putU16LE(superblock, 60, 1)
+            putU32LE(superblock, 76, 1)
+            putU32LE(superblock, 84, 11)
+            putU16LE(superblock, 88, inodeSize)
+            putU16LE(superblock, 90, groupNumber)
+            putU32LE(superblock, 92, 0)
+            putU32LE(superblock, 96, 0x0002) // INCOMPAT_FILETYPE
+            putU32LE(superblock, 100, 0x0001) // RO_COMPAT_SPARSE_SUPER
+            "DROIDDIAG".toByteArray(Charsets.US_ASCII).copyInto(superblock, 120)
+            return superblock
+        }
+
         val mbr = ByteArray(512)
-        val p = 446
-        mbr[p] = 0
-        mbr[p + 1] = 0xFE.toByte(); mbr[p + 2] = 0xFF.toByte(); mbr[p + 3] = 0xFF.toByte()
-        mbr[p + 4] = 0x0C.toByte()
-        mbr[p + 5] = 0xFE.toByte(); mbr[p + 6] = 0xFF.toByte(); mbr[p + 7] = 0xFF.toByte()
-        putU32LE(mbr, p + 8, start)
-        putU32LE(mbr, p + 12, partitionSectors)
-        mbr[510] = 0x55.toByte(); mbr[511] = 0xAA.toByte()
+        val partitionEntry = 446
+        mbr[partitionEntry] = 0
+        mbr[partitionEntry + 1] = 0xFE.toByte()
+        mbr[partitionEntry + 2] = 0xFF.toByte()
+        mbr[partitionEntry + 3] = 0xFF.toByte()
+        mbr[partitionEntry + 4] = 0x83.toByte() // Linux partition
+        mbr[partitionEntry + 5] = 0xFE.toByte()
+        mbr[partitionEntry + 6] = 0xFF.toByte()
+        mbr[partitionEntry + 7] = 0xFF.toByte()
+        putU32LE(mbr, partitionEntry + 8, partitionStart)
+        putU32LE(mbr, partitionEntry + 12, partitionSectors)
+        // 0x55AA is the MBR partition-table signature, not a filesystem boot sector.
+        mbr[510] = 0x55.toByte()
+        mbr[511] = 0xAA.toByte()
+
         writeSectors(0, 1, mbr)
+        writeSectors(partitionStart + 2, 2, makeSuperblock(0))
+        writeSectors(partitionStart + sectorsPerBlock, descriptorBlocks * sectorsPerBlock, descriptorTable)
 
-        val boot = ByteArray(512)
-        boot[0] = 0xEB.toByte(); boot[1] = 0x58; boot[2] = 0x90.toByte()
-        "DDVMFAT ".toByteArray(Charsets.US_ASCII).copyInto(boot, 3)
-        putU16LE(boot, 11, 512)
-        boot[13] = layout.sectorsPerCluster.toByte()
-        putU16LE(boot, 14, 32)
-        boot[16] = 2
-        putU16LE(boot, 17, 0)
-        putU16LE(boot, 19, 0)
-        boot[21] = 0xF8.toByte()
-        putU16LE(boot, 22, 0)
-        putU16LE(boot, 24, 63)
-        putU16LE(boot, 26, 255)
-        putU32LE(boot, 28, start)
-        putU32LE(boot, 32, partitionSectors)
-        putU32LE(boot, 36, layout.fatSectors)
-        putU16LE(boot, 40, 0)
-        putU16LE(boot, 42, 0)
-        putU32LE(boot, 44, 2)
-        putU16LE(boot, 48, 1)
-        putU16LE(boot, 50, 6)
-        boot[64] = 0x80.toByte()
-        boot[66] = 0x29.toByte()
-        putU32LE(boot, 67, 0x4444564DL)
-        "DROIDDIAG  ".toByteArray(Charsets.US_ASCII).copyInto(boot, 71)
-        "FAT32   ".toByteArray(Charsets.US_ASCII).copyInto(boot, 82)
-        boot[510] = 0x55.toByte(); boot[511] = 0xAA.toByte()
-        writeSectors(start, 1, boot)
-        writeSectors(start + 6, 1, boot)
+        val inodeTableBlocks = (inodesPerGroup * inodeSize + blockSize - 1) / blockSize
+        for (group in 0 until groupCount) {
+            val layout = groups[group]
+            val bitmap = ByteArray(blockSize)
+            for (bit in 0 until blockSize * 8) {
+                if (bit >= layout.validBlocks || bit < layout.allocatedBlocks)
+                    bitmap[bit / 8] = (bitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
+            }
+            val inodeBitmap = ByteArray(blockSize)
+            for (bit in 0 until blockSize * 8) {
+                if ((group == 0 && bit < 10) || bit >= inodesPerGroup)
+                    inodeBitmap[bit / 8] = (inodeBitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
+            }
 
-        val fsInfo = ByteArray(512)
-        putU32LE(fsInfo, 0, 0x41615252L)
-        putU32LE(fsInfo, 484, 0x61417272L)
-        putU32LE(fsInfo, 488, layout.clusterCount - 1L)
-        putU32LE(fsInfo, 492, 3)
-        putU32LE(fsInfo, 508, 0xAA550000L)
-        writeSectors(start + 1, 1, fsInfo)
-        writeSectors(start + 7, 1, fsInfo)
+            writeSectors(partitionStart + layout.blockBitmap * sectorsPerBlock, sectorsPerBlock, bitmap)
+            writeSectors(partitionStart + layout.inodeBitmap * sectorsPerBlock, sectorsPerBlock, inodeBitmap)
+            zeroSectors(partitionStart + layout.inodeTable * sectorsPerBlock,
+                inodeTableBlocks.toLong() * sectorsPerBlock)
 
-        val fatStart = start + 32
-        zeroSectors(fatStart, layout.fatSectors)
-        zeroSectors(fatStart + layout.fatSectors, layout.fatSectors)
-        val firstFatSector = ByteArray(512)
-        putU32LE(firstFatSector, 0, 0x0FFFFFF8L)
-        putU32LE(firstFatSector, 4, 0xFFFFFFFFL)
-        putU32LE(firstFatSector, 8, 0x0FFFFFFFL)
-        writeSectors(fatStart, 1, firstFatSector)
-        writeSectors(fatStart + layout.fatSectors, 1, firstFatSector)
-        val dataStart = fatStart + 2L * layout.fatSectors
-        zeroSectors(dataStart, layout.sectorsPerCluster.toLong())
+            if (group == 0) {
+                val inodeBlock = ByteArray(blockSize)
+                val rootInode = inodeSize // inode number 2 is the second inode record
+                putU16LE(inodeBlock, rootInode, 0x41ED) // directory, mode 0755
+                putU32LE(inodeBlock, rootInode + 4, blockSize.toLong())
+                putU16LE(inodeBlock, rootInode + 26, 2)
+                putU32LE(inodeBlock, rootInode + 28, sectorsPerBlock.toLong())
+                putU32LE(inodeBlock, rootInode + 40, layout.rootBlock)
+                writeSectors(partitionStart + layout.inodeTable * sectorsPerBlock, sectorsPerBlock, inodeBlock)
 
-        val verifyMbr = readSectors(0, 1)
-        val verifyBoot = readSectors(start, 1)
-        val verifyFat = readSectors(fatStart, 1)
-        if (verifyMbr[510] != 0x55.toByte() || verifyMbr[511] != 0xAA.toByte() ||
-            (verifyMbr[450].toInt() and 0xff) != 0x0C ||
-            verifyBoot[510] != 0x55.toByte() || verifyBoot[511] != 0xAA.toByte() ||
-            verifyBoot[82] != 'F'.code.toByte() || verifyBoot[83] != 'A'.code.toByte() ||
-            verifyFat[8] != 0xFF.toByte() || verifyFat[9] != 0xFF.toByte())
-            throw IOException("USB format read-back verification failed")
-    }
+                val rootDirectory = ByteArray(blockSize)
+                putU32LE(rootDirectory, 0, 2)
+                putU16LE(rootDirectory, 4, 12)
+                rootDirectory[6] = 1
+                rootDirectory[7] = 2
+                rootDirectory[8] = '.'.code.toByte()
+                putU32LE(rootDirectory, 12, 2)
+                putU16LE(rootDirectory, 16, blockSize - 12)
+                rootDirectory[18] = 2
+                rootDirectory[19] = 2
+                rootDirectory[20] = '.'.code.toByte()
+                rootDirectory[21] = '.'.code.toByte()
+                writeSectors(partitionStart + layout.rootBlock * sectorsPerBlock, sectorsPerBlock, rootDirectory)
+            }
 
-    private data class FatLayout(val sectorsPerCluster: Int, val fatSectors: Long, val clusterCount: Long)
-
-    private fun fat32Layout(partitionSectors: Long): FatLayout {
-        for (spc in intArrayOf(64, 32, 16, 8, 4, 2, 1)) {
-            var fat = 1L
-            repeat(8) {
-                val clusters = (partitionSectors - 32L - 2L * fat) / spc
-                val needed = ((clusters + 2L) * 4L + 511L) / 512L
-                if (needed == fat) {
-                    if (clusters in 65525L..0x0FFFFFF5L) return FatLayout(spc, fat, clusters)
-                    return@repeat
-                }
-                fat = needed
+            if (group > 0 && layout.hasSuper) {
+                val backupSuperblock = ByteArray(blockSize)
+                makeSuperblock(group).copyInto(backupSuperblock)
+                writeSectors(partitionStart + layout.start * sectorsPerBlock, sectorsPerBlock, backupSuperblock)
+                writeSectors(partitionStart + (layout.start + 1L) * sectorsPerBlock,
+                    descriptorBlocks * sectorsPerBlock, descriptorTable)
             }
         }
-        throw IOException("USB capacity cannot be represented as a valid FAT32 volume")
+
+        // Verify the partition table, ext2 superblock, group-zero metadata, root inode and root directory.
+        val verifyMbr = readSectors(0, 1)
+        val verifySuper = readSectors(partitionStart + 2, 2)
+        val firstGroup = groups[0]
+        val verifyDescriptor = readSectors(partitionStart + sectorsPerBlock, sectorsPerBlock)
+        val verifyBlockBitmap = readSectors(partitionStart + firstGroup.blockBitmap * sectorsPerBlock, sectorsPerBlock)
+        val verifyInodeBitmap = readSectors(partitionStart + firstGroup.inodeBitmap * sectorsPerBlock, sectorsPerBlock)
+        val verifyInodeTable = readSectors(partitionStart + firstGroup.inodeTable * sectorsPerBlock, sectorsPerBlock)
+        val verifyRootDirectory = readSectors(partitionStart + firstGroup.rootBlock * sectorsPerBlock, sectorsPerBlock)
+        val rootInodeOffset = inodeSize
+        if (verifyMbr[510] != 0x55.toByte() || verifyMbr[511] != 0xAA.toByte() ||
+            (verifyMbr[450].toInt() and 0xff) != 0x83 ||
+            verifySuper[56] != 0x53.toByte() || verifySuper[57] != 0xEF.toByte() ||
+            verifySuper[96] != 0x02.toByte() || verifySuper[100] != 0x01.toByte() ||
+            readU32LE(verifyDescriptor, 0) != firstGroup.blockBitmap ||
+            readU32LE(verifyDescriptor, 4) != firstGroup.inodeBitmap ||
+            readU32LE(verifyDescriptor, 8) != firstGroup.inodeTable ||
+            (verifyBlockBitmap[(firstGroup.rootBlock - firstGroup.start).toInt() / 8].toInt() and
+                (1 shl ((firstGroup.rootBlock - firstGroup.start).toInt() % 8))) == 0 ||
+            (verifyInodeBitmap[0].toInt() and 0x02) == 0 ||
+            verifyInodeTable[rootInodeOffset] != 0xED.toByte() ||
+            verifyInodeTable[rootInodeOffset + 1] != 0x41.toByte() ||
+            readU32LE(verifyInodeTable, rootInodeOffset + 40) != firstGroup.rootBlock ||
+            verifyRootDirectory[8] != '.'.code.toByte() ||
+            verifyRootDirectory[20] != '.'.code.toByte() ||
+            verifyRootDirectory[21] != '.'.code.toByte())
+            throw IOException("USB ext2 format read-back verification failed")
     }
 
     private fun zeroSectors(lba: Long, count: Long) {
@@ -307,6 +431,12 @@ internal class UsbMassStorageTransport private constructor(
             ((data[offset + 1].toLong() and 0xff) shl 16) or
             ((data[offset + 2].toLong() and 0xff) shl 8) or
             (data[offset + 3].toLong() and 0xff)
+
+    private fun readU32LE(data: ByteArray, offset: Int): Long =
+        (data[offset].toLong() and 0xff) or
+            ((data[offset + 1].toLong() and 0xff) shl 8) or
+            ((data[offset + 2].toLong() and 0xff) shl 16) or
+            ((data[offset + 3].toLong() and 0xff) shl 24)
 
     private fun putU16LE(data: ByteArray, offset: Int, value: Int) {
         data[offset] = value.toByte(); data[offset + 1] = (value ushr 8).toByte()

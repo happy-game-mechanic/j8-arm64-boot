@@ -597,3 +597,19 @@ multi-block transaction guarantees if the underlying block device fails during
 commit. Real 1/2/4 KiB ext2 image tests verify file data and inode identity,
 same-parent rename, cross-parent move, directory move, parent traversal,
 cycle rejection, existing-target rejection, and e2fsck before/after.
+
+
+## W6: delete regular files and empty directories
+
+The ext2 writer supports deletion of single-link regular files with at most twelve
+direct data blocks and empty directories with one or two direct data blocks.
+Deletion removes the live parent-directory entry, clears the inode record and
+inode-bitmap bit, frees owned data blocks, and updates the affected group and
+superblock free counters. Empty-directory deletion also decrements the parent
+link count and the owning group's used-directory count. The root inode, hard-linked
+files, symlinks, non-empty directories, external-attribute blocks, indirect block
+trees, sparse files, and unsupported layouts are rejected. All metadata and bitmap
+inputs are preflighted before the first write; a device write failure during the
+multi-block commit is not journaled or rolled back. Real 1/2/4 KiB ext2 images
+exercise file and empty-directory deletion with independent e2fsck checks before
+and after.

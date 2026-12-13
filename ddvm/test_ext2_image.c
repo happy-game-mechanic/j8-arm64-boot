@@ -20,7 +20,8 @@ int main(int argc, char **argv) {
     const int multi_create_mode = argc == 4 && strcmp(argv[3], "--multi-create") == 0;
     const int multi_grow_mode = argc == 4 && strcmp(argv[3], "--multi-grow") == 0;
     const int rename_mode = argc == 4 && strcmp(argv[3], "--rename") == 0;
-    assert(argc == 3 || create_mode || grow_mode || multi_create_mode || multi_grow_mode || rename_mode);
+    const int delete_mode = argc == 4 && strcmp(argv[3], "--delete") == 0;
+    assert(argc == 3 || create_mode || grow_mode || multi_create_mode || multi_grow_mode || rename_mode || delete_mode);
     FILE *input = fopen(argv[1], "rb");
     assert(input != NULL);
     assert(fseek(input, 0, SEEK_END) == 0);
@@ -77,6 +78,8 @@ int main(int argc, char **argv) {
         uint8_t verify[64];
         assert(ddvm_ext2_lookup(&fs, "/docs/nested/hello.txt", &file_inode));
         assert(ddvm_ext2_read_inode(&fs, file_inode, &before_file));
+        assert(!ddvm_ext2_delete(&fs, "/docs/nested/hello.txt"));
+        assert(!ddvm_ext2_delete(&fs, "/docs/nested"));
         assert(ddvm_ext2_lookup(&fs, "/docs", &docs));
         assert(ddvm_ext2_read_inode(&fs, docs, &docs_before));
         assert(ddvm_ext2_read_inode(&fs, root, &root_before));
@@ -103,6 +106,31 @@ int main(int argc, char **argv) {
         assert(output != NULL && fwrite(image, 1u, image_size, output) == image_size);
         assert(fclose(output) == 0);
         printf("mke2fs ext2 rename/move (%u-byte blocks): PASS; image updated in test workspace\n", fs.block_size);
+    } else if (delete_mode) {
+        static const char disposable[] = "W6 deletion acceptance";
+        uint32_t docs = 0u, disposable_inode = 0u, empty_dir = 0u;
+        uint32_t free_inodes = fs.free_inodes_count, free_blocks = fs.free_blocks_count;
+        ddvm_ext2_inode docs_before, docs_after;
+        assert(ddvm_ext2_lookup(&fs, "/docs", &docs));
+        assert(ddvm_ext2_read_inode(&fs, docs, &docs_before));
+        assert(ddvm_ext2_create_file(&fs, "/docs", "delete-me", 0600u,
+                                     disposable, sizeof(disposable)-1u, &disposable_inode));
+        assert(ddvm_ext2_lookup(&fs, "/docs/delete-me", &inode) && inode == disposable_inode);
+        assert(ddvm_ext2_delete(&fs, "/docs/delete-me"));
+        assert(!ddvm_ext2_lookup(&fs, "/docs/delete-me", &inode));
+        assert(fs.free_inodes_count == free_inodes);
+        assert(fs.free_blocks_count == free_blocks);
+        assert(ddvm_ext2_lookup(&fs, "/docs/empty", &empty_dir));
+        assert(ddvm_ext2_delete(&fs, "/docs/empty"));
+        assert(!ddvm_ext2_lookup(&fs, "/docs/empty", &inode));
+        assert(ddvm_ext2_read_inode(&fs, docs, &docs_after));
+        assert(docs_after.links_count + 1u == docs_before.links_count);
+        assert(fs.free_inodes_count == free_inodes + 1u);
+        assert(fs.free_blocks_count == free_blocks + 1u);
+        FILE *output = fopen(argv[1], "wb");
+        assert(output != NULL && fwrite(image, 1u, image_size, output) == image_size);
+        assert(fclose(output) == 0);
+        printf("mke2fs ext2 file and empty-directory deletion (%u-byte blocks): PASS; image updated in test workspace\n", fs.block_size);
     } else if (create_mode || grow_mode || multi_create_mode || multi_grow_mode) {
         if (create_mode || multi_create_mode) {
             static const char created[] = "DDVM ext2 create acceptance";

@@ -1227,3 +1227,152 @@ bool ddvm_ext2_rename(ddvm_ext2_fs*f,const char*source_path,const char*destinati
  return true;
 }
 
+
+
+static bool delete_block_unshared(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target){
+ uint8_t bitmap[4096],raw[4096];
+ for(uint32_t group=0u;group<f->group_count;group++){
+  ddvm_ext2_group gd;uint64_t first=(uint64_t)group*f->inodes_per_group;
+  uint32_t valid=f->inode_count-(uint32_t)first;
+  if(valid>f->inodes_per_group)valid=f->inodes_per_group;
+  if(!ddvm_ext2_read_group(f,group,&gd)||
+     !ddvm_ext2_read_block(f,gd.inode_bitmap,bitmap,sizeof(bitmap)))return false;
+  for(uint32_t bit=0u;bit<valid;bit++){
+   uint32_t number=(uint32_t)first+bit+1u;
+   if(number<=10u||number==owner||
+      !(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))continue;
+   ddvm_ext2_inode other;
+   uint64_t off;
+   if(!ddvm_ext2_read_inode(f,number,&other)||!rename_inode_offset(f,number,&off)||
+      !ddvm_ext2_read_block(f,(uint32_t)(off/f->block_size),raw,sizeof(raw)))return false;
+   uint16_t type=other.mode&DDVM_EXT2_MODE_TYPE;
+   if(rd32(raw+(uint32_t)(off%f->block_size)+104u)==target)return false;
+   if(type==DDVM_EXT2_MODE_SYMLINK&&other.blocks_512==0u)continue;
+   for(uint32_t i=0u;i<12u;i++)if(other.block[i]==target)return false;
+   for(uint32_t i=12u;i<15u;i++)
+    if(other.block[i]&&indirect_tree_contains_block(f,other.block[i],i-11u,target))return false;
+  }
+ }
+ return true;
+}
+bool ddvm_ext2_delete(ddvm_ext2_fs*f,const char*path){
+ char parent_path[4097],name[256];uint32_t parent_no,child_no,logical,pos,child_group,child_bit;
+ ddvm_ext2_inode parent,child;uint64_t parent_off,child_off;
+ uint8_t parent_raw[4096],child_raw[4096],super[1024],inode_bitmap[4096],parent_dir[4096];
+ uint32_t data_blocks[12],data_groups[12],data_bits[12],group_ids[12],group_counts[12],group_used=0u,data_count=0u;
+ uint8_t group_bitmaps[12][4096];ddvm_ext2_group groups[12],inode_gd;
+ uint32_t file_blocks,parent_phys;uint8_t name_len;
+ if(!f||!f->mounted||!f->device||!rename_split_path(path,parent_path,sizeof(parent_path),name,sizeof(name)))return false;
+ name_len=(uint8_t)strlen(name);
+ if(!ddvm_ext2_lookup(f,parent_path,&parent_no)||!ddvm_ext2_read_inode(f,parent_no,&parent)||
+    !rename_dir_layout(f,&parent)||!dir_find(f,&parent,parent_no,name,name_len,&child_no)||
+    !ddvm_ext2_read_inode(f,child_no,&child)||child_no==DDVM_EXT2_ROOT_INODE||
+    !rename_inode_offset(f,parent_no,&parent_off)||!rename_inode_offset(f,child_no,&child_off))return false;
+ uint16_t kind=child.mode&DDVM_EXT2_MODE_TYPE;
+ if((kind!=DDVM_EXT2_MODE_REG&&kind!=DDVM_EXT2_MODE_DIR)||
+    (kind==DDVM_EXT2_MODE_REG&&child.links_count!=1u)||
+    (kind==DDVM_EXT2_MODE_DIR&&child.links_count!=2u))return false;
+ if(!ddvm_ext2_read_block(f,(uint32_t)(child_off/f->block_size),child_raw,sizeof(child_raw))||
+    rd32(child_raw+(uint32_t)(child_off%f->block_size)+104u)!=0u)return false;
+ for(uint32_t i=12u;i<15u;i++)if(child.block[i])return false;
+ if(kind==DDVM_EXT2_MODE_DIR){
+  if(!rename_dir_layout(f,&child)||!dir_child_parent_matches(f,child_no,parent_no,&child)||
+     parent.links_count<=2u)return false;
+  file_blocks=child.size/f->block_size;
+ }else{
+  file_blocks=(child.size+f->block_size-1u)/f->block_size;
+  if(file_blocks>12u)return false;
+ }
+ if(file_blocks>12u||child.blocks_512!=(uint64_t)file_blocks*(f->block_size/512u))return false;
+ for(uint32_t i=0u;i<file_blocks;i++){
+  uint32_t block=child.block[i];
+  if(!block||block<f->first_data_block||block>=f->block_count||
+     !block_allocated(f,block)||block_is_filesystem_metadata(f,block)||
+     !delete_block_unshared(f,child_no,block))return false;
+  for(uint32_t j=0u;j<i;j++)if(data_blocks[j]==block)return false;
+  data_blocks[i]=block;data_groups[i]=(block-f->first_data_block)/f->blocks_per_group;
+  if(data_groups[i]>=f->group_count)return false;
+  data_bits[i]=(uint32_t)((uint64_t)block-((uint64_t)f->first_data_block+(uint64_t)data_groups[i]*f->blocks_per_group));
+  if(data_bits[i]>=f->block_size*8u)return false;
+  data_count++;
+ }
+ if(kind==DDVM_EXT2_MODE_DIR){
+  uint32_t dots=0u,dotdots=0u;uint8_t raw[4096];
+  for(uint32_t i=0u;i<file_blocks;i++){
+   uint32_t phys;if(!data_block(f,&child,i,&phys)||phys!=data_blocks[i]||
+      !ddvm_ext2_read_block(f,phys,raw,sizeof(raw)))return false;
+   for(uint32_t p=0u;p<f->block_size;){
+    uint32_t ino;uint8_t nl;const uint8_t*e=raw+p;
+    if(!dirent_validate(f,e,f->block_size-p,child_no,&ino,&nl))return false;
+    if(ino){
+     if(nl==1u&&e[8]=='.'&&ino==child_no)++dots;
+     else if(nl==2u&&e[8]=='.'&&e[9]=='.'&&ino==parent_no)++dotdots;
+     else return false;
+    }
+    p+=rd16(e+4u);
+   }
+  }
+  if(dots!=1u||dotdots!=1u)return false;
+ }
+ if(!rename_find_entry(f,&parent,parent_no,name,name_len,&logical,&pos)||
+    logical>=2u||!data_block(f,&parent,logical,&parent_phys)||!parent_phys||
+    !ddvm_ext2_read_block(f,parent_phys,parent_dir,sizeof(parent_dir)))return false;
+ uint8_t*entry=parent_dir+pos;
+ if(rd32(entry)!=child_no||rd16(entry+4u)<8u)return false;
+ wr32(entry,0u);
+ if(f->feature_incompat&INCOMPAT_SUPPORTED){entry[6]=0u;entry[7]=0u;}else wr16(entry+6u,0u);
+ child_group=(child_no-1u)/f->inodes_per_group;child_bit=(child_no-1u)%f->inodes_per_group;
+ if(child_group>=f->group_count||!ddvm_ext2_read_group(f,child_group,&inode_gd)||
+    inode_gd.free_inodes_count==UINT16_MAX||
+    !ddvm_ext2_read_block(f,inode_gd.inode_bitmap,inode_bitmap,sizeof(inode_bitmap))||
+    !(inode_bitmap[child_bit/8u]&(uint8_t)(1u<<(child_bit%8u))))return false;
+ for(uint32_t i=0u;i<data_count;i++){
+  uint32_t g=data_groups[i],slot=0u;
+  while(slot<group_used&&group_ids[slot]!=g)slot++;
+  if(slot==group_used){
+   if(group_used>=12u||!ddvm_ext2_read_group(f,g,&groups[slot])||
+      !ddvm_ext2_read_block(f,groups[slot].block_bitmap,group_bitmaps[slot],sizeof(group_bitmaps[slot])))return false;
+   group_ids[slot]=g;group_counts[slot]=0u;group_used++;
+  }
+  if(!(group_bitmaps[slot][data_bits[i]/8u]&(uint8_t)(1u<<(data_bits[i]%8u)))||
+     groups[slot].free_blocks_count>UINT16_MAX-data_count)return false;
+  group_bitmaps[slot][data_bits[i]/8u]&=(uint8_t)~(1u<<(data_bits[i]%8u));
+  group_counts[slot]++;
+ }
+ if(f->free_inodes_count==UINT32_MAX||f->free_blocks_count>f->block_count-data_count||
+    !ddvm_ext2_read_block(f,1024u/f->block_size,parent_raw,sizeof(parent_raw)))return false;
+ memcpy(super,parent_raw+(1024u%f->block_size),sizeof(super));
+ uint32_t parent_links=parent.links_count;
+ if(kind==DDVM_EXT2_MODE_DIR){
+  if(inode_gd.used_dirs_count==0u||parent_links<=2u)return false;
+  parent_links--;
+ }
+ /* Commit only after every affected inode, bitmap, directory record and counter is checked. */
+ if(!ext2_write_bytes(f,(uint64_t)parent_phys*f->block_size,parent_dir,f->block_size))return false;
+ uint8_t zero_inode[4096]={0};
+ if(!ext2_write_bytes(f,child_off,zero_inode,f->inode_size))return false;
+ inode_bitmap[child_bit/8u]&=(uint8_t)~(1u<<(child_bit%8u));
+ if(!ext2_write_bytes(f,(uint64_t)inode_gd.inode_bitmap*f->block_size,inode_bitmap,f->block_size))return false;
+ for(uint32_t i=0u;i<group_used;i++){
+  uint8_t count[2];uint64_t gd_off=(uint64_t)(f->first_data_block+1u)*f->block_size+(uint64_t)group_ids[i]*GD_SIZE;
+  if(!ext2_write_bytes(f,(uint64_t)groups[i].block_bitmap*f->block_size,group_bitmaps[i],f->block_size))return false;
+  wr16(count,(uint16_t)(groups[i].free_blocks_count+group_counts[i]));
+  if(!ext2_write_bytes(f,gd_off+12u,count,sizeof(count)))return false;
+ }
+ {
+  uint8_t count[2];uint64_t gd_off=(uint64_t)(f->first_data_block+1u)*f->block_size+(uint64_t)child_group*GD_SIZE;
+  wr16(count,(uint16_t)(inode_gd.free_inodes_count+1u));
+  if(!ext2_write_bytes(f,gd_off+14u,count,sizeof(count)))return false;
+  if(kind==DDVM_EXT2_MODE_DIR){
+   wr16(count,(uint16_t)(inode_gd.used_dirs_count-1u));
+   if(!ext2_write_bytes(f,gd_off+16u,count,sizeof(count)))return false;
+   wr16(count,(uint16_t)parent_links);
+   if(!ext2_write_bytes(f,parent_off+26u,count,sizeof(count)))return false;
+  }
+ }
+ wr32(super+12u,rd32(super+12u)+data_count);
+ wr32(super+16u,rd32(super+16u)+1u);
+ if(!ext2_write_bytes(f,1024u,super,sizeof(super)))return false;
+ f->free_blocks_count+=data_count;f->free_inodes_count++;
+ return true;
+}

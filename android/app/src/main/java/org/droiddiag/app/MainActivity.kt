@@ -1,15 +1,19 @@
 package org.droiddiag.app
 
-import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -27,7 +31,7 @@ class MainActivity : Activity() {
         private const val MAX_ELF_BYTES = 32 * 1024 * 1024
         private const val MAX_DISK_BYTES = 64 * 1024 * 1024
         private const val RUN_SLICE = 50_000L
-        private const val USB_READ_PERMISSION_REQUEST = 1003
+        private const val USB_PERMISSION_ACTION = "org.droiddiag.app.USB_PERMISSION"
     }
 
     private external fun nativeVersion(): String
@@ -45,6 +49,7 @@ class MainActivity : Activity() {
     private lateinit var guestLabel: TextView
     private lateinit var diskLabel: TextView
     private lateinit var usbLabel: TextView
+    private lateinit var usbFormatButton: Button
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
@@ -59,15 +64,29 @@ class MainActivity : Activity() {
     private var usbReceiverRegistered = false
     private var lastUsbStatus = ""
     private var usbPermissionRequestPending = false
-    private var usbPermissionDenied = false
+    private var usbDevice: UsbDevice? = null
+    private var usbDeviceInfo: UsbMassStorageTransport.DeviceInfo? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED ->
                     refreshUsbStatus("USB device attached", true)
-                UsbManager.ACTION_USB_DEVICE_DETACHED ->
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                    usbDevice = null
+                    usbDeviceInfo = null
+                    usbFormatButton.isEnabled = false
                     refreshUsbStatus("USB device detached", true)
+                }
+                USB_PERMISSION_ACTION -> {
+                    usbPermissionRequestPending = false
+                    val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+                    if (granted) refreshUsbStatus("USB access granted", true)
+                    else {
+                        usbFormatButton.isEnabled = false
+                        usbLabel.text = "USB detected, but DDVM was not granted USB-device access."
+                    }
+                }
             }
         }
     }
@@ -116,7 +135,11 @@ class MainActivity : Activity() {
             setPadding(0, 16, 0, 0)
         }
         content.addView(usbLabel)
-        content.addView(actionButton("Refresh mounted USB storage (read-only)") { refreshUsbStatus("Manual USB storage refresh", true) })
+        content.addView(actionButton("Refresh USB devices") { refreshUsbStatus("Manual USB refresh", true) })
+        usbFormatButton = actionButton("Format USB") { confirmFormatUsb() }.apply {
+            isEnabled = false
+        }
+        content.addView(usbFormatButton)
         content.addView(TextView(this).apply {
             text = "VM controls"
             textSize = 18f
@@ -357,60 +380,153 @@ class MainActivity : Activity() {
     }
 
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
-        val usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
-        val massStorageConnected = usbManager?.deviceList?.values?.any { device ->
-            (0 until device.interfaceCount).any { index ->
-                device.getInterface(index).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE
-            }
-        } == true
-        if (!massStorageConnected) {
-            usbLabel.text = "No USB mass-storage device currently detected."
+        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        if (manager == null) {
+            usbLabel.text = "Android USB host service is unavailable."
+            usbFormatButton.isEnabled = false
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
-            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            if (usbPermissionDenied) {
-                usbLabel.text = "USB device detected, but Android external-storage read permission is not granted."
-            } else if (!usbPermissionRequestPending) {
+        val devices = manager.deviceList.values.filter { candidate ->
+            (0 until candidate.interfaceCount).any { index ->
+                val usbInterface = candidate.getInterface(index)
+                usbInterface.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE &&
+                    usbInterface.interfaceProtocol == 0x50
+            }
+        }
+        if (devices.size > 1) {
+            usbDevice = null
+            usbDeviceInfo = null
+            usbFormatButton.isEnabled = false
+            usbLabel.text = "Multiple USB mass-storage devices detected. Disconnect all but the one you intend to format."
+            return
+        }
+        val device = devices.firstOrNull()
+        if (device == null) {
+            usbDevice = null
+            usbDeviceInfo = null
+            usbFormatButton.isEnabled = false
+            usbLabel.text = "No supported USB Mass Storage device detected."
+            return
+        }
+        usbDevice = device
+        usbFormatButton.isEnabled = false
+        if (!manager.hasPermission(device)) {
+            usbDeviceInfo = null
+            usbLabel.text = "USB mass-storage device detected. Requesting DDVM USB-device permission…"
+            if (!usbPermissionRequestPending) {
                 usbPermissionRequestPending = true
-                usbLabel.text = "USB device detected. Requesting Android read-only external-storage permission…"
-                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), USB_READ_PERMISSION_REQUEST)
+                val permissionIntent = Intent(USB_PERMISSION_ACTION).setPackage(packageName)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val pendingIntent = PendingIntent.getBroadcast(this, device.deviceId, permissionIntent, flags)
+                manager.requestPermission(device, pendingIntent)
             }
             return
         }
-        usbLabel.text = "Checking Android-mounted removable storage (read-only)…"
+
+        usbLabel.text = "Reading USB device identity and sector capacity…"
         Thread({
-            val result = runCatching { UsbVolumeDiscovery.inspect(this) }
-            runOnUiThread {
-                val status = result.getOrElse {
-                    "USB storage discovery unavailable: ${it.message ?: "unknown error"}"
-                }
-                usbLabel.text = status
-                if (logChange && (status != lastUsbStatus || event != null)) {
-                    appendConsole((event?.let { "$it. " } ?: "") + status)
-                }
-                lastUsbStatus = status
+            val result = runCatching {
+                if (hasMountedRemovableVolume())
+                    throw IOException("Android still has removable storage mounted. Safely eject/unmount it in Android, then refresh DDVM before raw access.")
+                UsbMassStorageTransport.open(manager, device).use { it.inspect() }
             }
-        }, "DroidDiag-USB-Volumes").start()
+            runOnUiThread {
+                val stillConnected = manager.deviceList[device.deviceName]
+                if (stillConnected == null || stillConnected.deviceId != device.deviceId) {
+                    usbDevice = null
+                    usbDeviceInfo = null
+                    usbFormatButton.isEnabled = false
+                    usbLabel.text = "USB device changed during inspection. Refresh devices."
+                    return@runOnUiThread
+                }
+                result.onSuccess { info ->
+                    usbDevice = device
+                    usbDeviceInfo = info
+                    usbLabel.text = "USB: ${info.vendor} ${info.product}\nCapacity: ${info.capacityText} · ${info.blockCount} × ${info.blockSize}-byte sectors\nRaw USB access available; no sectors changed."
+                    usbFormatButton.isEnabled = true
+                    if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
+                }.onFailure { failure ->
+                    usbDeviceInfo = null
+                    usbFormatButton.isEnabled = false
+                    usbLabel.text = "USB detected, but raw access is unavailable: ${failure.message ?: "unknown error"}"
+                    if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
+                }
+            }
+        }, "DDVM-USB-Probe").start()
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == USB_READ_PERMISSION_REQUEST) {
-            usbPermissionRequestPending = false
-            if (grantResults.isNotEmpty() &&
-                grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                usbPermissionDenied = false
-                refreshUsbStatus("Android storage read permission granted", true)
-            } else {
-                usbPermissionDenied = true
-                usbLabel.text = "USB device detected, but Android storage read permission was denied. No storage data was accessed."
-            }
+    private fun hasMountedRemovableVolume(): Boolean {
+        val storage = getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return true
+        return storage.storageVolumes.any { volume ->
+            volume.isRemovable &&
+                (volume.state == Environment.MEDIA_MOUNTED ||
+                    volume.state == Environment.MEDIA_MOUNTED_READ_ONLY)
         }
+    }
+
+    private fun confirmFormatUsb() {
+        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        val device = usbDevice
+        val info = usbDeviceInfo
+        if (manager == null || device == null || info == null || !manager.hasPermission(device)) {
+            statusLabel.text = "Refresh and identify a USB mass-storage device before formatting."
+            usbFormatButton.isEnabled = false
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Format USB storage?")
+            .setMessage(
+                "DEVICE: ${info.vendor} ${info.product}\n" +
+                    "CAPACITY: ${info.capacityText}\n\n" +
+                    "This will erase the partition table and all existing data on this USB device. " +
+                    "DDVM will create one MBR partition and a FAT32 filesystem. This cannot be undone.\n\n" +
+                    "This step does not install the ARM32 boot stage; the USB will not yet be bootable by DroidDiag."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Erase and format") { _, _ -> performUsbFormat(device, info) }
+            .show()
+    }
+
+    private fun performUsbFormat(device: UsbDevice, expected: UsbMassStorageTransport.DeviceInfo) {
+        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        if (manager == null || !manager.hasPermission(device)) {
+            statusLabel.text = "USB permission is no longer available. No format was started."
+            return
+        }
+        usbFormatButton.isEnabled = false
+        statusLabel.text = "USB formatting started… Do not disconnect the device."
+        Thread({
+            val result = runCatching {
+                val current = manager.deviceList[device.deviceName]
+                    ?: throw IOException("The confirmed USB device is no longer connected")
+                if (current.deviceId != device.deviceId ||
+                    current.vendorId != device.vendorId || current.productId != device.productId)
+                    throw IOException("USB identity changed after confirmation")
+                if (hasMountedRemovableVolume())
+                    throw IOException("Android mounted removable storage again. No raw writes were attempted.")
+                UsbMassStorageTransport.open(manager, current).use { transport ->
+                    val actual = transport.inspect()
+                    if (actual.blockCount != expected.blockCount ||
+                        actual.blockSize != expected.blockSize ||
+                        actual.vendor != expected.vendor || actual.product != expected.product)
+                        throw IOException("USB identity or capacity changed after confirmation")
+                    transport.formatFat32(actual)
+                }
+            }
+            runOnUiThread {
+                result.onSuccess {
+                    usbLabel.text = "USB formatted: MBR + FAT32 · ${expected.capacityText}. No bootloader installed yet."
+                    statusLabel.text = "USB preparation formatted successfully; boot-stage installation remains required."
+                    appendConsole("USB formatting completed: MBR partition and FAT32 filesystem created.")
+                }.onFailure { failure ->
+                    statusLabel.text = "USB formatting failed"
+                    usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."
+                    appendConsole("USB FORMAT ERROR: ${failure.message ?: "unknown error"}")
+                }
+                refreshUsbStatus()
+            }
+        }, "DDVM-USB-Format").start()
     }
 
     override fun onStart() {
@@ -419,6 +535,7 @@ class MainActivity : Activity() {
             val filter = android.content.IntentFilter().apply {
                 addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
                 addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+                addAction(USB_PERMISSION_ACTION)
             }
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             else registerReceiver(usbReceiver, filter)

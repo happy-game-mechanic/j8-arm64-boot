@@ -39,27 +39,36 @@ The Android controller can attach an optional disk image selected through the St
 Guest block writes affect only the in-memory copy. The selected source document is never opened for writing, and changes are discarded when the engine is destroyed or the app process ends. Persistent export, USB access, and formatting are not part of S1.
 
 
-## S2 — Android-managed read-only USB storage discovery
+## B1 — DDVM USB preparation
 
-USB attachment continues to be detected through Android USB-host descriptors.
-For storage inspection, the controller now uses Android's mounted removable
-volume API instead of trying to claim the USB Mass Storage interface.
+DDVM detects USB Mass Storage devices automatically through Android USB-host
+descriptors and requests per-device USB permission. It uses the USB Mass
+Storage Bulk-Only Transport (BOT) protocol with SCSI INQUIRY and READ CAPACITY
+to identify the device and report its sector size and capacity. No file picker
+is used for USB selection.
 
-The app requests Android's read-only external-storage permission when a USB
-mass-storage device is detected. It then enumerates removable StorageVolume
-objects and inspects the mounted volume directory where Android exposes a
-public filesystem path. On API 29, the path is matched only from Android-
-provided app-specific external-files paths and the reported volume UUID; the
-app does not guess device paths.
+Before raw access, DDVM refuses to proceed while Android reports any removable
+volume mounted. The user must safely eject/unmount removable storage in Android
+and refresh DDVM. The app then claims the bulk-only mass-storage interface; if
+Android or another driver still owns it, the operation fails closed.
 
-Inspection is bounded to directory names: up to 512 root entries and up to 128
-entries in selected EFI/boot/Ventoy directories. It looks for names that may
-indicate Ventoy, EFI boot files, boot directories, or ISO images. It does not
-open file contents, mount partitions itself, claim USB interfaces, issue SCSI
-commands, attach the USB to DDVM, or write to the device.
+The **Format USB** action is disabled until raw device identity and capacity
+have been read. It displays the vendor, product, and capacity and requires a
+separate confirmation. After confirmation DDVM rechecks the connected device,
+permission, identity, and capacity before writing. Formatting creates an MBR
+partition (type 0x0C, FAT32 LBA) and initializes a FAT32 filesystem, including
+both FAT copies, FSInfo, backup boot sector, and root cluster. USB writes are
+performed in bounded 16 KiB BOT transfers.
 
-This is filesystem-level discovery, not raw MBR/GPT inspection. Android may
-deny access to the mounted volume root, and some Android versions or device
-configurations may expose only app-specific paths. In that case the app reports
-the limitation rather than bypassing Android's storage controls. Direct raw
-sector access remains out of scope. Physical handset validation is required.
+Formatting is destructive. A failure can leave a partially formatted device.
+DDVM never reports success unless all format writes complete.
+
+**Bootability boundary:** B1 creates the partition table and FAT32 filesystem;
+it does not install an ARM32 bootloader. The current `DroidDiag.bin` entry
+expects the ARM32 handoff supplied by LK2ND. Copying the flat binary to this
+filesystem does not make the USB bootable. A compatible boot-stage installation
+and payload-loading contract must be implemented and validated separately.
+
+Physical USB validation is still required. Android USB-host behavior, exclusive
+interface claiming, and device-specific BOT behavior cannot be proven by the
+APK build alone.

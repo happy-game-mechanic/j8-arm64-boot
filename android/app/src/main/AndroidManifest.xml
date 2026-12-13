@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <application android:requestLegacyExternalStorage="true" android:allowBackup="false" android:label="DDVM"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">

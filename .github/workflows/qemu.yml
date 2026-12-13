@@ -16,10 +16,17 @@ jobs:
   arm32-core:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out this branch
-        uses: actions/checkout@v4
-        with:
-          ref: feature/ddvm-arm32-core
+      - name: Check out this branch (SHA-256 Git repository)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "refs/heads/feature/ddvm-arm32-core"
+          git checkout --detach FETCH_HEAD
 
       - name: Install ARM32 build and test tools
         run: |

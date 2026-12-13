@@ -35,7 +35,6 @@ internal class UsbMassStorageTransport private constructor(
 
     companion object {
         private const val TIMEOUT_MS = 5000
-        private const val SECTOR_SIZE = 512
         private const val MAX_TRANSFER = 16 * 1024
 
         fun open(manager: UsbManager, device: UsbDevice): UsbMassStorageTransport {
@@ -169,12 +168,22 @@ internal class UsbMassStorageTransport private constructor(
         writeSectors(fatStart + layout.fatSectors, 1, firstFatSector)
         val dataStart = fatStart + 2L * layout.fatSectors
         zeroSectors(dataStart, layout.sectorsPerCluster.toLong())
+
+        val verifyMbr = readSectors(0, 1)
+        val verifyBoot = readSectors(start, 1)
+        val verifyFat = readSectors(fatStart, 1)
+        if (verifyMbr[510] != 0x55.toByte() || verifyMbr[511] != 0xAA.toByte() ||
+            (verifyMbr[450].toInt() and 0xff) != 0x0C ||
+            verifyBoot[510] != 0x55.toByte() || verifyBoot[511] != 0xAA.toByte() ||
+            verifyBoot[82] != 'F'.code.toByte() || verifyBoot[83] != 'A'.code.toByte() ||
+            verifyFat[8] != 0xFF.toByte() || verifyFat[9] != 0xFF.toByte())
+            throw IOException("USB format read-back verification failed")
     }
 
     private data class FatLayout(val sectorsPerCluster: Int, val fatSectors: Long, val clusterCount: Long)
 
     private fun fat32Layout(partitionSectors: Long): FatLayout {
-        for (spc in intArrayOf(1, 2, 4, 8, 16, 32, 64, 128)) {
+        for (spc in intArrayOf(64, 32, 16, 8, 4, 2, 1)) {
             var fat = 1L
             repeat(8) {
                 val clusters = (partitionSectors - 32L - 2L * fat) / spc
@@ -199,6 +208,18 @@ internal class UsbMassStorageTransport private constructor(
             current += sectors
             remaining -= sectors
         }
+    }
+
+    private fun readSectors(lba: Long, count: Int): ByteArray {
+        if (count <= 0 || count > MAX_TRANSFER / 512)
+            throw IOException("USB read request exceeds the bounded transfer size")
+        val cdb = ByteArray(10)
+        cdb[0] = 0x28
+        putU32BE(cdb, 2, lba)
+        putU16BE(cdb, 7, count)
+        val data = ByteArray(count * 512)
+        execute(cdb, data.size, null, data)
+        return data
     }
 
     private fun writeSectors(lba: Long, count: Int, data: ByteArray) {
@@ -229,7 +250,7 @@ internal class UsbMassStorageTransport private constructor(
         cbw.putInt(0x43425355)
         cbw.putInt(commandTag)
         cbw.putInt(transferLength)
-        cbw.put(if (dataIn != null) 0x80.toByte() else 0)
+        cbw.put(if (dataIn != null) 0x80.toByte() else 0.toByte())
         cbw.put(0)
         cbw.put(cdb.size.toByte())
         cbw.put(cdb.copyOf(16))

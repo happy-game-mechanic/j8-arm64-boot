@@ -16,7 +16,8 @@ static uint64_t checksum(const uint8_t *p, size_t n) {
 int main(int argc, char **argv) {
     assert(argc == 3 || argc == 4);
     const int create_mode = argc == 4 && strcmp(argv[3], "--create") == 0;
-    assert(argc == 3 || create_mode);
+    const int grow_mode = argc == 4 && strcmp(argv[3], "--grow") == 0;
+    assert(argc == 3 || create_mode || grow_mode);
     FILE *input = fopen(argv[1], "rb");
     assert(input != NULL);
     assert(fseek(input, 0, SEEK_END) == 0);
@@ -37,7 +38,7 @@ int main(int argc, char **argv) {
     memset(&fs, 0, sizeof(fs));
     assert(ddvm_ext2_mount(&fs, &device));
     assert(fs.block_size == block_size);
-    if (create_mode) assert(fs.group_count == 1u);
+    if (create_mode || grow_mode) assert(fs.group_count == 1u);
     else if (block_size < 4096u) assert(fs.group_count >= 2u);
     else assert(fs.group_count >= 1u);
     for (uint32_t group = 0u; group < fs.group_count; ++group) {
@@ -66,24 +67,48 @@ int main(int argc, char **argv) {
     assert(!ddvm_ext2_lookup(&fs, "/docs/nested/missing", &inode));
     assert(!ddvm_ext2_read_path(&fs, "/docs/nested", 0u,
                                 boundary, sizeof(boundary), &count));
-    if (create_mode) {
-        static const char created[] = "DDVM ext2 create acceptance";
-        uint32_t created_inode = 0u;
+    if (create_mode || grow_mode) {
         assert(fs.group_count == 1u);
-        assert(ddvm_ext2_create_file(&fs, "/docs/nested", "ddvm-created.bin",
-                                     0640u, created, sizeof(created) - 1u,
-                                     &created_inode));
-        uint8_t verify[sizeof(created)];
-        assert(ddvm_ext2_read_path(&fs, "/docs/nested/ddvm-created.bin", 0u,
-                                   verify, sizeof(verify), &count));
-        assert(count == sizeof(created) - 1u);
-        assert(memcmp(verify, created, count) == 0);
+        if (create_mode) {
+            static const char created[] = "DDVM ext2 create acceptance";
+            uint32_t created_inode = 0u;
+            assert(ddvm_ext2_create_file(&fs, "/docs/nested", "ddvm-created.bin",
+                                         0640u, created, sizeof(created) - 1u,
+                                         &created_inode));
+            uint8_t verify[sizeof(created)];
+            assert(ddvm_ext2_read_path(&fs, "/docs/nested/ddvm-created.bin", 0u,
+                                       verify, sizeof(verify), &count));
+            assert(count == sizeof(created) - 1u);
+            assert(memcmp(verify, created, count) == 0);
+        } else {
+            uint32_t parent_number = 0u, created_inode = 0u;
+            ddvm_ext2_inode parent_inode;
+            char filename[241], path[280];
+            assert(ddvm_ext2_lookup(&fs, "/docs/nested", &parent_number));
+            for (unsigned attempt = 0u; attempt < 40u; ++attempt) {
+                int prefix = snprintf(filename, sizeof(filename), "fill-%03u-", attempt);
+                assert(prefix > 0 && (size_t)prefix < sizeof(filename));
+                memset(filename + prefix, 'x', 220u - (size_t)prefix);
+                filename[220] = '\0';
+                assert(ddvm_ext2_create_file(&fs, "/docs/nested", filename,
+                                             0600u, NULL, 0u, &created_inode));
+                assert(ddvm_ext2_read_inode(&fs, parent_number, &parent_inode));
+                if (parent_inode.size == 2u * block_size) break;
+                assert(parent_inode.size == block_size);
+            }
+            assert(parent_inode.size == 2u * block_size);
+            assert(snprintf(path, sizeof(path), "/docs/nested/%s", filename) > 0);
+            assert(ddvm_ext2_lookup(&fs, path, &inode));
+            assert(inode == created_inode);
+            assert(ddvm_ext2_read_inode(&fs, parent_number, &parent_inode));
+            assert(parent_inode.blocks_512 == 2u * (block_size / 512u));
+        }
         FILE *output = fopen(argv[1], "wb");
         assert(output != NULL);
         assert(fwrite(image, 1u, image_size, output) == image_size);
         assert(fclose(output) == 0);
-        printf("mke2fs ext2 create (%u-byte blocks, %u groups): PASS; image updated in test workspace\n",
-               fs.block_size, fs.group_count);
+        printf("mke2fs ext2 %s (%u-byte blocks, %u groups): PASS; image updated in test workspace\n",
+               grow_mode ? "directory growth" : "create", fs.block_size, fs.group_count);
     } else {
         assert(checksum(image, image_size) == before);
         printf("mke2fs ext2 image (%u-byte blocks, %u groups): PASS; image unchanged\n",

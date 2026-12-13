@@ -672,11 +672,12 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
                             uint32_t*inode_out){
  ddvm_ext2_group gd;ddvm_ext2_inode parent;
  uint8_t super[1024],descriptor[GD_SIZE],bitmap[4096],inode_bitmap[4096];
- uint8_t dir_block[4096],new_inode[4096],data[4096],raw[4096];
- uint32_t parent_number=0u,new_number=0u,new_block=0u,first_inode;
+ uint8_t dir_block[4096],new_dir_block[4096],new_inode[4096],data[4096],raw[4096],parent_raw[4096];
+ uint32_t parent_number=0u,new_number=0u,new_block=0u,new_dir_block_number=0u,first_inode;
  uint32_t name_length=0u,dir_physical=0u,dir_position=0u,dir_rec=0u;
- uint32_t inode_bit,block_bit;uint64_t inode_offset,descriptor_offset;
- uint16_t new_rec=0u;bool use_free=false,found_slot=false;
+ uint32_t inode_bit,block_bits[2]={0u,0u},allocated_blocks=0u;
+ uint64_t inode_offset,parent_offset,descriptor_offset;
+ uint16_t new_rec=0u;bool use_free=false,found_slot=false,grow_directory=false;
  if(inode_out)*inode_out=0u;
  if(!f||!f->mounted||!f->device||!parent_path||!name||
     f->group_count!=1u||f->free_inodes_count==0u||
@@ -690,16 +691,17 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
  if(!ddvm_ext2_lookup(f,parent_path,&parent_number)||
     !ddvm_ext2_read_inode(f,parent_number,&parent)||
     (parent.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR||
-    parent.size!=f->block_size||parent.block[0]==0u||
+    parent.size!=f->block_size||parent.block[0]==0u||parent.block[1]!=0u||
     !ddvm_ext2_read_group(f,0u,&gd))return false;
- /* Full directory validation, including dot entries, topology and link count. */
+ for(uint32_t i=2u;i<15u;i++)if(parent.block[i])return false;
  {uint32_t ignored=0u;
   if(!dir_find(f,&parent,parent_number,".",1u,&ignored)||
      !dir_find(f,&parent,parent_number,"..",2u,&ignored)||
      !dir_name_unique(f,&parent,parent_number,0u,f->block_size,
                       (const uint8_t*)name,(uint8_t)name_length))return false;
  }
- if(!data_block(f,&parent,0u,&dir_physical)||!dir_physical||
+ if(parent.blocks_512>UINT32_MAX-f->block_size/512u||
+    !data_block(f,&parent,0u,&dir_physical)||!dir_physical||
     !ddvm_ext2_read_block(f,dir_physical,dir_block,sizeof(dir_block)))return false;
  for(uint32_t pos=0u;pos<f->block_size;){
   const uint8_t*p=dir_block+pos;uint32_t child;uint8_t nl;
@@ -715,7 +717,7 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
   }
   pos+=rec;
  }
- if(!found_slot)return false;
+ grow_directory=!found_slot;
  if(!ddvm_block_read(f->device,2u,2u,super)||
     rd16(super+56u)!=DDVM_EXT2_SUPER_MAGIC)return false;
  first_inode=rd32(super+84u);if(first_inode==0u)first_inode=11u;
@@ -727,38 +729,59 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
   if(!(inode_bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))){new_number=ino;break;}
  }
  if(!new_number||gd.free_inodes_count==0u)return false;
- if(length){
-  uint32_t valid=f->block_count-f->first_data_block;
-  for(uint32_t bit=0u;bit<valid;bit++){
-   if(!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))){
-    uint64_t candidate=(uint64_t)f->first_data_block+bit;
-    if(candidate<f->block_count){new_block=(uint32_t)candidate;break;}
-   }
+ /* Allocate the directory extension first, then optional file data. */
+ uint32_t required_blocks=(grow_directory?1u:0u)+(length?1u:0u);
+ uint32_t valid=f->block_count-f->first_data_block;
+ for(uint32_t bit=0u;bit<valid&&allocated_blocks<required_blocks;bit++){
+  if(!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))){
+   uint64_t candidate=(uint64_t)f->first_data_block+bit;
+   if(candidate>=f->block_count||candidate==dir_physical)continue;
+   if(grow_directory&&new_dir_block_number==0u)new_dir_block_number=(uint32_t)candidate;
+   else if(length&&new_block==0u)new_block=(uint32_t)candidate;
+   else continue;
+   block_bits[allocated_blocks++]=bit;
   }
-  if(!new_block||gd.free_blocks_count==0u||f->free_blocks_count==0u)return false;
  }
- inode_bit=new_number-1u;block_bit=new_block?new_block-f->first_data_block:0u;
+ if(allocated_blocks!=required_blocks||gd.free_blocks_count<required_blocks||
+    f->free_blocks_count<required_blocks)return false;
+ inode_bit=new_number-1u;
  inode_offset=(uint64_t)gd.inode_table*f->block_size+
               (uint64_t)(new_number-1u)*f->inode_size;
+ parent_offset=(uint64_t)gd.inode_table*f->block_size+
+               (uint64_t)(parent_number-1u)*f->inode_size;
  descriptor_offset=(uint64_t)(f->first_data_block+1u)*f->block_size;
  if(!ddvm_ext2_read_block(f,f->first_data_block+1u,raw,sizeof(raw)))return false;
  memcpy(descriptor,raw,GD_SIZE);
- if(rd16(descriptor+12u)!=gd.free_blocks_count||rd16(descriptor+14u)!=gd.free_inodes_count||rd32(super+12u)<(length?1u:0u)||rd32(super+16u)==0u)return false;
+ if(rd16(descriptor+12u)!=gd.free_blocks_count||
+    rd16(descriptor+14u)!=gd.free_inodes_count||
+    rd32(super+12u)<required_blocks||rd32(super+16u)==0u)return false;
  if(inode_offset+f->inode_size>(uint64_t)f->block_count*f->block_size||
+    parent_offset+f->inode_size>(uint64_t)f->block_count*f->block_size||
     descriptor_offset+GD_SIZE>(uint64_t)f->block_count*f->block_size||
     (uint64_t)dir_physical*f->block_size+f->block_size>
+      (uint64_t)f->block_count*f->block_size||
+    (uint64_t)new_dir_block_number*f->block_size+f->block_size>
+      (uint64_t)f->block_count*f->block_size||
+    (uint64_t)new_block*f->block_size+f->block_size>
       (uint64_t)f->block_count*f->block_size)return false;
- /* Preflight every metadata/data destination before the first mutation. */
  if(!ddvm_ext2_read_block(f,(uint32_t)(inode_offset/f->block_size),raw,sizeof(raw))||
+    !ddvm_ext2_read_block(f,(uint32_t)(parent_offset/f->block_size),parent_raw,sizeof(parent_raw))||
     !ddvm_ext2_read_block(f,(uint32_t)(descriptor_offset/f->block_size),raw,sizeof(raw)))return false;
  if(length&&!ddvm_ext2_read_block(f,new_block,data,sizeof(data)))return false;
+ if(grow_directory&&!ddvm_ext2_read_block(f,new_dir_block_number,new_dir_block,sizeof(new_dir_block)))return false;
  memset(new_inode,0,sizeof(new_inode));
  wr16(new_inode,(uint16_t)(DDVM_EXT2_MODE_REG|permissions));
  wr32(new_inode+4u,(uint32_t)length);wr16(new_inode+26u,1u);
  if(length){wr32(new_inode+28u,f->block_size/512u);wr32(new_inode+40u,new_block);
   memset(data,0,f->block_size);memcpy(data,contents,length);}
- /* Construct the directory record in memory; retain all unrelated bytes. */
- if(use_free){
+ if(grow_directory){
+  memset(new_dir_block,0,f->block_size);
+  wr32(new_dir_block,new_number);wr16(new_dir_block+4u,(uint16_t)f->block_size);
+  if(f->feature_incompat&INCOMPAT_SUPPORTED){
+   new_dir_block[6]=(uint8_t)name_length;new_dir_block[7]=1u;
+  }else wr16(new_dir_block+6u,(uint16_t)name_length);
+  memcpy(new_dir_block+8u,name,name_length);
+ }else if(use_free){
   memset(dir_block+dir_position,0,dir_rec);
   wr32(dir_block+dir_position,new_number);wr16(dir_block+dir_position+4u,new_rec);
   if(f->feature_incompat&INCOMPAT_SUPPORTED){
@@ -777,28 +800,30 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
   }else wr16(dir_block+newpos+6u,(uint16_t)name_length);
   memcpy(dir_block+newpos+8u,name,name_length);
  }
- /* Data and inode precede visibility in the directory; allocation metadata follows. */
+ if(grow_directory){
+  uint8_t*entry=parent_raw+(uint32_t)(parent_offset%f->block_size);
+  wr32(entry+4u,parent.size+f->block_size);
+  wr32(entry+28u,parent.blocks_512+f->block_size/512u);
+  wr32(entry+44u,new_dir_block_number);
+ }
  if(length&&!ext2_write_bytes(f,(uint64_t)new_block*f->block_size,data,f->block_size))return false;
+ if(grow_directory&&!ext2_write_bytes(f,(uint64_t)new_dir_block_number*f->block_size,new_dir_block,f->block_size))return false;
  if(!ext2_write_bytes(f,inode_offset,new_inode,f->inode_size))return false;
  inode_bitmap[inode_bit/8u]|=(uint8_t)(1u<<(inode_bit%8u));
- if(!ext2_write_bytes(f,(uint64_t)gd.inode_bitmap*f->block_size,
-                            inode_bitmap,f->block_size))return false;
- if(length){
-  bitmap[block_bit/8u]|=(uint8_t)(1u<<(block_bit%8u));
-  if(!ext2_write_bytes(f,(uint64_t)gd.block_bitmap*f->block_size,
-                             bitmap,f->block_size))return false;
- }
- /* Group descriptor and superblock counters are updated last. */
- if(gd.free_inodes_count==0u||(length&&gd.free_blocks_count==0u))return false;
- wr16(descriptor+12u,(uint16_t)(gd.free_blocks_count-(length?1u:0u)));
+ if(!ext2_write_bytes(f,(uint64_t)gd.inode_bitmap*f->block_size,inode_bitmap,f->block_size))return false;
+ for(uint32_t i=0u;i<allocated_blocks;i++)
+  bitmap[block_bits[i]/8u]|=(uint8_t)(1u<<(block_bits[i]%8u));
+ if(required_blocks&&!ext2_write_bytes(f,(uint64_t)gd.block_bitmap*f->block_size,bitmap,f->block_size))return false;
+ wr16(descriptor+12u,(uint16_t)(gd.free_blocks_count-required_blocks));
  wr16(descriptor+14u,(uint16_t)(gd.free_inodes_count-1u));
  if(!ext2_write_bytes(f,descriptor_offset,descriptor,GD_SIZE))return false;
- uint32_t free_blocks=rd32(super+12u),free_inodes=rd32(super+16u);
- if(free_inodes==0u||(length&&free_blocks==0u))return false;
- wr32(super+12u,free_blocks-(length?1u:0u));wr32(super+16u,free_inodes-1u);
+ wr32(super+12u,rd32(super+12u)-required_blocks);
+ wr32(super+16u,rd32(super+16u)-1u);
  if(!ext2_write_bytes(f,1024u,super,sizeof(super)))return false;
- f->free_inodes_count--;if(length)f->free_blocks_count--;
- if(!ext2_write_bytes(f,(uint64_t)dir_physical*f->block_size,dir_block,f->block_size))return false;
+ f->free_inodes_count--;f->free_blocks_count-=required_blocks;
+ if(grow_directory){
+  if(!ext2_write_bytes(f,parent_offset,parent_raw+((uint32_t)(parent_offset%f->block_size)),f->inode_size))return false;
+ }else if(!ext2_write_bytes(f,(uint64_t)dir_physical*f->block_size,dir_block,f->block_size))return false;
  if(inode_out)*inode_out=new_number;
  return true;
 }

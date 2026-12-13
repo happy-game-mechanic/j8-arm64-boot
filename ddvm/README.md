@@ -546,3 +546,17 @@ allocation, and requests outside these bounds are rejected. Directory growth,
 multi-group allocation, indirect file data, and physical-device storage are not
 supported by this milestone. CI validates memory-backed synthetic cases and
 independent e2fsck -fn checks before and after creation on real 1/2/4 KiB images.
+
+
+## W3: grow full single-block directories
+
+The ext2 writer can now extend a full one-block directory to exactly two direct
+data blocks when no deleted-entry space or record slack can hold the new name.
+It allocates a second directory block, adds the new entry there, and updates the
+parent inode size, direct block map, sector count, block bitmap, and free-block
+counters. Existing directory contents remain in place. The operation remains
+limited to single-group filesystems, one-block parent directories, and one-block
+regular-file contents; directories already larger than one block, indirect
+directory blocks, multi-group allocation, and physical-device writes are rejected.
+Real 1/2/4 KiB image tests fill a directory with long names, trigger growth, verify
+the new path and inode accounting, and run e2fsck before and after the write.

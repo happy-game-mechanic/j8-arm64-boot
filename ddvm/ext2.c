@@ -670,7 +670,7 @@ static bool ext2_write_bytes(ddvm_ext2_fs*f,uint64_t offset,const void*input,siz
 bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name,
                             uint16_t permissions,const void*contents,size_t length,
                             uint32_t*inode_out){
- ddvm_ext2_group parent_gd,inode_gd;
+ ddvm_ext2_group parent_gd={0},inode_gd={0};
  ddvm_ext2_inode parent;
  uint8_t super[1024],bitmap[4096],inode_bitmap[4096];
  uint8_t dir_block[4096],new_dir_block[4096],new_inode[4096],data[4096],raw[4096],parent_raw[4096];

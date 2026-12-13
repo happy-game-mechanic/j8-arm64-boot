@@ -767,10 +767,11 @@ bool ddvm_ext2_create_file(ddvm_ext2_fs*f,const char*parent_path,const char*name
   memcpy(dir_block+dir_position+8u,name,name_length);
  }else{
   uint32_t old_name_length=(f->feature_incompat&INCOMPAT_SUPPORTED)?(uint32_t)dir_block[dir_position+6u]:(uint32_t)rd16(dir_block+dir_position+6u);
-  wr16(dir_block+dir_position+4u,(uint16_t)((8u+old_name_length+3u)&~3u));
-  uint32_t newpos=dir_position+new_rec;
-  memset(dir_block+newpos,0,dir_rec-new_rec);
-  wr32(dir_block+newpos,new_number);wr16(dir_block+newpos+4u,(uint16_t)(dir_rec-new_rec));
+  uint32_t old_minimum=(8u+old_name_length+3u)&~3u;
+  wr16(dir_block+dir_position+4u,(uint16_t)old_minimum);
+  uint32_t newpos=dir_position+old_minimum;
+  memset(dir_block+newpos,0,dir_rec-old_minimum);
+  wr32(dir_block+newpos,new_number);wr16(dir_block+newpos+4u,(uint16_t)(dir_rec-old_minimum));
   if(f->feature_incompat&INCOMPAT_SUPPORTED){
    dir_block[newpos+6u]=(uint8_t)name_length;dir_block[newpos+7u]=1u;
   }else wr16(dir_block+newpos+6u,(uint16_t)name_length);

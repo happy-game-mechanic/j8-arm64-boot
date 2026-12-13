@@ -613,3 +613,14 @@ inputs are preflighted before the first write; a device write failure during the
 multi-block commit is not journaled or rolled back. Real 1/2/4 KiB ext2 images
 exercise file and empty-directory deletion with independent e2fsck checks before
 and after.
+
+
+## V1: ARM register-controlled data-processing shifts
+
+The A32 interpreter now implements register-controlled LSL, LSR, ASR, and ROR
+operands for data-processing instructions. The shift amount is taken from the
+low eight bits of Rs, including architectural zero, 32, greater-than-32, and
+rotate-multiple-of-32 behavior. Shifter carry is preserved for a zero shift and
+updated according to ARM rules for each nonzero shift. Reserved encodings and
+PC use in the shift-register operands enter the Undefined Instruction exception.
+Tests cover boundary amounts, result values, carry behavior, and reserved forms.

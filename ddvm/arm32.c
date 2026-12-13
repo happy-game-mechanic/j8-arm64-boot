@@ -725,34 +725,77 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             op2 = ror32(insn & 255u, rotate);
             if (rotate) shifter_carry = (op2 >> 31) != 0;
         } else {
-            if (insn & (1u << 4)) return false; /* Register-specified shifts not yet supported. */
             const unsigned rm = insn & 15u;
-            const unsigned shift = (insn >> 7) & 31u;
             const unsigned type = (insn >> 5) & 3u;
             op2 = c->r[rm];
-            if (type == 0u) {
-                if (shift) {
-                    shifter_carry = ((op2 >> (32u - shift)) & 1u) != 0;
-                    op2 <<= shift;
+            if (insn & (1u << 4)) {
+                /* Register-controlled shifts use Rs[7:0], not an immediate
+                   five-bit shift field. PC operands and bit[7] are reserved. */
+                const unsigned rs = (insn >> 8) & 15u;
+                if ((insn & (1u << 7)) || rm == 15u || rs == 15u)
+                    return ddvm_arm32_raise_undefined(c, pc);
+                const unsigned amount = c->r[rs] & 255u;
+                if (amount != 0u) {
+                    if (type == 0u) { /* LSL */
+                        if (amount < 32u) {
+                            shifter_carry = ((op2 >> (32u - amount)) & 1u) != 0u;
+                            op2 <<= amount;
+                        } else {
+                            shifter_carry = amount == 32u && (op2 & 1u) != 0u;
+                            op2 = 0u;
+                        }
+                    } else if (type == 1u) { /* LSR */
+                        if (amount < 32u) {
+                            shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0u;
+                            op2 >>= amount;
+                        } else {
+                            shifter_carry = amount == 32u && (op2 >> 31) != 0u;
+                            op2 = 0u;
+                        }
+                    } else if (type == 2u) { /* ASR */
+                        if (amount < 32u) {
+                            shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0u;
+                            op2 = (uint32_t)((int32_t)op2 >> amount);
+                        } else {
+                            shifter_carry = (op2 >> 31) != 0u;
+                            op2 = shifter_carry ? UINT32_MAX : 0u;
+                        }
+                    } else { /* ROR */
+                        const unsigned rotate = amount & 31u;
+                        if (rotate == 0u) {
+                            shifter_carry = (op2 >> 31) != 0u;
+                        } else {
+                            op2 = ror32(op2, rotate);
+                            shifter_carry = (op2 >> 31) != 0u;
+                        }
+                    }
                 }
-            } else if (type == 1u) {
-                const unsigned amount = shift ? shift : 32u;
-                shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0;
-                op2 = amount == 32u ? 0u : op2 >> amount;
-            } else if (type == 2u) {
-                const unsigned amount = shift ? shift : 32u;
-                shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0;
-                op2 = amount == 32u
-                    ? ((op2 & 0x80000000u) ? 0xffffffffu : 0u)
-                    : (uint32_t)((int32_t)op2 >> amount);
             } else {
-                if (shift == 0u) {
-                    const bool old_carry = (c->cpsr & DDVM_ARM32_C) != 0;
-                    shifter_carry = (op2 & 1u) != 0;
-                    op2 = (op2 >> 1) | (old_carry ? 0x80000000u : 0u);
+                const unsigned shift = (insn >> 7) & 31u;
+                if (type == 0u) {
+                    if (shift) {
+                        shifter_carry = ((op2 >> (32u - shift)) & 1u) != 0;
+                        op2 <<= shift;
+                    }
+                } else if (type == 1u) {
+                    const unsigned amount = shift ? shift : 32u;
+                    shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0;
+                    op2 = amount == 32u ? 0u : op2 >> amount;
+                } else if (type == 2u) {
+                    const unsigned amount = shift ? shift : 32u;
+                    shifter_carry = ((op2 >> (amount - 1u)) & 1u) != 0;
+                    op2 = amount == 32u
+                        ? ((op2 & 0x80000000u) ? 0xffffffffu : 0u)
+                        : (uint32_t)((int32_t)op2 >> amount);
                 } else {
-                    op2 = ror32(op2, shift);
-                    shifter_carry = (op2 >> 31) != 0;
+                    if (shift == 0u) {
+                        const bool old_carry = (c->cpsr & DDVM_ARM32_C) != 0;
+                        shifter_carry = (op2 & 1u) != 0;
+                        op2 = (op2 >> 1) | (old_carry ? 0x80000000u : 0u);
+                    } else {
+                        op2 = ror32(op2, shift);
+                        shifter_carry = (op2 >> 31) != 0;
+                    }
                 }
             }
         }

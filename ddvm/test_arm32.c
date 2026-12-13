@@ -996,6 +996,68 @@ static void test_halfword_and_signed_load_store(void) {
     assert(cpu.r[0] == 162u);
 }
 
+
+static void run_register_shift(unsigned type, unsigned amount, uint32_t source,
+                               bool initial_carry, uint32_t expected,
+                               bool expected_carry) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(type < 4u);
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[1] = source;
+    cpu.r[2] = amount;
+    if (initial_carry) cpu.cpsr |= DDVM_ARM32_C;
+    /* MOVS r0,r1,<shift> r2 */
+    put32(memory, 0u, 0xe1b00211u | (type << 5));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0] == expected);
+    assert(((cpu.cpsr & DDVM_ARM32_C) != 0u) == expected_carry);
+}
+
+static void test_register_controlled_shifts(void) {
+    const uint32_t value = UINT32_C(0x81234567);
+    for (unsigned type = 0u; type < 4u; ++type)
+        run_register_shift(type, 0u, value, true, value, true);
+
+    run_register_shift(0u, 1u, value, false, UINT32_C(0x02468ace), true);
+    run_register_shift(0u, 31u, 1u, false, UINT32_C(0x80000000), false);
+    run_register_shift(0u, 32u, 1u, false, 0u, true);
+    run_register_shift(0u, 33u, 1u, true, 0u, false);
+    run_register_shift(1u, 1u, value, false, UINT32_C(0x4091a2b3), true);
+    run_register_shift(1u, 32u, value, false, 0u, true);
+    run_register_shift(1u, 33u, value, true, 0u, false);
+    run_register_shift(2u, 1u, value, false, UINT32_C(0xc091a2b3), true);
+    run_register_shift(2u, 32u, value, false, UINT32_MAX, true);
+    run_register_shift(2u, 255u, UINT32_C(0x01234567), false, 0u, false);
+    run_register_shift(3u, 1u, value, false, UINT32_C(0xc091a2b3), true);
+    run_register_shift(3u, 32u, value, false, value, true);
+    run_register_shift(3u, 33u, value, false, UINT32_C(0xc091a2b3), true);
+    run_register_shift(3u, 255u, value, false, UINT32_C(0x02468ace), false);
+
+    /* Reserved bit[7] and PC as Rs/Rm take Undefined Instruction. */
+    {
+        uint8_t memory[64] = {0};
+        ddvm_arm32 cpu;
+        assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+        ddvm_arm32_reset(&cpu, 0u);
+        put32(memory, 0u, 0xe1b00291u);
+        assert(ddvm_arm32_step(&cpu));
+        assert(cpu.r[15] == 4u);
+        assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    }
+    {
+        uint8_t memory[64] = {0};
+        ddvm_arm32 cpu;
+        assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+        ddvm_arm32_reset(&cpu, 0u);
+        put32(memory, 0u, 0xe1b00f11u);
+        assert(ddvm_arm32_step(&cpu));
+        assert(cpu.r[15] == 4u);
+        assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    }
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -1053,6 +1115,7 @@ int main(void) {
     test_halfword_and_signed_load_store();
     test_branch_exchange();
     test_reverse_subtract();
+    test_register_controlled_shifts();
     test_block_device_storage();
     test_pc_relative_literal_load();
     test_mode_banking_and_mrs_msr();

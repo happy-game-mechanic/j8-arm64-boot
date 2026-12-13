@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Check out this branch
         uses: actions/checkout@v4
+        with:
+          ref: feature/ddvm-arm32-core
 
       - name: Install ARM32 build and test tools
         run: |

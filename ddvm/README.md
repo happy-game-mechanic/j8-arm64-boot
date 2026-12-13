@@ -507,3 +507,7 @@ Inode validation now rejects nonzero direct or indirect block pointers whose log
 ## E3: ext2 path traversal correctness
 
 Path lookup now rejects empty pathnames, requires the current inode to be a directory before processing `.` components, and enforces directory semantics for trailing slashes. The trailing-slash requirement is preserved when symbolic links are expanded, including a trailing slash in the symlink target. Repeated separators and `.`/`..` navigation from directories remain supported. Regression coverage includes root and parent traversal, repeated separators, empty paths, regular-file `.`/`..` misuse, and trailing slashes on files and file symlinks. The filesystem remains strictly read-only.
+
+## E4: ext2 shared extended-attribute block compatibility
+
+External-attribute blocks now accept valid shared-reference counts (1 through 1024) when the header count exactly matches the number of allocated inodes that reference the block. Ownership scanning continues to reject unreadable inode metadata and any collision between the xattr block and another inode's direct or indirect data tree. Existing single-owner, header, entry, value, ACL namespace, and inode-type checks remain enforced. Regression coverage accepts a correctly shared block, rejects under- and over-counted references, and rejects a shared xattr block aliased as another inode's data. The filesystem remains strictly read-only.

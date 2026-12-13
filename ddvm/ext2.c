@@ -14,9 +14,9 @@ static bool data_block(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t l
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level,const uint32_t direct[12],uint64_t logical_base,uint64_t file_blocks);
 static bool indirect_tree_data_overlap(const ddvm_ext2_fs*f,uint32_t left,unsigned left_depth,uint32_t right,unsigned right_depth);
 static bool indirect_tree_contains_block(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t target);
-static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target);
+static bool acl_block_ownership_valid(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target,uint32_t expected_refs);
 static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target);
-static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type);
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type,uint32_t*refcount);
 static uint16_t rd16(const uint8_t*p){return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);}
 static uint32_t rd32(const uint8_t*p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 bool ddvm_ext2_read_block(const ddvm_ext2_fs*f,uint32_t b,void*out,size_t n){
@@ -278,13 +278,14 @@ bool ddvm_ext2_read_inode(const ddvm_ext2_fs*f,uint32_t number,ddvm_ext2_inode*o
      (out->block[13]&&out->block[14]&&indirect_tree_data_overlap(f,out->block[13],2u,out->block[14],3u)))return false;
   uint32_t acl_block=rd32(p+104u);
   if(acl_block){
+   uint32_t xattr_refs=0u;
    if(!block_allocated(f,acl_block)||block_is_filesystem_metadata(f,acl_block)||
-      !acl_xattr_header_valid(f,acl_block,type))return false;
+      !acl_xattr_header_valid(f,acl_block,type,&xattr_refs))return false;
    for(unsigned i=0u;i<12u;i++)if(out->block[i]==acl_block)return false;
    if((out->block[12]&&indirect_tree_contains_block(f,out->block[12],1u,acl_block))||
       (out->block[13]&&indirect_tree_contains_block(f,out->block[13],2u,acl_block))||
       (out->block[14]&&indirect_tree_contains_block(f,out->block[14],3u,acl_block))||
-      acl_block_aliases_other_inode(f,number,acl_block))return false;
+      !acl_block_ownership_valid(f,number,acl_block,xattr_refs))return false;
    ++allocated;
   }
   uint64_t sectors=allocated*(f->block_size/512u);
@@ -421,15 +422,17 @@ static bool acl_xattr_value_valid(const uint8_t*value,uint32_t size){
  }
  return pos==size&&(seen&11u)==11u&&((seen&4u)!=0u||(!have_previous_user&&!have_previous_group));
 }
-static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type){
+static bool acl_xattr_header_valid(const ddvm_ext2_fs*f,uint32_t block,uint16_t inode_type,uint32_t*refcount){
  uint8_t raw[4096];uint16_t value_start[256],value_end[256],name_pos[256];
  uint8_t name_len_seen[256],name_index_seen[256];
- uint32_t pos=32u,count=0u,terminator_end=0u;
- if(!f||!f->mounted||!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
- /* Accept one-owner, one-block xattrs; h_hash is defined data, not reserved. */
- if(rd32(raw)!=0xea020000u||rd32(raw+4u)!=1u||rd32(raw+8u)!=1u||
+ uint32_t pos=32u,count=0u,terminator_end=0u,refs;
+ if(!f||!f->mounted||!refcount||!ddvm_ext2_read_block(f,block,raw,sizeof(raw)))return false;
+ /* Shared blocks are valid when the on-disk reference count matches inode ownership. */
+ refs=rd32(raw+4u);
+ if(rd32(raw)!=0xea020000u||refs==0u||refs>1024u||rd32(raw+8u)!=1u||
     rd32(raw+16u)!=0u||rd32(raw+20u)!=0u||rd32(raw+24u)!=0u||
     rd32(raw+28u)!=0u)return false;
+ *refcount=refs;
  for(;;){
   uint8_t name_len,name_index;uint16_t value_offs;uint32_t value_block,value_size;
   uint64_t name_end,entry_end;
@@ -489,33 +492,34 @@ static bool block_is_filesystem_metadata(const ddvm_ext2_fs*f,uint32_t target){
  }
  return false;
 }
-static bool acl_block_aliases_other_inode(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target){
- uint8_t bitmap[4096],inode_block[4096];
+static bool acl_block_ownership_valid(const ddvm_ext2_fs*f,uint32_t owner,uint32_t target,uint32_t expected_refs){
+ uint8_t bitmap[4096],inode_block[4096];uint32_t refs=0u;
  for(uint32_t number=1u;number<=f->inode_count;number++){
   ddvm_ext2_group group;uint64_t byteoff;uint32_t group_index,bit,block,offset;
   const uint8_t*p;uint16_t mode;
-  if(number==owner)continue;
   group_index=(number-1u)/f->inodes_per_group;
   if(group_index>=f->group_count||!ddvm_ext2_read_group(f,group_index,&group)||
-     !ddvm_ext2_read_block(f,group.inode_bitmap,bitmap,sizeof(bitmap)))return true;
+     !ddvm_ext2_read_block(f,group.inode_bitmap,bitmap,sizeof(bitmap)))return false;
   bit=(number-1u)%f->inodes_per_group;
   if(!(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u))))continue;
   byteoff=(uint64_t)bit*f->inode_size;
   block=group.inode_table+(uint32_t)(byteoff/f->block_size);
   offset=(uint32_t)(byteoff%f->block_size);
   if(offset+f->inode_size>f->block_size||block>=f->block_count||
-     !ddvm_ext2_read_block(f,block,inode_block,sizeof(inode_block)))return true;
+     !ddvm_ext2_read_block(f,block,inode_block,sizeof(inode_block)))return false;
   p=inode_block+offset;mode=rd16(p);
+  if(rd32(p+104u)==target&&++refs>expected_refs)return false;
+  if(number==owner)continue;
   if((mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK&&
      rd32(p+28u)==0u&&rd32(p+4u)<=60u)continue;
   for(unsigned i=0u;i<12u;i++)
-   if(rd32(p+40u+i*4u)==target&&target!=0u)return true;
+   if(rd32(p+40u+i*4u)==target&&target!=0u)return false;
   for(unsigned i=12u;i<15u;i++){
    uint32_t root=rd32(p+40u+i*4u);
-   if(root&&indirect_tree_contains_block(f,root,i-11u,target))return true;
+   if(root&&indirect_tree_contains_block(f,root,i-11u,target))return false;
   }
  }
- return false;
+ return refs==expected_refs;
 }
 static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned depth,uint32_t*budget,uint64_t*allocated,uint32_t ancestors[3],unsigned level,const uint32_t direct[12],uint64_t logical_base,uint64_t file_blocks){
  uint8_t raw[4096];

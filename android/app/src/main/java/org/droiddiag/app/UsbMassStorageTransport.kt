@@ -237,7 +237,9 @@ internal class UsbMassStorageTransport private constructor(
         mbr[511] = 0xAA.toByte()
 
         writeSectors(0, 1, mbr)
-        writeSectors(partitionStart + 2, 2, makeSuperblock(0))
+        val primaryBlock = ByteArray(blockSize)
+        makeSuperblock(0).copyInto(primaryBlock, 1024)
+        writeSectors(partitionStart, sectorsPerBlock, primaryBlock)
         writeSectors(partitionStart + sectorsPerBlock, descriptorBlocks * sectorsPerBlock, descriptorTable)
 
         val inodeTableBlocks = (inodesPerGroup * inodeSize + blockSize - 1) / blockSize

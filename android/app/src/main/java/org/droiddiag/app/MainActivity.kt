@@ -100,7 +100,7 @@ class MainActivity : Activity() {
         commandInput = EditText(this).apply {
             hint = "Enter a guest shell command"
             inputType = InputType.TYPE_CLASS_TEXT
-            singleLine = true
+            setSingleLine(true)
         }
         content.addView(commandInput)
         content.addView(actionButton("Send to guest") { sendGuestInput() })

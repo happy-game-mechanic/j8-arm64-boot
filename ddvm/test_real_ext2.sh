@@ -44,3 +44,43 @@ for block_size in 1024 2048 4096; do
     "$root/test_ext2_image" "$image" "$block_size" --grow
     e2fsck -fn "$image" >/dev/null
 done
+
+# Multi-group allocation: constrained inode groups force a new inode beyond
+# group zero. All block sizes use four block groups and e2fsck checks both sides.
+for block_size in 1024 2048 4096; do
+    image="$work/multi-create-${block_size}.img"
+    truncate -s "$((32768 * block_size))" "$image"
+    mke2fs -q -t ext2 -F -b "$block_size" -g 8192 -N 128 -I 128 \
+        -O none,filetype,sparse_super "$image"
+    debugfs -w -R "mkdir /docs" "$image" >/dev/null 2>&1
+    debugfs -w -R "mkdir /docs/nested" "$image" >/dev/null 2>&1
+    debugfs -w -R "write $payload /docs/nested/hello.txt" "$image" >/dev/null 2>&1
+    blockfill="$work/blockfill-${block_size}.bin"
+    truncate -s "$((9000 * block_size))" "$blockfill"
+    debugfs -w -R "write $blockfill /docs/blockfill" "$image" >/dev/null 2>&1
+    for n in $(seq 1 20); do
+        debugfs -w -R "write /dev/null /docs/nested/fill-$n" "$image" >/dev/null 2>&1
+    done
+    e2fsck -fn "$image" >/dev/null
+    "$root/test_ext2_image" "$image" "$block_size" --multi-create
+    e2fsck -fn "$image" >/dev/null
+done
+
+for block_size in 1024 2048 4096; do
+    image="$work/multi-grow-${block_size}.img"
+    truncate -s "$((32768 * block_size))" "$image"
+    mke2fs -q -t ext2 -F -b "$block_size" -g 8192 -N 128 -I 128 \
+        -O none,filetype,sparse_super "$image"
+    debugfs -w -R "mkdir /docs" "$image" >/dev/null 2>&1
+    debugfs -w -R "mkdir /docs/nested" "$image" >/dev/null 2>&1
+    debugfs -w -R "write $payload /docs/nested/hello.txt" "$image" >/dev/null 2>&1
+    blockfill="$work/blockfill-${block_size}.bin"
+    truncate -s "$((9000 * block_size))" "$blockfill"
+    debugfs -w -R "write $blockfill /docs/blockfill" "$image" >/dev/null 2>&1
+    for n in $(seq 1 20); do
+        debugfs -w -R "write /dev/null /docs/nested/fill-$n" "$image" >/dev/null 2>&1
+    done
+    e2fsck -fn "$image" >/dev/null
+    "$root/test_ext2_image" "$image" "$block_size" --multi-grow
+    e2fsck -fn "$image" >/dev/null
+done

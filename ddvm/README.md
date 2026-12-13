@@ -560,3 +560,23 @@ regular-file contents; directories already larger than one block, indirect
 directory blocks, multi-group allocation, and physical-device writes are rejected.
 Real 1/2/4 KiB image tests fill a directory with long names, trigger growth, verify
 the new path and inode accounting, and run e2fsck before and after the write.
+
+
+## W4: multi-group inode and block allocation
+
+Regular-file creation and directory growth now locate free inodes and data blocks
+using each block group's own inode/block bitmap and inode table. The parent
+directory inode is updated through its owning group's inode table; the new file
+inode is written through the selected inode group's table. Each affected group
+descriptor receives its own free-inode or free-block counter update, while the
+superblock totals are decremented once for the complete operation. Group-relative
+bitmap indexes and physical block numbers are kept distinct.
+
+The operation retains the W2/W3 limits: one-block parent directories, at most
+one block of initial file contents, and growth from one to two direct directory
+blocks. Multi-group real-image tests use four block groups and constrained inode
+groups to force inode allocation beyond group zero; a large allocated file fills
+its first block group so new file and directory data blocks must come from a later
+group. 1/2/4 KiB tests run e2fsck before and after both file creation and directory
+growth. Physical-device writes,
+directory growth beyond two blocks, and indirect file allocation remain unsupported.

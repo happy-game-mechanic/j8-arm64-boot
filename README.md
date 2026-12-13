@@ -1,22 +1,46 @@
-# j8-arm64-boot
-Experimental ARM64 bare-metal bootloader and minimal OS for the Samsung Galaxy J8 (SM-J810GF, Qualcomm Snapdragon 450). Starting with a 64-bit Hello World prototype, then developing hardware initialization, USB storage support, and a simple reboot interface.
+# DroidDiag Bare-Metal Diagnostics USB
 
+**Application:** DroidDiag VM  
+**Icon/name:** DDVM  
+**Active branch:** `feature/ddvm-arm32-core`  
+**Initial target:** ARM32
 
-## M83 — ext2 double-indirect cross-branch data-pointer integrity
+## Current core
 
-The read-only ext2 inode validator rejects duplicate data-block references when they appear in separate leaf blocks of a double-indirect tree. Sparse entries and distinct allocated data blocks remain valid. Regression coverage exercises both the rejected alias and a valid non-aliased control image.
+The ARM32 bare-metal core starts through the raw ARM32 entry point, initializes its stack and BSS, receives the ARM32 boot handoff values, and runs the core entry function.
 
+## Build
 
-## M84 — ext2 triple-indirect cross-branch data-pointer integrity
+The default build produces the flat binary:
 
-The read-only ext2 inode validator rejects duplicate data-block references when they occur in separate middle branches of a triple-indirect tree. Distinct allocated data blocks across those branches remain valid. Regression coverage exercises both the rejected alias and a valid non-aliased control image.
+```sh
+make
+```
 
+Output:
 
-## M85 — ext2 direct-to-indirect data-block alias validation
+```
+build/DroidDiag.bin
+```
 
-The read-only ext2 inode validator rejects a data block referenced both by a direct inode pointer and by an indirect leaf. Distinct allocated indirect data blocks remain valid. Regression coverage includes the rejected alias and a valid control image.
+The ELF file is retained as a link/debug intermediate. The USB payload is the flat `.bin` file, not the ELF.
 
+## Validation
 
-## M86 — ext2 indirect-tree data-block alias validation
+```sh
+make raw32
+```
 
-The read-only inode validator compares data-block references across the single-, double-, and triple-indirect trees, rejecting aliases between distinct top-level trees. Regression coverage verifies a double/triple cross-tree alias is rejected while distinct allocated data blocks are accepted.
+The CI workflow checks the ELF entry address, verifies that the binary is non-empty and has no ELF header, then executes the raw ARM32 payload in QEMU.
+
+## Product direction
+
+- ARM32 is the first and only active target in this branch.
+- DDVM is responsible for automatic USB-device detection and initialization; there is no file-picker workflow.
+- USB preparation/formatting and the boot handoff are separate from building `DroidDiag.bin`.
+- The intended USB workflow must not assume that copying a flat binary to a formatted filesystem makes the device bootable. A compatible boot stage must load the payload at its linked address and transfer control to it.
+- The immediate core remains a small diagnostics payload. Do not reintroduce unrelated desktop/guest-OS, Ventoy, or historical filesystem milestone plans.
+
+## Branch policy
+
+Keep this work on `feature/ddvm-arm32-core`. Do not merge it into `trunk` without explicit approval.

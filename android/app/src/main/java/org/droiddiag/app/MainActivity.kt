@@ -12,8 +12,6 @@ import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
-import android.os.Environment
-import android.os.storage.StorageManager
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -430,8 +428,6 @@ class MainActivity : Activity() {
         usbLabel.text = "Reading USB device identity and sector capacity…"
         Thread({
             val result = runCatching {
-                if (hasMountedRemovableVolume())
-                    throw IOException("Android still has removable storage mounted. Safely eject/unmount it in Android, then refresh DDVM before raw access.")
                 UsbMassStorageTransport.open(manager, device).use { it.inspect() }
             }
             runOnUiThread {
@@ -458,15 +454,6 @@ class MainActivity : Activity() {
                 }
             }
         }, "DDVM-USB-Probe").start()
-    }
-
-    private fun hasMountedRemovableVolume(): Boolean {
-        val storage = getSystemService(Context.STORAGE_SERVICE) as? StorageManager ?: return true
-        return storage.storageVolumes.any { volume ->
-            volume.isRemovable &&
-                (volume.state == Environment.MEDIA_MOUNTED ||
-                    volume.state == Environment.MEDIA_MOUNTED_READ_ONLY)
-        }
     }
 
     private fun confirmFormatUsb() {
@@ -507,8 +494,6 @@ class MainActivity : Activity() {
                 if (current.deviceId != device.deviceId ||
                     current.vendorId != device.vendorId || current.productId != device.productId)
                     throw IOException("USB identity changed after confirmation")
-                if (hasMountedRemovableVolume())
-                    throw IOException("Android mounted removable storage again. No raw writes were attempted.")
                 UsbMassStorageTransport.open(manager, current).use { transport ->
                     val actual = transport.inspect()
                     if (actual.blockCount != expected.blockCount ||

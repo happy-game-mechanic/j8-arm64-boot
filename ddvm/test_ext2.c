@@ -1420,6 +1420,30 @@ static void path_component_semantics_tests(void){
  assert(!ddvm_ext2_lookup(&fs,"/sub/rel/.",&ino));
 }
 
+static void writable_existing_file_tests(void){
+ uint8_t disk[256u*1024u],before[256u*1024u],verify[32];
+ ddvm_block_device dev;ddvm_ext2_fs fs;size_t written=99u;uint32_t inode=0u;
+ tree_make(disk,sizeof disk);memcpy(before,disk,sizeof disk);
+ assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
+ assert(ddvm_ext2_mount(&fs,&dev));
+ assert(ddvm_ext2_lookup(&fs,"/sub/big",&inode)&&inode==5u);
+ assert(ddvm_ext2_write_file(&fs,inode,1020u,"abcdefghijklmnop",16u,&written));
+ assert(written==16u);
+ memset(verify,0,sizeof verify);
+ assert(ddvm_ext2_read_path(&fs,"/sub/big",1016u,verify,sizeof verify,&written));
+ assert(written==32u);
+ for(size_t i=0u;i<4u;i++)assert(verify[i]=='A');
+ assert(memcmp(verify+4u,"abcdefghijklmnop",16u)==0);
+ for(size_t i=20u;i<32u;i++)assert(verify[i]=='B');
+ /* Only the two existing data blocks may change; metadata stays byte-identical. */
+ assert(memcmp(disk,before,9u*1024u)==0);
+ assert(memcmp(disk+11u*1024u,before+11u*1024u,sizeof disk-11u*1024u)==0);
+ written=77u;assert(!ddvm_ext2_write_file(&fs,inode,1499u,"xx",2u,&written)&&written==0u);
+ written=77u;assert(!ddvm_ext2_write_file(&fs,3u,0u,"x",1u,&written)&&written==0u);
+ written=77u;assert(!ddvm_ext2_write_file(&fs,inode,0u,NULL,1u,&written)&&written==0u);
+ assert(ddvm_ext2_write_file(&fs,inode,1500u,NULL,0u,&written)&&written==0u);
+}
+
 int main(void){
  uint8_t disk[256u*1024u],buf[4096];ddvm_block_device d;ddvm_ext2_fs f;ddvm_ext2_group g;
  const uint32_t sizes[]={1024u,2048u,4096u};
@@ -1461,5 +1485,5 @@ int main(void){
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
  symlink_edge_tests();path_component_semantics_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();bitmap_accounting_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();feature_mask_matrix_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_shared_block_ownership_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();inode_block_map_eof_tests();indirect_pointer_cycle_tests();
- puts("DDVM ext2 inode, directory, path, symlink and file-read tests: PASS");return 0;
+ puts("DDVM ext2 inode, directory, path, symlink, file-read and bounded file-write tests: PASS");return 0;
 }

@@ -12,7 +12,7 @@
 #define DDVM_EXT2_MODE_SYMLINK 0120000u
 typedef struct { uint32_t block_bitmap,inode_bitmap,inode_table; uint16_t free_blocks_count,free_inodes_count,used_dirs_count; } ddvm_ext2_group;
 typedef struct {
- const ddvm_block_device *device;
+ ddvm_block_device *device;
  uint32_t inode_count,block_count,reserved_blocks_count,free_blocks_count,free_inodes_count;
  uint32_t first_data_block,blocks_per_group,inodes_per_group,group_count,block_size;
  uint16_t inode_size;
@@ -24,11 +24,12 @@ typedef struct {
  uint32_t size,blocks_512;
  uint32_t block[15];
 } ddvm_ext2_inode;
-bool ddvm_ext2_mount(ddvm_ext2_fs *,const ddvm_block_device *);
+bool ddvm_ext2_mount(ddvm_ext2_fs *,ddvm_block_device *);
 bool ddvm_ext2_read_block(const ddvm_ext2_fs *,uint32_t,void *,size_t);
 bool ddvm_ext2_read_group(const ddvm_ext2_fs *,uint32_t,ddvm_ext2_group *);
 bool ddvm_ext2_read_inode(const ddvm_ext2_fs *,uint32_t,ddvm_ext2_inode *);
 bool ddvm_ext2_read_file(const ddvm_ext2_fs *,const ddvm_ext2_inode *,uint32_t,void *,size_t,size_t *);
+bool ddvm_ext2_write_file(ddvm_ext2_fs *,uint32_t,uint32_t,const void *,size_t,size_t *);
 bool ddvm_ext2_lookup(const ddvm_ext2_fs *,const char *,uint32_t *);
 bool ddvm_ext2_read_path(const ddvm_ext2_fs *,const char *,uint32_t,void *,size_t,size_t *);
 bool ddvm_ext2_list_path(const ddvm_ext2_fs *,const char *,char *,size_t,size_t *);

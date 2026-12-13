@@ -163,7 +163,7 @@ static bool group_metadata_allocated(const ddvm_ext2_fs*f,uint32_t group,const d
  }
  return true;
 }
-bool ddvm_ext2_mount(ddvm_ext2_fs*f,const ddvm_block_device*d){
+bool ddvm_ext2_mount(ddvm_ext2_fs*f,ddvm_block_device*d){
  uint8_t s[SB_SIZE];ddvm_ext2_fs c;uint32_t log,frag_log,rev,fragments_per_group;uint16_t reserved_gdt_blocks;uint64_t bg,ig,gtb,gtbl;
  if(!f||!d||!d->initialized||d->sector_count<4u||
  !ddvm_block_read(d,2u,2u,s)||rd16(s+56)!=DDVM_EXT2_SUPER_MAGIC)return false;
@@ -605,6 +605,43 @@ bool ddvm_ext2_read_file(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,uint32_t
  if(read_out)*read_out=total;
  return true;
 }
+bool ddvm_ext2_write_file(ddvm_ext2_fs*f,uint32_t inode_number,uint32_t offset,
+                            const void*input,size_t length,size_t*written_out){
+ ddvm_ext2_inode inode;const uint8_t*src=(const uint8_t*)input;
+ uint8_t block[4096];size_t done=0u;
+ if(written_out)*written_out=0u;
+ if(!f||!f->mounted||!f->device||(!input&&length)||length>UINT32_MAX||
+    !ddvm_ext2_read_inode(f,inode_number,&inode)||
+    (inode.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG||
+    offset>inode.size||length>(size_t)(inode.size-offset))return false;
+ if(length==0u)return true;
+ /* Preflight every target block before the first write: holes and invalid
+    mappings are rejected without partially modifying file contents. */
+ for(size_t pos=0u;pos<length;){
+  uint64_t at=(uint64_t)offset+pos;uint32_t logical=(uint32_t)(at/f->block_size),phys;
+  size_t take=f->block_size-(size_t)(at%f->block_size);
+  if(take>length-pos)take=length-pos;
+  if(!data_block(f,&inode,logical,&phys)||phys==0u||
+     (uint64_t)phys*(f->block_size/512u)+(f->block_size/512u)>f->device->sector_count)
+   return false;
+  pos+=take;
+ }
+ while(done<length){
+  uint64_t at=(uint64_t)offset+done;uint32_t logical=(uint32_t)(at/f->block_size),phys;
+  uint32_t within=(uint32_t)(at%f->block_size);
+  size_t take=f->block_size-within;if(take>length-done)take=length-done;
+  if(!data_block(f,&inode,logical,&phys)||
+     !ddvm_ext2_read_block(f,phys,block,sizeof(block)))return false;
+  memcpy(block+within,src+done,take);
+  uint32_t sectors=f->block_size/512u;
+  uint64_t first=(uint64_t)phys*sectors;
+  if(first>UINT32_MAX||!ddvm_block_write(f->device,(uint32_t)first,sectors,block))return false;
+  done+=take;
+ }
+ if(written_out)*written_out=done;
+ return true;
+}
+
 static bool dirent_validate(const ddvm_ext2_fs*f,const uint8_t*p,uint32_t remaining,uint32_t self,
                              uint32_t*child_out,uint8_t*name_len_out){
  uint32_t child=rd32(p);uint16_t rec=rd16(p+4);

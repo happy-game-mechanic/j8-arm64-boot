@@ -520,3 +520,15 @@ Mount validation now has a dedicated feature-mask regression matrix. It confirms
 ## E6: real ext2 image acceptance
 
 The CI acceptance target creates genuine ext2 filesystem images with `mke2fs` using 1 KiB, 2 KiB, and 4 KiB blocks, with enough groups to exercise multi-group metadata layouts where applicable. Each image contains nested directories and a 60,000-byte file. Before DDVM reads it, `e2fsck -fn` independently checks the image without modifying it. DDVM then mounts the image and verifies group descriptors, nested lookup, every payload byte, a read spanning the direct-to-single-indirect boundary, EOF behavior, missing-path rejection, and directory-read rejection. A before/after checksum proves the image remains unchanged. The CI workflow runs this target together with the ARM32 guest and core tests. E6 passes only when all three block-size images pass both the independent filesystem check and DDVM read-only acceptance.
+
+
+## W1: bounded writes to existing regular files
+
+The ext2 layer supports in-place data overwrites for an existing regular file when the
+entire requested byte range is already inside the file and every touched logical block
+maps to an allocated physical block. The operation preflights the complete range before
+writing, preserves bytes outside the requested range with block read-modify-write, and
+does not alter inode size, directory entries, allocation bitmaps, or filesystem counters.
+Directories, symlinks, sparse holes, out-of-range writes, and invalid mappings are rejected.
+The initial implementation is exercised only against caller-owned memory-backed block
+devices in tests; it does not enable physical-device formatting or host-storage writes.

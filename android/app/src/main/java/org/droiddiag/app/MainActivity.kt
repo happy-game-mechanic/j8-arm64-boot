@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private var usbReceiverRegistered = false
     private var lastUsbStatus = ""
     private var usbPermissionRequestPending = false
+    private var usbProbePending = false
     private var usbDevice: UsbDevice? = null
     private var usbDeviceInfo: UsbMassStorageTransport.DeviceInfo? = null
 
@@ -424,6 +425,8 @@ class MainActivity : Activity() {
             return
         }
 
+        if (usbProbePending) return
+        usbProbePending = true
         usbLabel.text = "Reading USB device identity and sector capacity…"
         Thread({
             val result = runCatching {
@@ -432,6 +435,7 @@ class MainActivity : Activity() {
                 UsbMassStorageTransport.open(manager, device).use { it.inspect() }
             }
             runOnUiThread {
+                usbProbePending = false
                 val stillConnected = manager.deviceList[device.deviceName]
                 if (stillConnected == null || stillConnected.deviceId != device.deviceId) {
                     usbDevice = null

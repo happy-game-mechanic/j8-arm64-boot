@@ -111,7 +111,7 @@ internal class UsbMassStorageTransport private constructor(
         val p = 446
         mbr[p] = 0
         mbr[p + 1] = 0xFE.toByte(); mbr[p + 2] = 0xFF.toByte(); mbr[p + 3] = 0xFF.toByte()
-        mbr[p + 4] = 0x0C
+        mbr[p + 4] = 0x0C.toByte()
         mbr[p + 5] = 0xFE.toByte(); mbr[p + 6] = 0xFF.toByte(); mbr[p + 7] = 0xFF.toByte()
         putU32LE(mbr, p + 8, start)
         putU32LE(mbr, p + 12, partitionSectors)
@@ -140,7 +140,7 @@ internal class UsbMassStorageTransport private constructor(
         putU16LE(boot, 48, 1)
         putU16LE(boot, 50, 6)
         boot[64] = 0x80.toByte()
-        boot[66] = 0x29
+        boot[66] = 0x29.toByte()
         putU32LE(boot, 67, 0x4444564DL)
         "DROIDDIAG  ".toByteArray(Charsets.US_ASCII).copyInto(boot, 71)
         "FAT32   ".toByteArray(Charsets.US_ASCII).copyInto(boot, 82)

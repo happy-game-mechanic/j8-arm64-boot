@@ -484,7 +484,7 @@ class MainActivity : Activity() {
                 "DEVICE: ${info.vendor} ${info.product}\n" +
                     "CAPACITY: ${info.capacityText}\n\n" +
                     "This will erase the partition table and all existing data on this USB device. " +
-                    "DDVM will create one MBR partition and a FAT32 filesystem. This cannot be undone.\n\n" +
+                    "DDVM will create one MBR partition containing ext2. This cannot be undone.\n\n" +
                     "This step does not install the ARM32 boot stage; the USB will not yet be bootable by DroidDiag."
             )
             .setNegativeButton("Cancel", null)
@@ -515,14 +515,14 @@ class MainActivity : Activity() {
                         actual.blockSize != expected.blockSize ||
                         actual.vendor != expected.vendor || actual.product != expected.product)
                         throw IOException("USB identity or capacity changed after confirmation")
-                    transport.formatFat32(actual)
+                    transport.formatExt2(actual)
                 }
             }
             runOnUiThread {
                 result.onSuccess {
-                    usbLabel.text = "USB formatted: MBR + FAT32 · ${expected.capacityText}. No bootloader installed yet."
-                    statusLabel.text = "USB preparation formatted successfully; boot-stage installation remains required."
-                    appendConsole("USB formatting completed: MBR partition and FAT32 filesystem created.")
+                    usbLabel.text = "USB formatted: MBR + ext2 · ${expected.capacityText}. No bootloader installed yet."
+                    statusLabel.text = "USB ext2 preparation completed; boot-stage installation remains required."
+                    appendConsole("USB formatting completed: MBR partition and ext2 filesystem created.")
                 }.onFailure { failure ->
                     statusLabel.text = "USB formatting failed"
                     usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."

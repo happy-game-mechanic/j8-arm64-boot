@@ -57,3 +57,26 @@ adapter, USB device, and Android USB-host stack. Some Android mass-storage
 devices may be managed by the system storage stack and may not appear as
 mass-storage interfaces through UsbManager; physical-device validation is
 required before selecting the next USB block-access design.
+
+
+## S2.2 — Read-only USB partition inspection
+
+The Android controller now offers an explicit **Inspect USB partitions (read-only)**
+action for a connected USB Mass Storage Bulk-Only Transport device. Android's
+USB permission dialog is requested before opening the device. The reader only
+claims the interface when it can do so without forcing ownership away from
+Android or another driver.
+
+The USB reader issues SCSI INQUIRY, READ CAPACITY(10), and READ(10) commands.
+It reads the first logical sector and, for a protective MBR, the primary GPT
+header and bounded partition-entry array. GPT primary-header and entry-array
+CRCs are checked before reporting entries. MBR primary partition ranges are
+checked against the reported device capacity.
+
+No SCSI write command is implemented. No filesystem is mounted, no USB data
+is attached to the DDVM guest, and no data is written to the USB device. The
+GPT backup header is not read in this inspection stage. The USB interface is
+released and the connection closed after success or failure. Devices using
+UAS, non-Bulk-Only transport, non-512-byte logical sectors, or an interface
+already owned by Android may be reported as unsupported/unavailable rather
+than forcibly claimed. Physical-device validation remains required.

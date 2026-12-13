@@ -244,13 +244,18 @@ internal class UsbMassStorageTransport private constructor(
         for (group in 0 until groupCount) {
             val layout = groups[group]
             val bitmap = ByteArray(blockSize)
-            for (bit in 0 until blockSize * 8) {
-                if (bit >= layout.validBlocks || bit < layout.allocatedBlocks)
-                    bitmap[bit / 8] = (bitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
-            }
+            val tailByte = layout.validBlocks / 8
+            val tailBits = layout.validBlocks % 8
+            val fillFrom = tailByte + if (tailBits == 0) 0 else 1
+            bitmap.fill(0xFF.toByte(), fillFrom, bitmap.size)
+            if (tailBits != 0) bitmap[tailByte] = (0xFF shl tailBits).toByte()
+            for (bit in 0 until layout.allocatedBlocks)
+                bitmap[bit / 8] = (bitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
+
             val inodeBitmap = ByteArray(blockSize)
-            for (bit in 0 until blockSize * 8) {
-                if ((group == 0 && bit < 10) || bit >= inodesPerGroup)
+            inodeBitmap.fill(0xFF.toByte(), inodesPerGroup / 8, inodeBitmap.size)
+            if (group == 0) {
+                for (bit in 0 until 10)
                     inodeBitmap[bit / 8] = (inodeBitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
             }
 

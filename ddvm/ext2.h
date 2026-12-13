@@ -30,6 +30,7 @@ bool ddvm_ext2_read_group(const ddvm_ext2_fs *,uint32_t,ddvm_ext2_group *);
 bool ddvm_ext2_read_inode(const ddvm_ext2_fs *,uint32_t,ddvm_ext2_inode *);
 bool ddvm_ext2_read_file(const ddvm_ext2_fs *,const ddvm_ext2_inode *,uint32_t,void *,size_t,size_t *);
 bool ddvm_ext2_write_file(ddvm_ext2_fs *,uint32_t,uint32_t,const void *,size_t,size_t *);
+bool ddvm_ext2_create_file(ddvm_ext2_fs *,const char *,const char *,uint16_t,const void *,size_t,uint32_t *);
 bool ddvm_ext2_lookup(const ddvm_ext2_fs *,const char *,uint32_t *);
 bool ddvm_ext2_read_path(const ddvm_ext2_fs *,const char *,uint32_t,void *,size_t,size_t *);
 bool ddvm_ext2_list_path(const ddvm_ext2_fs *,const char *,char *,size_t,size_t *);

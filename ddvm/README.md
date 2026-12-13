@@ -532,3 +532,17 @@ does not alter inode size, directory entries, allocation bitmaps, or filesystem 
 Directories, symlinks, sparse holes, out-of-range writes, and invalid mappings are rejected.
 The initial implementation is exercised only against caller-owned memory-backed block
 devices in tests; it does not enable physical-device formatting or host-storage writes.
+
+
+## W2: create regular files in existing directories
+
+The ext2 layer can create a regular file with initial contents in an existing
+single-group filesystem when the parent directory occupies exactly one data block
+and already contains a reusable deleted entry or sufficient record slack. The
+initial implementation allocates one inode and, for nonempty files, one data block;
+it updates both bitmaps and the group/superblock free counters. Files are limited
+to one filesystem block. Duplicate names, unsupported directory layouts, exhausted
+allocation, and requests outside these bounds are rejected. Directory growth,
+multi-group allocation, indirect file data, and physical-device storage are not
+supported by this milestone. CI validates memory-backed synthetic cases and
+independent e2fsck -fn checks before and after creation on real 1/2/4 KiB images.

@@ -14,7 +14,9 @@ static uint64_t checksum(const uint8_t *p, size_t n) {
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 3);
+    assert(argc == 3 || argc == 4);
+    const int create_mode = argc == 4 && strcmp(argv[3], "--create") == 0;
+    assert(argc == 3 || create_mode);
     FILE *input = fopen(argv[1], "rb");
     assert(input != NULL);
     assert(fseek(input, 0, SEEK_END) == 0);
@@ -35,7 +37,8 @@ int main(int argc, char **argv) {
     memset(&fs, 0, sizeof(fs));
     assert(ddvm_ext2_mount(&fs, &device));
     assert(fs.block_size == block_size);
-    if (block_size < 4096u) assert(fs.group_count >= 2u);
+    if (create_mode) assert(fs.group_count == 1u);
+    else if (block_size < 4096u) assert(fs.group_count >= 2u);
     else assert(fs.group_count >= 1u);
     for (uint32_t group = 0u; group < fs.group_count; ++group) {
         ddvm_ext2_group descriptor;
@@ -63,10 +66,29 @@ int main(int argc, char **argv) {
     assert(!ddvm_ext2_lookup(&fs, "/docs/nested/missing", &inode));
     assert(!ddvm_ext2_read_path(&fs, "/docs/nested", 0u,
                                 boundary, sizeof(boundary), &count));
-    assert(checksum(image, image_size) == before);
-
-    printf("mke2fs ext2 image (%u-byte blocks, %u groups): PASS; image unchanged\n",
-           fs.block_size, fs.group_count);
+    if (create_mode) {
+        static const char created[] = "DDVM ext2 create acceptance";
+        uint32_t created_inode = 0u;
+        assert(fs.group_count == 1u);
+        assert(ddvm_ext2_create_file(&fs, "/docs/nested", "ddvm-created.bin",
+                                     0640u, created, sizeof(created) - 1u,
+                                     &created_inode));
+        uint8_t verify[sizeof(created)];
+        assert(ddvm_ext2_read_path(&fs, "/docs/nested/ddvm-created.bin", 0u,
+                                   verify, sizeof(verify), &count));
+        assert(count == sizeof(created) - 1u);
+        assert(memcmp(verify, created, count) == 0);
+        FILE *output = fopen(argv[1], "wb");
+        assert(output != NULL);
+        assert(fwrite(image, 1u, image_size, output) == image_size);
+        assert(fclose(output) == 0);
+        printf("mke2fs ext2 create (%u-byte blocks, %u groups): PASS; image updated in test workspace\n",
+               fs.block_size, fs.group_count);
+    } else {
+        assert(checksum(image, image_size) == before);
+        printf("mke2fs ext2 image (%u-byte blocks, %u groups): PASS; image unchanged\n",
+               fs.block_size, fs.group_count);
+    }
     free(image);
     return 0;
 }

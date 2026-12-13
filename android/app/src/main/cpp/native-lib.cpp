@@ -71,7 +71,7 @@ std::string stop_reason_text(const ddvm_machine &machine) {
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_droiddiag_app_MainActivity_nativeVersion(JNIEnv *env, jobject) {
-    return env->NewStringUTF("DroidDiag DDVM ARM32 engine 0.2.0");
+    return env->NewStringUTF("DDVM ARM32 engine 0.2.0");
 }
 
 extern "C" JNIEXPORT jstring JNICALL

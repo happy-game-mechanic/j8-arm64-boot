@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildScreen()
         statusLabel.text = "DDVM ready · select an ARM32 guest ELF"
-        consoleLabel.text = "DroidDiag console\n${nativeVersion()}\nSelect a guest ELF to begin.\n"
+        consoleLabel.text = "DDVM console\n${nativeVersion()}\nSelect a guest ELF to begin.\n"
     }
 
     private fun buildScreen() {
@@ -85,7 +85,7 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 24)
         }
         content.addView(TextView(this).apply {
-            text = "DroidDiag"
+            text = "DDVM"
             textSize = 28f
             setTextColor(0xff172554.toInt())
         })
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
                 }
                 executionRequested = false
             }
-        }, "DroidDiag-DDVM").apply { start() }
+        }, "DDVM-ARM32").apply { start() }
     }
 
     private fun stopExecution() {

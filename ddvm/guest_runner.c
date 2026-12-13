@@ -27,10 +27,11 @@ static size_t run_guest_commands(ddvm_machine *m,const char *input,uint64_t limi
    return off;
   } ++steps;
  }
- if(m->running) {
+ if(m->running || m->stop_reason!=DDVM_STOP_GUEST_EXIT) {
   guest_capture *capture=(guest_capture *)m->guest_io_context;
-  fprintf(stderr,"DDVM guest command timeout: consumed=%zu/%zu pc=%08x steps=%llu\\n",
-          off,len,m->cpu.r[15],(unsigned long long)steps);
+  fprintf(stderr,"DDVM guest run incomplete: running=%u stop=%u consumed=%zu/%zu pc=%08x exception=%u exception_pc=%08x steps=%llu\\n",
+          m->running?1u:0u,(unsigned)m->stop_reason,off,len,m->cpu.r[15],
+          (unsigned)m->last_exception,m->last_exception_address,(unsigned long long)steps);
   if(capture && capture->length) fprintf(stderr,"guest output so far (%zu bytes):\\n%.*s\\n",
           capture->length,(int)capture->length,capture->bytes);
  }

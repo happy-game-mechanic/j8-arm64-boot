@@ -1,12 +1,11 @@
 package org.droiddiag.app
 
+import android.Manifest
 import android.app.Activity
-import android.app.PendingIntent
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.hardware.usb.UsbConstants
-import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
@@ -21,7 +20,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.util.Locale
 
 class MainActivity : Activity() {
     companion object {
@@ -29,7 +27,7 @@ class MainActivity : Activity() {
         private const val MAX_ELF_BYTES = 32 * 1024 * 1024
         private const val MAX_DISK_BYTES = 64 * 1024 * 1024
         private const val RUN_SLICE = 50_000L
-        private const val ACTION_USB_PERMISSION = "org.droiddiag.app.USB_PERMISSION"
+        private const val USB_READ_PERMISSION_REQUEST = 1003
     }
 
     private external fun nativeVersion(): String
@@ -60,6 +58,8 @@ class MainActivity : Activity() {
     private val diskPicker = 1002
     private var usbReceiverRegistered = false
     private var lastUsbStatus = ""
+    private var usbPermissionRequestPending = false
+    private var usbPermissionDenied = false
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -68,14 +68,6 @@ class MainActivity : Activity() {
                     refreshUsbStatus("USB device attached", true)
                 UsbManager.ACTION_USB_DEVICE_DETACHED ->
                     refreshUsbStatus("USB device detached", true)
-                ACTION_USB_PERMISSION -> {
-                    val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) {
-                        inspectUsbDevice(device)
-                    } else {
-                        usbLabel.text = "USB inspection cancelled · no device data was read"
-                    }
-                }
             }
         }
     }
@@ -124,7 +116,7 @@ class MainActivity : Activity() {
             setPadding(0, 16, 0, 0)
         }
         content.addView(usbLabel)
-        content.addView(actionButton("Inspect USB partitions (read-only)") { requestUsbInspection() })
+        content.addView(actionButton("Refresh mounted USB storage (read-only)") { refreshUsbStatus("Manual USB storage refresh", true) })
         content.addView(TextView(this).apply {
             text = "VM controls"
             textSize = 18f
@@ -364,82 +356,61 @@ class MainActivity : Activity() {
         launchExecution()
     }
 
-    private fun requestUsbInspection() {
-        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
-        if (manager == null) { usbLabel.text = "USB host service is unavailable."; return }
-        val device = manager.deviceList.values.firstOrNull { candidate ->
-            (0 until candidate.interfaceCount).any { index ->
-                val intf = candidate.getInterface(index)
-                intf.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE &&
-                    intf.interfaceSubclass == 0x06 && intf.interfaceProtocol == 0x50
-            }
-        }
-        if (device == null) { usbLabel.text = "No USB Mass Storage Bulk-Only device is available."; return }
-        if (manager.hasPermission(device)) { inspectUsbDevice(device); return }
-        val permissionIntent = PendingIntent.getBroadcast(this, 0,
-            Intent(ACTION_USB_PERMISSION).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0))
-        usbLabel.text = "Waiting for Android USB permission…"
-        manager.requestPermission(device, permissionIntent)
-    }
-
-    private fun inspectUsbDevice(device: UsbDevice) {
-        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
-        usbLabel.text = "USB permission granted · reading partition metadata (read-only)…"
-        Thread({
-            val result = runCatching { UsbMassStorageReader.inspect(manager, device) }
-            runOnUiThread {
-                if (result.isSuccess) {
-                    usbLabel.text = result.getOrThrow() + "\nRead-only inspection complete. No sectors were written."
-                    appendConsole("USB read-only inspection:\n" + usbLabel.text)
-                } else {
-                    val message = result.exceptionOrNull()?.message ?: "unknown USB inspection error"
-                    usbLabel.text = "USB inspection unavailable: $message\nNo write operation was issued."
-                    appendConsole("USB inspection: $message")
-                }
-            }
-        }, "DroidDiag-USB-ReadOnly").start()
-    }
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
-        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
-        val status = when {
-            !packageManager.hasSystemFeature("android.hardware.usb.host") ->
-                "USB host mode is not supported by this Android device."
-            manager == null -> "USB host service is unavailable."
-            else -> {
-                val devices = manager.deviceList.values.toList()
-                if (devices.isEmpty()) {
-                    "No USB host devices currently detected. Check the OTG connection."
-                } else {
-                    val massStorage = devices.mapNotNull { device ->
-                        val count = (0 until device.interfaceCount)
-                            .map { device.getInterface(it) }
-                            .count { it.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
-                        if (count == 0) null else formatUsbDevice(device, count)
-                    }
-                    if (massStorage.isEmpty()) {
-                        "Detected ${devices.size} USB device(s), but no mass-storage interface."
-                    } else {
-                        "Detected ${massStorage.size} USB mass-storage device(s):\n" +
-                            massStorage.joinToString("\n") +
-                            "\nRead-only detection only; no USB data has been read or changed."
-                    }
-                }
+        val usbManager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        val massStorageConnected = usbManager?.deviceList?.values?.any { device ->
+            (0 until device.interfaceCount).any { index ->
+                device.getInterface(index).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE
             }
+        } == true
+        if (!massStorageConnected) {
+            usbLabel.text = "No USB mass-storage device currently detected."
+            return
         }
-        usbLabel.text = status
-        if (logChange && (status != lastUsbStatus || event != null)) {
-            appendConsole((event?.let { "$it. " } ?: "") + status)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (usbPermissionDenied) {
+                usbLabel.text = "USB device detected, but Android external-storage read permission is not granted."
+            } else if (!usbPermissionRequestPending) {
+                usbPermissionRequestPending = true
+                usbLabel.text = "USB device detected. Requesting Android read-only external-storage permission…"
+                requestPermissions(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), USB_READ_PERMISSION_REQUEST)
+            }
+            return
         }
-        lastUsbStatus = status
+        usbLabel.text = "Checking Android-mounted removable storage (read-only)…"
+        Thread({
+            val result = runCatching { UsbVolumeDiscovery.inspect(this) }
+            runOnUiThread {
+                val status = result.getOrElse {
+                    "USB storage discovery unavailable: ${it.message ?: "unknown error"}"
+                }
+                usbLabel.text = status
+                if (logChange && (status != lastUsbStatus || event != null)) {
+                    appendConsole((event?.let { "$it. " } ?: "") + status)
+                }
+                lastUsbStatus = status
+            }
+        }, "DroidDiag-USB-Volumes").start()
     }
 
-    private fun formatUsbDevice(device: UsbDevice, storageInterfaceCount: Int): String {
-        val vendor = String.format(Locale.US, "%04X", device.vendorId)
-        val product = String.format(Locale.US, "%04X", device.productId)
-        val name = device.productName?.takeIf { it.isNotBlank() } ?: "USB mass-storage device"
-        return "$name · VID:PID $vendor:$product · $storageInterfaceCount storage interface(s)"
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == USB_READ_PERMISSION_REQUEST) {
+            usbPermissionRequestPending = false
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                usbPermissionDenied = false
+                refreshUsbStatus("Android storage read permission granted", true)
+            } else {
+                usbPermissionDenied = true
+                usbLabel.text = "USB device detected, but Android storage read permission was denied. No storage data was accessed."
+            }
+        }
     }
 
     override fun onStart() {
@@ -448,7 +419,6 @@ class MainActivity : Activity() {
             val filter = android.content.IntentFilter().apply {
                 addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
                 addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-                addAction(ACTION_USB_PERMISSION)
             }
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             else registerReceiver(usbReceiver, filter)

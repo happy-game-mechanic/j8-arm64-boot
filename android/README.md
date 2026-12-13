@@ -39,44 +39,27 @@ The Android controller can attach an optional disk image selected through the St
 Guest block writes affect only the in-memory copy. The selected source document is never opened for writing, and changes are discarded when the engine is destroyed or the app process ends. Persistent export, USB access, and formatting are not part of S1.
 
 
-## S2 — Read-only USB device detection
+## S2 — Android-managed read-only USB storage discovery
 
-The Android controller automatically enumerates USB host devices when the app
-starts/resumes and refreshes its status on USB attach/detach broadcasts. It
-identifies USB interfaces reporting the USB mass-storage class and displays
-available product and vendor/product identifiers.
+USB attachment continues to be detected through Android USB-host descriptors.
+For storage inspection, the controller now uses Android's mounted removable
+volume API instead of trying to claim the USB Mass Storage interface.
 
-This stage performs descriptor/interface discovery only. It does not request
-USB-device permission, claim an interface, issue SCSI commands, read sectors,
-mount partitions, attach USB storage to DDVM, or write to the device. The
-existing SAF disk-image picker remains a separate S1 image-import path.
+The app requests Android's read-only external-storage permission when a USB
+mass-storage device is detected. It then enumerates removable StorageVolume
+objects and inspects the mounted volume directory where Android exposes a
+public filesystem path. On API 29, the path is matched only from Android-
+provided app-specific external-files paths and the reported volume UUID; the
+app does not guess device paths.
 
-USB host support is declared optional so the APK remains installable on devices
-without USB host capability. Actual detection depends on the handset, OTG
-adapter, USB device, and Android USB-host stack. Some Android mass-storage
-devices may be managed by the system storage stack and may not appear as
-mass-storage interfaces through UsbManager; physical-device validation is
-required before selecting the next USB block-access design.
+Inspection is bounded to directory names: up to 512 root entries and up to 128
+entries in selected EFI/boot/Ventoy directories. It looks for names that may
+indicate Ventoy, EFI boot files, boot directories, or ISO images. It does not
+open file contents, mount partitions itself, claim USB interfaces, issue SCSI
+commands, attach the USB to DDVM, or write to the device.
 
-
-## S2.2 — Read-only USB partition inspection
-
-The Android controller now offers an explicit **Inspect USB partitions (read-only)**
-action for a connected USB Mass Storage Bulk-Only Transport device. Android's
-USB permission dialog is requested before opening the device. The reader only
-claims the interface when it can do so without forcing ownership away from
-Android or another driver.
-
-The USB reader issues SCSI INQUIRY, READ CAPACITY(10), and READ(10) commands.
-It reads the first logical sector and, for a protective MBR, the primary GPT
-header and bounded partition-entry array. GPT primary-header and entry-array
-CRCs are checked before reporting entries. MBR primary partition ranges are
-checked against the reported device capacity.
-
-No SCSI write command is implemented. No filesystem is mounted, no USB data
-is attached to the DDVM guest, and no data is written to the USB device. The
-GPT backup header is not read in this inspection stage. The USB interface is
-released and the connection closed after success or failure. Devices using
-UAS, non-Bulk-Only transport, non-512-byte logical sectors, or an interface
-already owned by Android may be reported as unsupported/unavailable rather
-than forcibly claimed. Physical-device validation remains required.
+This is filesystem-level discovery, not raw MBR/GPT inspection. Android may
+deny access to the mounted volume root, and some Android versions or device
+configurations may expose only app-specific paths. In that case the app reports
+the limitation rather than bypassing Android's storage controls. Direct raw
+sector access remains out of scope. Physical handset validation is required.

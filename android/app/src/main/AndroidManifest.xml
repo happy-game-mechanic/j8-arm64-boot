@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
-    <application android:allowBackup="false" android:label="DroidDiag"
+    <application android:requestLegacyExternalStorage="true" android:allowBackup="false" android:label="DroidDiag"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:configChanges="orientation|screenSize"
             android:exported="true">

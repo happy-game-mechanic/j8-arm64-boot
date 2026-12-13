@@ -1,5 +1,213 @@
 #include <jni.h>
+#include "machine.h"
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <string>
+#include <vector>
+
+namespace {
+constexpr uint32_t kRamBase = 0x00001000u;
+constexpr size_t kRamSize = 8u * 1024u * 1024u;
+constexpr uint32_t kTimerBase = 0x10000000u;
+constexpr uint32_t kIrqControllerBase = 0x10000100u;
+constexpr uint32_t kUartBase = 0x10000200u;
+constexpr size_t kMaxElfSize = 32u * 1024u * 1024u;
+constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
+constexpr uint64_t kMaxSliceInstructions = 250000u;
+
+struct Engine {
+    std::vector<uint8_t> ram;
+    ddvm_machine machine{};
+    std::string output;
+    bool initialized = false;
+};
+
+std::mutex g_mutex;
+std::unique_ptr<Engine> g_engine;
+
+bool capture_guest_output(void *context, uint32_t fd,
+                          const uint8_t *data, size_t length) {
+    auto *engine = static_cast<Engine *>(context);
+    const size_t prefix = fd == 2u ? 9u : 0u;
+    if (!engine || (!data && length != 0u) ||
+        prefix + length > kMaxBufferedOutput - engine->output.size())
+        return false;
+    try {
+        if (prefix != 0u) engine->output.append("[stderr] ");
+        if (length != 0u)
+            engine->output.append(reinterpret_cast<const char *>(data), length);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+jstring java_string(JNIEnv *env, const std::string &value) {
+    return env->NewStringUTF(value.c_str());
+}
+
+std::string stop_reason_text(const ddvm_machine &machine) {
+    switch (machine.stop_reason) {
+    case DDVM_STOP_NONE: return "running";
+    case DDVM_STOP_GUEST_EXIT:
+        return "Guest exited (status " + std::to_string(machine.exit_status) + ")";
+    case DDVM_STOP_INSTRUCTION_LIMIT: return "Instruction limit reached";
+    case DDVM_STOP_GUEST_FAULT:
+        return "Guest fault at address " + std::to_string(machine.last_exception_address);
+    case DDVM_STOP_BAD_SYSCALL: return "Guest requested an unsupported system call";
+    case DDVM_STOP_HOST_IO_ERROR: return "Guest output buffer limit exceeded";
+    case DDVM_STOP_REQUESTED: return "Stopped by user";
+    }
+    return "Unknown DDVM state";
+}
+} // namespace
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_droiddiag_app_MainActivity_nativeVersion(JNIEnv *env, jobject) {
-    return env->NewStringUTF("DroidDiag native bridge 0.1.0");
+    return env->NewStringUTF("DroidDiag DDVM ARM32 engine 0.2.0");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
+                                                  jbyteArray elf_array) {
+    if (!elf_array) return env->NewStringUTF("No guest ELF was supplied");
+    const jsize length = env->GetArrayLength(elf_array);
+    if (length < 52 || static_cast<size_t>(length) > kMaxElfSize)
+        return env->NewStringUTF("Guest ELF size is outside the supported range");
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_engine.reset();
+    auto engine = std::unique_ptr<Engine>(new (std::nothrow) Engine());
+    if (!engine) return env->NewStringUTF("Unable to allocate DDVM engine");
+    try {
+        engine->ram.resize(kRamSize);
+    } catch (...) {
+        return env->NewStringUTF("Unable to allocate guest RAM");
+    }
+
+    ddvm_machine_config config{};
+    config.ram = engine->ram.data();
+    config.ram_size = engine->ram.size();
+    config.ram_base = kRamBase;
+    config.timer_base = kTimerBase;
+    config.irqc_base = kIrqControllerBase;
+    config.uart_base = kUartBase;
+    config.timer_irq = 4u;
+    config.uart_irq = 5u;
+    config.guest_io_context = engine.get();
+    config.guest_write = capture_guest_output;
+
+    if (!ddvm_machine_init(&engine->machine, &config, kRamBase))
+        return env->NewStringUTF("DDVM machine initialization failed");
+    engine->initialized = true;
+    ddvm_machine_stop(&engine->machine);
+
+    std::vector<uint8_t> elf(static_cast<size_t>(length));
+    env->GetByteArrayRegion(elf_array, 0, length,
+                            reinterpret_cast<jbyte *>(elf.data()));
+    if (env->ExceptionCheck()) return nullptr;
+    if (!ddvm_machine_load_elf32(&engine->machine, elf.data(), elf.size()))
+        return env->NewStringUTF("DDVM rejected the ELF32 image or its load segments");
+    if (!ddvm_machine_start(&engine->machine))
+        return env->NewStringUTF("DDVM could not start the loaded guest");
+
+    engine->output.append("DDVM initialized · ARM32 guest loaded\n");
+    g_engine = std::move(engine);
+    return env->NewStringUTF("");
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_droiddiag_app_MainActivity_nativeRunSlice(JNIEnv *env, jobject,
+                                                    jlong instruction_limit) {
+    (void)env;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized || !g_engine->machine.running)
+        return 0;
+    if (instruction_limit <= 0) return -1;
+    const uint64_t limit = std::min<uint64_t>(
+        static_cast<uint64_t>(instruction_limit), kMaxSliceInstructions);
+    uint64_t steps = 0u;
+    while (g_engine->machine.running && steps < limit) {
+        if (!ddvm_machine_step(&g_engine->machine)) break;
+        ++steps;
+    }
+    return g_engine->machine.running ? 1 : 0;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeDrainOutput(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine) return env->NewStringUTF("");
+    std::string pending;
+    pending.swap(g_engine->output);
+    return java_string(env, pending);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_droiddiag_app_MainActivity_nativeStart(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_engine && g_engine->initialized &&
+           ddvm_machine_start(&g_engine->machine) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_droiddiag_app_MainActivity_nativeStop(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_engine && g_engine->initialized)
+        ddvm_machine_stop(&g_engine->machine);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_droiddiag_app_MainActivity_nativeReset(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized) return JNI_FALSE;
+    g_engine->output.clear();
+    return ddvm_machine_start(&g_engine->machine) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_droiddiag_app_MainActivity_nativeSendInput(JNIEnv *env, jobject,
+                                                    jbyteArray input_array) {
+    if (!input_array) return JNI_FALSE;
+    const jsize length = env->GetArrayLength(input_array);
+    if (length <= 0 || length > 4096) return JNI_FALSE;
+    std::vector<jbyte> input(static_cast<size_t>(length));
+    env->GetByteArrayRegion(input_array, 0, length, input.data());
+    if (env->ExceptionCheck()) return JNI_FALSE;
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized || !g_engine->machine.running)
+        return JNI_FALSE;
+    for (jsize i = 0; i < length; ++i) {
+        uint64_t wait_steps = 0u;
+        while (g_engine->machine.uart.rx_ready &&
+               g_engine->machine.running && wait_steps < 100000u) {
+            if (!ddvm_machine_step(&g_engine->machine)) break;
+            ++wait_steps;
+        }
+        if (g_engine->machine.uart.rx_ready || !g_engine->machine.running ||
+            !ddvm_machine_uart_receive(
+                &g_engine->machine, static_cast<uint8_t>(input[static_cast<size_t>(i)])))
+            return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeStatus(JNIEnv *env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized)
+        return env->NewStringUTF("DDVM is not initialized");
+    return java_string(env, stop_reason_text(g_engine->machine));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_droiddiag_app_MainActivity_nativeDestroy(JNIEnv *, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_engine && g_engine->initialized)
+        ddvm_machine_stop(&g_engine->machine);
+    g_engine.reset();
 }

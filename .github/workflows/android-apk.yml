@@ -6,6 +6,7 @@ on:
       - feature/ddvm-arm32-core
     paths:
       - "android/**"
+      - "ddvm/**"
       - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
@@ -25,6 +26,12 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/droiddiag-source.tar.gz" \
             --strip-components=1 --directory "${GITHUB_WORKSPACE}"
           test -f android/settings.gradle.kts
+      - name: Install ARM32 guest test toolchain
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-"
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf e2fsprogs
+      - name: Run DDVM guest and filesystem integration tests
+        run: make -C ddvm clean guest-test real-ext2-test
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -41,10 +48,14 @@ jobs:
       - name: Install pinned Android components
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
-      - name: Build debug APK
+      - name: Build debug APK with DDVM ARM32 native engine
         run: gradle --no-daemon -p android :app:assembleDebug
-      - name: Verify APK exists
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify APK and ARM32 native library
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          unzip -l "$APK" | grep -E 'lib/armeabi-v7a/libdroiddiag_native.so'
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

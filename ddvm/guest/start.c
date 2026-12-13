@@ -93,8 +93,8 @@ static int parse_u32(const char *text, uint32_t *value) {
     for(;*text;++text) {
         if(*text<'0' || *text>'9') return 0;
         const uint32_t digit=(uint32_t)(*text-'0');
-        if(result>(UINT32_MAX-digit)/10u) return 0;
-        result=result*10u+digit;
+        if(result>429496729u || (result==429496729u && digit>5u)) return 0;
+        result=(result<<3u)+(result<<1u)+digit;
     }
     *value=result;
     return 1;

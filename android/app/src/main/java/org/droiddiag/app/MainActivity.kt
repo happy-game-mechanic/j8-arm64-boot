@@ -85,7 +85,7 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 24)
         }
         content.addView(TextView(this).apply {
-            text = "DDVM"
+            text = "DroidDiag VM"
             textSize = 28f
             setTextColor(0xff172554.toInt())
         })

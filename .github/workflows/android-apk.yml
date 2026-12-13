@@ -14,17 +14,15 @@ jobs:
   android-debug-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Download source archive
-        env:
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_SHA: ${{ github.sha }}
+      - name: Check out exact triggering commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify checked-out source revision
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --retry-delay 2 \
-            "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \
-            --output "${RUNNER_TEMP}/droiddiag-source.tar.gz"
-          tar -xzf "${RUNNER_TEMP}/droiddiag-source.tar.gz" \
-            --strip-components=1 --directory "${GITHUB_WORKSPACE}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -f android/settings.gradle.kts
       - name: Install ARM32 guest test toolchain
         run: |

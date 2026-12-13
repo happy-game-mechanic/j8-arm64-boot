@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(droiddiag_native LANGUAGES CXX)
+add_library(droiddiag_native SHARED native-lib.cpp)
+target_compile_features(droiddiag_native PRIVATE cxx_std_17)
+target_compile_options(droiddiag_native PRIVATE -Wall -Wextra -Werror)

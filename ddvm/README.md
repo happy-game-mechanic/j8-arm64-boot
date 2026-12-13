@@ -658,3 +658,8 @@ rejection, an in-place content update and restoration, out-of-range write
 rejection, rename, metadata lookup, and deletion. Existing shell navigation,
 listing, metadata, file-display, disk, and V3 syscall tests remain enabled.
 
+
+
+## V5: End-to-end guest OS and filesystem validation
+
+The guest integration test runs the ARM32 shell through navigation, directory listing, metadata lookup, file display, bounded writes, file creation, rename, and deletion. It then constructs a fresh DDVM machine instance over the same caller-owned block-storage bytes, reloads the guest ELF, and reads back a changed file through the guest shell. This cold machine reinitialization verifies that filesystem changes reside in persistent block storage rather than only in the prior VM's in-memory state. The test remains a deterministic synthetic ext2 fixture; real ext2 image compatibility and direct/MBR/GPT mount paths are covered separately by the existing image and machine-storage tests. It does not claim a general-purpose OS boot or crash-consistent filesystem transactions.

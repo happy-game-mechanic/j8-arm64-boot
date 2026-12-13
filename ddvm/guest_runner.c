@@ -75,7 +75,7 @@ int main(int argc,char**argv){
  const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
  assert(memcmp(disk+DDVM_BLOCK_SECTOR_SIZE,"\xa5\xa4\xa7\xa6",4u)==0);
- assert(ddvm_machine_start(&m));const char second[]="mutate\ntouch /docs/v4.tmp\ntouch /docs/hello.txt\nwrite /docs/hello.txt 0 V4\ncat /docs/hello.txt\nwrite /docs/hello.txt 0 DDVM\nwrite /docs/hello.txt 999 OUT\nwrite /docs/hello.txt 4294967296 OUT\nmv /docs/v4.tmp /docs/v4-renamed.tmp\nstat /docs/v4-renamed.tmp\nrm /docs/v4-renamed.tmp\nverify\nexit\n";
+ assert(ddvm_machine_start(&m));const char second[]="mutate\ntouch /docs/v4.tmp\ntouch /docs/hello.txt\nwrite /docs/hello.txt 0 V4\ncat /docs/hello.txt\nwrite /docs/hello.txt 0 DDVM\nwrite /docs/hello.txt 0 PERS\nwrite /docs/hello.txt 999 OUT\nwrite /docs/hello.txt 4294967296 OUT\nmv /docs/v4.tmp /docs/v4-renamed.tmp\nstat /docs/v4-renamed.tmp\nrm /docs/v4-renamed.tmp\nverify\nexit\n";
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
@@ -106,5 +106,20 @@ int main(int argc,char**argv){
  assert(!strstr(output.bytes,"Disk read/write: FAIL\n"));
  assert(!strstr(output.bytes,"Disk persistence: FAIL\n"));
  printf("DDVM ARM32 guest working-directory navigation and block persistence: PASS (%zu + %zu input bytes)\n",first_count,second_count);
+ output.length=0u;output.fd=0u;memset(output.bytes,0,sizeof(output.bytes));
+ ddvm_machine rebooted;assert(ddvm_machine_init(&rebooted,&cfg,0x1000u));
+ assert(rebooted.filesystem_mounted);ddvm_machine_stop(&rebooted);
+ assert(ddvm_machine_load_elf32(&rebooted,elf,elf_size));
+ assert(ddvm_machine_start(&rebooted));
+ const char reboot_input[]="cat /docs/hello.txt\nexit\n";
+ size_t reboot_count=run_guest_commands(&rebooted,reboot_input,100000u);
+ assert(reboot_count==sizeof(reboot_input)-1u);
+ assert(output.fd==1u&&output.length<sizeof(output.bytes));
+ output.bytes[output.length]='\0';
+ assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
+ assert(strstr(output.bytes,"PERS ext2 file read: PASS\n"));
+ assert(!strstr(output.bytes,"File display: FAIL\n"));
+ printf("DDVM guest filesystem survives complete machine reinitialization: PASS (%zu input bytes)\n",reboot_count);
+ printf("DDVM ARM32 guest end-to-end shell and filesystem tests: PASS (%zu + %zu input bytes)\n",first_count,second_count);
  free(disk);free(ram);free(elf);return 0;
 }

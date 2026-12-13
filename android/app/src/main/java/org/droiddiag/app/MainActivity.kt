@@ -2,6 +2,11 @@ package org.droiddiag.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -14,6 +19,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Locale
 
 class MainActivity : Activity() {
     companion object {
@@ -37,6 +43,7 @@ class MainActivity : Activity() {
 
     private lateinit var guestLabel: TextView
     private lateinit var diskLabel: TextView
+    private lateinit var usbLabel: TextView
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
@@ -48,6 +55,19 @@ class MainActivity : Activity() {
     private var executionThread: Thread? = null
     private val guestPicker = 1001
     private val diskPicker = 1002
+    private var usbReceiverRegistered = false
+    private var lastUsbStatus = ""
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED ->
+                    refreshUsbStatus("USB device attached", true)
+                UsbManager.ACTION_USB_DEVICE_DETACHED ->
+                    refreshUsbStatus("USB device detached", true)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -87,6 +107,12 @@ class MainActivity : Activity() {
         }
         content.addView(diskLabel)
         content.addView(actionButton("Choose disk image") { openDocument(diskPicker, "*/*") })
+        usbLabel = TextView(this).apply {
+            text = "USB storage: checking connected devices…"
+            textSize = 14f
+            setPadding(0, 16, 0, 0)
+        }
+        content.addView(usbLabel)
         content.addView(TextView(this).apply {
             text = "VM controls"
             textSize = 18f
@@ -324,6 +350,73 @@ class MainActivity : Activity() {
         }
         appendConsole("VM reset.")
         launchExecution()
+    }
+
+    private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
+        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+        val status = when {
+            !packageManager.hasSystemFeature("android.hardware.usb.host") ->
+                "USB host mode is not supported by this Android device."
+            manager == null -> "USB host service is unavailable."
+            else -> {
+                val devices = manager.deviceList.values.toList()
+                if (devices.isEmpty()) {
+                    "No USB host devices currently detected. Check the OTG connection."
+                } else {
+                    val massStorage = devices.mapNotNull { device ->
+                        val count = (0 until device.interfaceCount)
+                            .map { device.getInterface(it) }
+                            .count { it.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
+                        if (count == 0) null else formatUsbDevice(device, count)
+                    }
+                    if (massStorage.isEmpty()) {
+                        "Detected ${devices.size} USB device(s), but no mass-storage interface."
+                    } else {
+                        "Detected ${massStorage.size} USB mass-storage device(s):\n" +
+                            massStorage.joinToString("\n") +
+                            "\nRead-only detection only; no USB data has been read or changed."
+                    }
+                }
+            }
+        }
+        usbLabel.text = status
+        if (logChange && (status != lastUsbStatus || event != null)) {
+            appendConsole((event?.let { "$it. " } ?: "") + status)
+        }
+        lastUsbStatus = status
+    }
+
+    private fun formatUsbDevice(device: UsbDevice, storageInterfaceCount: Int): String {
+        val vendor = String.format(Locale.US, "%04X", device.vendorId)
+        val product = String.format(Locale.US, "%04X", device.productId)
+        val name = device.productName?.takeIf { it.isNotBlank() } ?: "USB mass-storage device"
+        return "$name · VID:PID $vendor:$product · $storageInterfaceCount storage interface(s)"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!usbReceiverRegistered) {
+            val filter = android.content.IntentFilter().apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            }
+            registerReceiver(usbReceiver, filter)
+            usbReceiverRegistered = true
+        }
+        refreshUsbStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshUsbStatus()
+    }
+
+    override fun onStop() {
+        if (usbReceiverRegistered) {
+            unregisterReceiver(usbReceiver)
+            usbReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     private fun appendConsole(line: String) {

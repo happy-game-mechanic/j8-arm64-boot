@@ -37,3 +37,23 @@ The APK is produced at
 The Android controller can attach an optional disk image selected through the Storage Access Framework. The image is read into a bounded (maximum 64 MiB), sector-aligned in-memory copy and supplied to DDVM at machine initialization. DDVM performs its existing direct ext2, MBR, and GPT filesystem discovery over that virtual block device. The UI reports device geometry and whether ext2 mounted.
 
 Guest block writes affect only the in-memory copy. The selected source document is never opened for writing, and changes are discarded when the engine is destroyed or the app process ends. Persistent export, USB access, and formatting are not part of S1.
+
+
+## S2 — Read-only USB device detection
+
+The Android controller automatically enumerates USB host devices when the app
+starts/resumes and refreshes its status on USB attach/detach broadcasts. It
+identifies USB interfaces reporting the USB mass-storage class and displays
+available product and vendor/product identifiers.
+
+This stage performs descriptor/interface discovery only. It does not request
+USB-device permission, claim an interface, issue SCSI commands, read sectors,
+mount partitions, attach USB storage to DDVM, or write to the device. The
+existing SAF disk-image picker remains a separate S1 image-import path.
+
+USB host support is declared optional so the APK remains installable on devices
+without USB host capability. Actual detection depends on the handset, OTG
+adapter, USB device, and Android USB-host stack. Some Android mass-storage
+devices may be managed by the system storage stack and may not appear as
+mass-storage interfaces through UsbManager; physical-device validation is
+required before selecting the next USB block-access design.

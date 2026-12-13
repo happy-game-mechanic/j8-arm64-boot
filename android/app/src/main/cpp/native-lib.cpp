@@ -1,5 +1,7 @@
 #include <jni.h>
+extern "C" {
 #include "machine.h"
+}
 #include <algorithm>
 #include <cstdint>
 #include <memory>

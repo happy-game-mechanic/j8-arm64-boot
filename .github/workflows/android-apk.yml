@@ -14,21 +14,32 @@ jobs:
   android-debug-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out triggering branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref_name }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check out exact triggering commit
+      - name: Download exact triggering commit archive
+        env:
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git checkout --detach "$GITHUB_SHA"
-      - name: Verify checked-out source revision
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          api_sha="$(curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GH_REPOSITORY}/commits/${GH_SHA}" | jq -r '.sha')"
+          test "${api_sha}" = "${GH_SHA}"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \
+            --output "${RUNNER_TEMP}/droiddiag-source.tar.gz"
+          tar -xzf "${RUNNER_TEMP}/droiddiag-source.tar.gz" \
+            --strip-components=1 --directory "${GITHUB_WORKSPACE}"
           test -f android/settings.gradle.kts
+          grep -F 'mbr[p + 4] = 0x0C.toByte()' \
+            android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+      - name: Verify triggering commit identity
+        run: |
+          set -euo pipefail
+          printf 'Building GitHub commit: %s\n' "$GITHUB_SHA"
       - name: Install ARM32 guest test toolchain
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-"

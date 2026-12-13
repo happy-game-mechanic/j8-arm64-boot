@@ -502,3 +502,8 @@ Filesystem mounting now derives each block group's free-block and free-inode tot
 ## E2: ext2 file-size and block-map boundaries
 
 Inode validation now rejects nonzero direct or indirect block pointers whose logical block ranges begin at or beyond the file's declared end. The check uses 64-bit logical-block arithmetic and applies at the direct-to-single, single-to-double, and double-to-triple boundaries while preserving sparse holes inside the file. Regression coverage rejects stale direct pointers and indirect roots beyond EOF, and accepts a valid first single-indirect data block. The filesystem remains strictly read-only.
+
+
+## E3: ext2 path traversal correctness
+
+Path lookup now rejects empty pathnames, requires the current inode to be a directory before processing `.` components, and enforces directory semantics for trailing slashes. The trailing-slash requirement is preserved when symbolic links are expanded, including a trailing slash in the symlink target. Repeated separators and `.`/`..` navigation from directories remain supported. Regression coverage includes root and parent traversal, repeated separators, empty paths, regular-file `.`/`..` misuse, and trailing slashes on files and file symlinks. The filesystem remains strictly read-only.

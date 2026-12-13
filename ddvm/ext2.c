@@ -730,9 +730,11 @@ static bool read_symlink(const ddvm_ext2_fs*f,const ddvm_ext2_inode*ino,char*out
  return true;
 }
 bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
- char work[4097];size_t path_len=0u;
+ char work[4097];size_t path_len=0u;bool require_directory;
  if(!f||!f->mounted||!path||!out)return false;
  while(path[path_len]){if(++path_len>4096u)return false;}
+ if(path_len==0u)return false;
+ require_directory=path[path_len-1u]=='/';
  memcpy(work,path,path_len+1u);
  for(unsigned links=0u;links<=16u;links++){
   ddvm_ext2_inode cur;uint32_t number=DDVM_EXT2_ROOT_INODE;
@@ -743,7 +745,10 @@ bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
    const char*start=p;size_t len=0u;
    while(*p&&*p!='/'){if(++len>255u)return false;p++;}
    while(*p=='/')p++;
-   if(len==1u&&start[0]=='.')continue;
+   if(len==1u&&start[0]=='.'){
+    if((cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
+    continue;
+   }
    if(len==2u&&start[0]=='.'&&start[1]=='.'){
     uint32_t parent;
     if(!dir_find(f,&cur,number,"..",2u,&parent)||!ddvm_ext2_read_inode(f,parent,&cur))return false;
@@ -757,6 +762,7 @@ bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
    if((node.mode&DDVM_EXT2_MODE_TYPE)==DDVM_EXT2_MODE_SYMLINK){
     char target[4097],expanded[4097];size_t used=0u;
     if(links==16u||!read_symlink(f,&node,target,sizeof(target)))return false;
+    if(target[strlen(target)-1u]=='/')require_directory=true;
     if(target[0]=='/'){
      size_t n=strlen(target);if(n>=sizeof(expanded))return false;
      memcpy(expanded,target,n);used=n;
@@ -780,6 +786,7 @@ bool ddvm_ext2_lookup(const ddvm_ext2_fs*f,const char*path,uint32_t*out){
    if(prefix_len+len>=sizeof(prefix))return false;
    memcpy(prefix+prefix_len,start,len);prefix_len+=len;prefix[prefix_len]='\0';
   }
+  if(require_directory&&(cur.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_DIR)return false;
   *out=number;return true;
   restart_lookup: ;
  }

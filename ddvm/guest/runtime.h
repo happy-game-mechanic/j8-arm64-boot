@@ -53,6 +53,32 @@ static inline int32_t ddvm_disk_write(uint32_t first_sector, const void *buffer,
     __asm__ volatile("svc #4" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
     return (int32_t)r0;
 }
+static inline int32_t ddvm_file_write(const char *path, uint32_t offset,
+                                      const void *buffer, uint32_t length) {
+    register const char *r0 __asm__("r0") = path;
+    register uint32_t r1 __asm__("r1") = offset;
+    register const void *r2 __asm__("r2") = buffer;
+    register uint32_t r3 __asm__("r3") = length;
+    __asm__ volatile("svc #8" : "+r"(r0) : "r"(r1), "r"(r2), "r"(r3) : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
+static inline int32_t ddvm_file_create(const char *path) {
+    register const char *r0 __asm__("r0") = path;
+    __asm__ volatile("svc #9" : "+r"(r0) : : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
+static inline int32_t ddvm_file_rename(const char *old_path, const char *new_path) {
+    register const char *r0 __asm__("r0") = old_path;
+    register const char *r1 __asm__("r1") = new_path;
+    __asm__ volatile("svc #10" : "+r"(r0) : "r"(r1) : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
+static inline int32_t ddvm_file_delete(const char *path) {
+    register const char *r0 __asm__("r0") = path;
+    __asm__ volatile("svc #11" : "+r"(r0) : : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
+
 static inline __attribute__((noreturn)) void ddvm_exit(uint32_t status) {
     register uint32_t r0 __asm__("r0") = status;
     __asm__ volatile("svc #0" : "+r"(r0) : : "memory", "cc");

@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, verify, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, mutate, verify, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -17,6 +17,9 @@ static const char stat_pass[] = "File metadata: PASS\n";
 static const char stat_fail[] = "File metadata: FAIL\n";
 static const char cd_pass[] = "Directory changed.\n";
 static const char cd_fail[] = "Directory change: FAIL\n";
+
+static const char mutate_pass[] = "Guest filesystem syscalls: PASS\n";
+static const char mutate_fail[] = "Guest filesystem syscalls: FAIL\n";
 
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
@@ -171,6 +174,22 @@ void _start(void) {
             unsigned char sector[512];
             const int ok=ddvm_disk_read(1u,sector,1u)==512&&disk_pattern_matches(sector);
             print(ok?verify_pass:verify_fail);
+        } else if(equal(command,"mutate")) {
+            static const char path[]="/docs/hello.txt";
+            static const char temporary[]="/docs/v3.tmp";
+            static const char renamed[]="/docs/v3-renamed.tmp";
+            static const char replacement[]="V3!!";
+            static const char original[]="DDVM";
+            char check[4]; uint32_t metadata[5]={0u,0u,0u,0u,0u};
+            int ok=ddvm_file_write(path,0u,(const void *)(uintptr_t)0xfffffff0u,4u)<0;
+            ok=ok&&ddvm_file_write(path,0u,replacement,4u)==4;
+            ok=ok&&ddvm_file_read(path,check,0u,4u)==4&&check[0]=='V'&&check[1]=='3'&&check[2]=='!'&&check[3]=='!';
+            ok=ddvm_file_write(path,0u,original,4u)==4&&ok;
+            ok=ok&&ddvm_file_create(temporary)>0;
+            ok=ok&&ddvm_file_rename(temporary,renamed)==0;
+            ok=ok&&ddvm_file_stat(renamed,metadata)==20&&metadata[2]==0u;
+            ok=ok&&ddvm_file_delete(renamed)==0;
+            print(ok?mutate_pass:mutate_fail);
         } else if(equal(command,"exit")) ddvm_exit(0u);
         else if(used!=0u) print(unknown);
     }

@@ -75,11 +75,11 @@ int main(int argc,char**argv){
  const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\ndisk\nfile\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
  assert(memcmp(disk+DDVM_BLOCK_SECTOR_SIZE,"\xa5\xa4\xa7\xa6",4u)==0);
- assert(ddvm_machine_start(&m));const char second[]="verify\nexit\n";
+ assert(ddvm_machine_start(&m));const char second[]="mutate\nverify\nexit\n";
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
- assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, verify, exit\n"));
+ assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, disk, file, mutate, verify, exit\n"));
  if(!strstr(output.bytes,"/\ndd> \nDirectory changed.\ndd> \n/docs\n")){fprintf(stderr,"guest output (%zu bytes):\n%.*s\n",output.length,(int)output.length,output.bytes);abort();}
  assert(strstr(output.bytes,"hello.txt\n"));
  assert(strstr(output.bytes,"Directory change: FAIL\n"));
@@ -94,6 +94,8 @@ int main(int argc,char**argv){
  assert(file_occurrences==3u); /* legacy file plus relative and absolute multi-chunk cat */
  assert(strstr(output.bytes,"File display: FAIL\n"));
  assert(strstr(output.bytes,"Disk persistence: PASS\n"));
+ assert(strstr(output.bytes,"Guest filesystem syscalls: PASS\n"));
+ assert(!strstr(output.bytes,"Guest filesystem syscalls: FAIL\n"));
  assert(!strstr(output.bytes,"Disk read/write: FAIL\n"));
  assert(!strstr(output.bytes,"Disk persistence: FAIL\n"));
  printf("DDVM ARM32 guest working-directory navigation and block persistence: PASS (%zu + %zu input bytes)\n",first_count,second_count);

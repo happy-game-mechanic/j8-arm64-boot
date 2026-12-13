@@ -37,6 +37,16 @@ make test
 The core is portable C and is intended to be reused by the Android NDK/JNI layer. Android packaging will be integrated separately using the existing WebGL Audacity Gradle/NDK setup as a reference; that repository is not modified.
 
 
+## V3: Additional guest system calls
+
+The ARM32 guest SVC ABI preserves calls 0–7 and adds:
+- `svc #8`: bounded write to an existing regular file (`r0=path`, `r1=offset`, `r2=buffer`, `r3=length`).
+- `svc #9`: create an empty regular file (`r0=absolute path`).
+- `svc #10`: rename or move a file/directory (`r0=old path`, `r1=new path`).
+- `svc #11`: delete a supported file or empty directory (`r0=path`).
+
+Successful write returns bytes written; create returns the inode number; rename/delete return zero. Rejected operations return `-1`. Guest strings and buffers are copied only after mapped guest-RAM bounds checks. The calls retain the ext2 layer's documented limits: writes do not extend file size, and create/rename/delete reject unsupported layouts. No host paths or host pointers are exposed.
+
 ## Milestone 6: ARMv7 short-descriptor MMU foundation
 
 The separate MMU layer implements 1 MB section mappings through TTBR0 with TTBCR.N=0. It performs L1 descriptor reads through the guest physical bus, virtual-to-physical address formation, DACR domain checks, AP[2:0] privileged/user read-write permissions, section XN enforcement, and section translation (FSR 0x5), domain (0x9), permission (0xD), and external table-walk bus (0xC) fault reporting. MMU-disabled operation is identity translation. The CPU wrapper routes fetch faults to Prefetch Abort and data faults to Data Abort while retaining the fault record.

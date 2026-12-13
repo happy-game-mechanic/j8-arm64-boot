@@ -367,6 +367,57 @@ static bool guest_ram_range(ddvm_machine *machine, uint32_t address,
     return false;
 }
 
+
+static bool guest_copy_string(ddvm_machine *machine, uint32_t address,
+                              char *destination, size_t capacity) {
+    if (!destination || capacity == 0u) return false;
+    for (size_t i = 0; i < capacity; ++i) {
+        uint32_t value = 0u;
+        if ((uint64_t)address + i > UINT32_MAX ||
+            !guest_ram_range(machine, address + (uint32_t)i, 1u, false) ||
+            !ddvm_bus_read(&machine->cpu.bus, address + (uint32_t)i, 1u,
+                           DDVM_ACCESS_READ, &value)) return false;
+        destination[i] = (char)value;
+        if (destination[i] == '\0') return i != 0u;
+    }
+    return false;
+}
+static bool guest_copy_bytes(ddvm_machine *machine, uint32_t address,
+                             uint8_t *destination, uint32_t length) {
+    if (length > DDVM_GUEST_IO_MAX ||
+        !guest_ram_range(machine, address, length, false)) return false;
+    for (uint32_t i = 0; i < length; ++i) {
+        uint32_t value = 0u;
+        if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                           DDVM_ACCESS_READ, &value)) return false;
+        destination[i] = (uint8_t)value;
+    }
+    return true;
+}
+static bool guest_split_parent(const char *path, char *parent,
+                               size_t parent_capacity, char *name,
+                               size_t name_capacity) {
+    size_t length = 0u, slash = SIZE_MAX;
+    if (!path || path[0] != '/') return false;
+    while (path[length] != '\0') {
+        if (length >= 254u) return false;
+        if (path[length] == '/') slash = length;
+        ++length;
+    }
+    if (slash == SIZE_MAX || slash + 1u >= length ||
+        length - slash - 1u >= name_capacity) return false;
+    memcpy(name, path + slash + 1u, length - slash - 1u);
+    name[length - slash - 1u] = '\0';
+    if (slash == 0u) {
+        if (parent_capacity < 2u) return false;
+        parent[0] = '/'; parent[1] = '\0';
+    } else {
+        if (slash >= parent_capacity) return false;
+        memcpy(parent, path, slash); parent[slash] = '\0';
+    }
+    return true;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
@@ -565,6 +616,39 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 if (transferred) result = length;
             }
         }
+
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_WRITE) {
+        char path[256]; uint8_t buffer[DDVM_GUEST_IO_MAX];
+        size_t written = 0u; uint32_t inode_number = 0u;
+        const uint32_t length = machine->cpu.r[3];
+        if (machine->filesystem_mounted && length <= sizeof(buffer) &&
+            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            guest_copy_bytes(machine, machine->cpu.r[2], buffer, length) &&
+            ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
+            ddvm_ext2_write_file(&machine->ext2_fs, inode_number,
+                machine->cpu.r[1], buffer, length, &written) && written == length)
+            result = (uint32_t)written;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_CREATE) {
+        char path[256], parent[256], name[256]; uint32_t inode_number = 0u;
+        if (machine->filesystem_mounted &&
+            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            guest_split_parent(path, parent, sizeof(parent), name, sizeof(name)) &&
+            ddvm_ext2_create_file(&machine->ext2_fs, parent, name, 0644u,
+                                  NULL, 0u, &inode_number))
+            result = inode_number;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_RENAME) {
+        char old_path[256], new_path[256];
+        if (machine->filesystem_mounted &&
+            guest_copy_string(machine, machine->cpu.r[0], old_path, sizeof(old_path)) &&
+            guest_copy_string(machine, machine->cpu.r[1], new_path, sizeof(new_path)) &&
+            ddvm_ext2_rename(&machine->ext2_fs, old_path, new_path))
+            result = 0u;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_DELETE) {
+        char path[256];
+        if (machine->filesystem_mounted &&
+            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ext2_delete(&machine->ext2_fs, path))
+            result = 0u;
     } else {
         machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
         machine->running = false;

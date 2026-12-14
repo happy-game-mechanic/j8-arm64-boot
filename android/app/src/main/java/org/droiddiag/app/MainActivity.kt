@@ -229,7 +229,7 @@ class MainActivity : Activity() {
             setTextColor(0xff64748b.toInt())
             setPadding(4, 12, 4, 0)
         })
-        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) })
+        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) }, ViewFlipper.LayoutParams(\n            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT\n        ))
 
         val vmPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -295,7 +295,7 @@ class MainActivity : Activity() {
         vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        pageFlipper.addView(vmPage)
+        pageFlipper.addView(vmPage, ViewFlipper.LayoutParams(\n            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT\n        ))
 
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

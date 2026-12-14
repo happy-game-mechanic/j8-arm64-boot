@@ -3,7 +3,8 @@
 #define UART0_BASE 0x09000000U
 #define UARTDR (*(volatile uint32_t *)(UART0_BASE + 0x00U))
 #define UARTFR (*(volatile uint32_t *)(UART0_BASE + 0x18U))
-#define UARTFR_TXFF (1U << 5)\n#define UARTFR_RXFE (1U << 4)
+#define UARTFR_TXFF (1U << 5)
+#define UARTFR_RXFE (1U << 4)
 
 static void uart_putc(char c)
 {

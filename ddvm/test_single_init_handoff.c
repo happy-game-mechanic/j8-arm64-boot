@@ -99,7 +99,7 @@ static void drive_until_exit(ddvm_machine *machine,
 static void allocate_machine(ddvm_machine *machine,
                              uint8_t **ram, uint8_t **bin_ram,
                              capture *uart, capture *console,
-                             const ddvm_machine_config *config) {
+                             ddvm_machine_config *config) {
     *ram = calloc(1u, 64u * 1024u);
     *bin_ram = calloc(1u, DDVM_MACHINE_BIN_RAM_SIZE);
     assert(*ram != NULL && *bin_ram != NULL);

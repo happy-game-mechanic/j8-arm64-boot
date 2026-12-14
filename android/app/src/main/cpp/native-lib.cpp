@@ -31,10 +31,46 @@ struct Engine {
     ddvm_machine machine{};
     std::string output;
     bool initialized = false;
+    JavaVM *java_vm = nullptr;
+    jobject usb_activity = nullptr;
+    jmethodID usb_read_method = nullptr;
 };
 
 std::mutex g_mutex;
 std::unique_ptr<Engine> g_engine;
+
+void release_usb_callback(JNIEnv *env, Engine *engine) {
+    if (env && engine && engine->usb_activity) {
+        env->DeleteGlobalRef(engine->usb_activity);
+        engine->usb_activity = nullptr;
+        engine->usb_read_method = nullptr;
+    }
+}
+bool read_usb_sectors(void *context, uint32_t first, uint32_t count, void *out) {
+    auto *engine = static_cast<Engine *>(context);
+    if (!engine || !engine->java_vm || !engine->usb_activity ||
+        !engine->usb_read_method || !out || count == 0u || count > 32u) return false;
+    JNIEnv *env = nullptr;
+    bool attached = false;
+    jint state = engine->java_vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6);
+    if (state == JNI_EDETACHED) {
+        if (engine->java_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
+        attached = true;
+    } else if (state != JNI_OK) return false;
+    jbyteArray bytes = static_cast<jbyteArray>(env->CallObjectMethod(
+        engine->usb_activity, engine->usb_read_method,
+        static_cast<jlong>(first), static_cast<jint>(count)));
+    const jsize length = static_cast<jsize>(count * DDVM_BLOCK_SECTOR_SIZE);
+    bool ok = bytes && !env->ExceptionCheck() && env->GetArrayLength(bytes) == length;
+    if (ok) {
+        env->GetByteArrayRegion(bytes, 0, length, static_cast<jbyte *>(out));
+        ok = !env->ExceptionCheck();
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (bytes) env->DeleteLocalRef(bytes);
+    if (attached) engine->java_vm->DetachCurrentThread();
+    return ok;
+}
 
 bool capture_guest_output(void *context, uint32_t fd,
                           const uint8_t *data, size_t length) {
@@ -91,7 +127,7 @@ Java_org_droiddiag_app_MainActivity_nativeVersion(JNIEnv *env, jobject) {
 }
 
 static jstring create_engine(JNIEnv *env, jbyteArray image_array,
-                               jbyteArray disk_array, bool bin_image) {
+                               jbyteArray disk_array, bool bin_image, jobject usb_activity, jlong usb_sector_count) {
     if (!image_array)
         return env->NewStringUTF(bin_image ? "No guest BIN was supplied" : "No guest ELF was supplied");
     const jsize length = env->GetArrayLength(image_array);
@@ -136,6 +172,27 @@ static jstring create_engine(JNIEnv *env, jbyteArray image_array,
         config.block_storage = engine->disk.data();
         config.block_storage_size = engine->disk.size();
     }
+    if (usb_activity) {
+        if (usb_sector_count <= 0 || static_cast<uint64_t>(usb_sector_count) > UINT32_MAX)
+            return env->NewStringUTF("USB sector count is outside the supported range");
+        if (env->GetJavaVM(&engine->java_vm) != JNI_OK)
+            return env->NewStringUTF("Unable to access Android VM for USB reads");
+        engine->usb_activity = env->NewGlobalRef(usb_activity);
+        if (!engine->usb_activity) return env->NewStringUTF("Unable to retain USB callback");
+        jclass cls = env->GetObjectClass(usb_activity);
+        if (cls) {
+            engine->usb_read_method = env->GetMethodID(cls, "nativeUsbReadSectors", "(JI)[B");
+            env->DeleteLocalRef(cls);
+        }
+        if (!engine->usb_read_method) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            release_usb_callback(env, engine.get());
+            return env->NewStringUTF("Android USB sector callback is unavailable");
+        }
+        config.block_sector_count = static_cast<uint32_t>(usb_sector_count);
+        config.block_read_context = engine.get();
+        config.block_read = read_usb_sectors;
+    }
     config.ram_size = engine->ram.size();
     config.ram_base = kRamBase;
     config.bin_ram = engine->bin_ram.data();
@@ -151,8 +208,10 @@ static jstring create_engine(JNIEnv *env, jbyteArray image_array,
     config.guest_io_context = engine.get();
     config.guest_write = capture_guest_output;
 
-    if (!ddvm_machine_init(&engine->machine, &config, kRamBase))
+    if (!ddvm_machine_init(&engine->machine, &config, kRamBase)) {
+        release_usb_callback(env, engine.get());
         return env->NewStringUTF("DDVM machine initialization failed");
+    }
     engine->initialized = true;
     ddvm_machine_stop(&engine->machine);
 
@@ -163,12 +222,16 @@ static jstring create_engine(JNIEnv *env, jbyteArray image_array,
     const bool loaded = bin_image
         ? ddvm_machine_load_bin32(&engine->machine, image.data(), image.size())
         : ddvm_machine_load_elf32(&engine->machine, image.data(), image.size());
-    if (!loaded)
+    if (!loaded) {
+        release_usb_callback(env, engine.get());
         return env->NewStringUTF(bin_image
             ? "DDVM rejected the flat ARM32 BIN image or its load range"
             : "DDVM rejected the ELF32 image or its load segments");
-    if (!ddvm_machine_start(&engine->machine))
+    }
+    if (!ddvm_machine_start(&engine->machine)) {
+        release_usb_callback(env, engine.get());
         return env->NewStringUTF("DDVM could not start the loaded guest");
+    }
 
     engine->output.append(bin_image
         ? "DDVM initialized · ARM32 BIN primary payload loaded\n"
@@ -181,14 +244,21 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
                                                   jbyteArray elf_array,
                                                   jbyteArray disk_array) {
-    return create_engine(env, elf_array, disk_array, false);
+    return create_engine(env, elf_array, disk_array, false, nullptr, 0);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_droiddiag_app_MainActivity_nativeCreateBin(JNIEnv *env, jobject,
                                                      jbyteArray bin_array,
                                                      jbyteArray disk_array) {
-    return create_engine(env, bin_array, disk_array, true);
+    return create_engine(env, bin_array, disk_array, true, nullptr, 0);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activity,
+                                                     jbyteArray elf_array,
+                                                     jlong sector_count) {
+    return create_engine(env, elf_array, nullptr, false, activity, sector_count);
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -293,9 +363,10 @@ Java_org_droiddiag_app_MainActivity_nativeStatus(JNIEnv *env, jobject) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_droiddiag_app_MainActivity_nativeDestroy(JNIEnv *, jobject) {
+Java_org_droiddiag_app_MainActivity_nativeDestroyEngine(JNIEnv *env, jobject) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_engine && g_engine->initialized)
         ddvm_machine_stop(&g_engine->machine);
+    if (g_engine) release_usb_callback(env, g_engine.get());
     g_engine.reset();
 }

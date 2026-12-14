@@ -201,29 +201,52 @@ class MainActivity : Activity() {
 
         val usbPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(4, 16, 4, 12)
+            setPadding(8, 12, 8, 12)
         }
         usbPage.addView(sectionHeading("01  ·  USB MASS STORAGE"))
         usbPage.addView(TextView(this).apply {
-            text = "Connect one USB mass-storage device. DDVM will inspect its identity and capacity before allowing preparation or VM startup."
+            text = "Connect a USB mass-storage device. DDVM checks its identity and capacity before enabling the next step."
             textSize = 14f
             setTextColor(0xff475569.toInt())
-            setPadding(0, 0, 0, 16)
+            setPadding(0, 0, 0, 8)
+        })
+        // Weighted spacers distribute the content across the available first-slide height.
+        usbPage.addView(android.view.View(this),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.65f))
+
+        val usbSelectionCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 16, 16, 16)
+            setBackgroundColor(0xffffffff.toInt())
+        }
+        usbSelectionCard.addView(TextView(this).apply {
+            text = "USB DEVICE"
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xff475569.toInt())
+            setPadding(0, 0, 0, 10)
         })
         usbLabel = TextView(this).apply {
             text = "USB storage: checking connected devices…"
             textSize = 14f
             setTextColor(0xff0f172a.toInt())
-            setPadding(16, 16, 16, 16)
-            setBackgroundColor(0xffffffff.toInt())
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xfff1f5f9.toInt())
         }
-        usbPage.addView(usbLabel)
+        usbSelectionCard.addView(usbLabel)
         usbChoices = RadioGroup(this).apply {
             orientation = RadioGroup.VERTICAL
-            setPadding(8, 4, 8, 4)
+            setPadding(4, 8, 4, 4)
         }
-        usbPage.addView(usbChoices)
-        usbPage.addView(actionButton("Refresh USB devices") {
+        usbSelectionCard.addView(usbChoices)
+        usbPage.addView(usbSelectionCard)
+        usbPage.addView(android.view.View(this),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.65f))
+
+        val usbActions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        usbActions.addView(actionButton("Refresh USB devices") {
             refreshUsbStatus("Manual USB refresh", true)
         })
         usbPrepareButton = actionButton("Make DroidDiag Bootable USB") {
@@ -233,15 +256,20 @@ class MainActivity : Activity() {
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xff1d4ed8.toInt())
             setTextColor(0xffffffff.toInt())
         }
-        usbPage.addView(usbPrepareButton)
-        usbPage.addView(TextView(this).apply {
+        usbActions.addView(usbPrepareButton)
+        usbActions.addView(TextView(this).apply {
             text = "Preparing the USB erases its existing contents. DDVM asks for confirmation before writing and verifies both ext2 payload files afterward."
             textSize = 12f
             setTextColor(0xff64748b.toInt())
-            setPadding(4, 12, 4, 0)
+            setPadding(4, 8, 4, 0)
         })
-        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) },
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        usbPage.addView(usbActions)
+        pageFlipper.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(usbPage, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val vmPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

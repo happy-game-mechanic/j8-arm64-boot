@@ -80,10 +80,12 @@ int main(int argc, char **argv) {
     const char initial[] =
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
+        "Type elf to launch the ELF guest.\r\n"
         "BIN UART> ";
     const char expected[] =
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
+        "Type elf to launch the ELF guest.\r\n"
         "BIN UART> "
         "BIN UART received: hello\r\n"
         "BIN UART> ";

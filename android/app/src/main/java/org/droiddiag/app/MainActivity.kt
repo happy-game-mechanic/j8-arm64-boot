@@ -12,6 +12,7 @@ import android.hardware.usb.UsbManager
 import android.os.Bundle
 import android.os.Build
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -19,6 +20,7 @@ import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.ViewFlipper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
@@ -85,6 +87,8 @@ class MainActivity : Activity() {
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
+    private lateinit var pageFlipper: ViewFlipper
+    private lateinit var pageIndicator: TextView
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
@@ -127,84 +131,234 @@ class MainActivity : Activity() {
     }
 
     private fun buildScreen() {
-        val content = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+            setPadding(20, 20, 20, 16)
+            setBackgroundColor(0xfff8fafc.toInt())
         }
-        content.addView(TextView(this).apply {
-            text = "DroidDiag VM"
+        root.addView(TextView(this).apply {
+            text = "DroidDiag"
             textSize = 28f
-            setTextColor(0xff172554.toInt())
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xff0f172a.toInt())
         })
-        content.addView(TextView(this).apply {
-            text = "ARM32 virtual machine · Android controller"
-            textSize = 14f
+        root.addView(TextView(this).apply {
+            text = "Bare-metal diagnostics · ARM32 virtual machine"
+            textSize = 13f
+            setTextColor(0xff64748b.toInt())
+            setPadding(0, 2, 0, 12)
         })
         statusLabel = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, 24, 0, 16)
+            textSize = 14f
+            setTextColor(0xff1e3a8a.toInt())
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xffdbeafe.toInt())
         }
-        content.addView(statusLabel)
-        content.addView(TextView(this).apply {
-            text = "USB Mass Storage"
-            textSize = 18f
-            setPadding(0, 8, 0, 8)
+        root.addView(statusLabel)
+
+        pageFlipper = ViewFlipper(this).apply {
+            inAnimation = android.view.animation.AnimationUtils.loadAnimation(
+                this@MainActivity, android.R.anim.slide_in_left
+            )
+            outAnimation = android.view.animation.AnimationUtils.loadAnimation(
+                this@MainActivity, android.R.anim.slide_out_right
+            )
+            setOnTouchListener(object : android.view.View.OnTouchListener {
+                private var downX = 0f
+                override fun onTouch(view: android.view.View, event: MotionEvent): Boolean {
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.x
+                            return true
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val delta = event.x - downX
+                            if (kotlin.math.abs(delta) > 80f) {
+                                if (delta < 0 && displayedChild == 0) showPage(1)
+                                else if (delta > 0 && displayedChild == 1) showPage(0)
+                            }
+                            return true
+                        }
+                    }
+                    return true
+                }
+            })
+        }
+        root.addView(pageFlipper, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        val usbPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4, 16, 4, 12)
+        }
+        usbPage.addView(sectionHeading("01  ·  USB MASS STORAGE"))
+        usbPage.addView(TextView(this).apply {
+            text = "Connect one USB mass-storage device. DDVM will inspect its identity and capacity before allowing preparation or VM startup."
+            textSize = 14f
+            setTextColor(0xff475569.toInt())
+            setPadding(0, 0, 0, 16)
         })
         usbLabel = TextView(this).apply {
             text = "USB storage: checking connected devices…"
             textSize = 14f
-            setPadding(0, 8, 0, 0)
+            setTextColor(0xff0f172a.toInt())
+            setPadding(16, 16, 16, 16)
+            setBackgroundColor(0xffffffff.toInt())
         }
-        content.addView(usbLabel)
-        content.addView(actionButton("Refresh USB devices") {
+        usbPage.addView(usbLabel)
+        usbPage.addView(actionButton("Refresh USB devices") {
             refreshUsbStatus("Manual USB refresh", true)
         })
         usbPrepareButton = actionButton("Make DroidDiag Bootable USB") {
             confirmMakeBootableUsb()
-        }.apply { isEnabled = false }
-        content.addView(usbPrepareButton)
-        content.addView(TextView(this).apply {
-            text = "VM Controls"
-            textSize = 18f
-            setPadding(0, 24, 0, 8)
+        }.apply {
+            isEnabled = false
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xff1d4ed8.toInt())
+            setTextColor(0xffffffff.toInt())
+        }
+        usbPage.addView(usbPrepareButton)
+        usbPage.addView(TextView(this).apply {
+            text = "Preparing the USB erases its existing contents. DDVM asks for confirmation before writing and verifies both ext2 payload files afterward."
+            textSize = 12f
+            setTextColor(0xff64748b.toInt())
+            setPadding(4, 12, 4, 0)
         })
-        content.addView(actionButton("Start VM") { startVm() })
-        content.addView(actionButton("Stop VM") { stopVm() })
-        content.addView(actionButton("Reset VM") { resetVm() })
-        content.addView(TextView(this).apply {
-            text = "Guest Input"
-            textSize = 18f
-            setPadding(0, 24, 0, 8)
+        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) })
+
+        val vmPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4, 16, 4, 8)
+        }
+        vmPage.addView(sectionHeading("02  ·  VIRTUAL MACHINE"))
+        vmPage.addView(TextView(this).apply {
+            text = "One initialized machine · BIN primary · ELF available for handoff"
+            textSize = 13f
+            setTextColor(0xff64748b.toInt())
+            setPadding(0, 0, 0, 12)
         })
+
+        val controlsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xffffffff.toInt())
+        }
+        controlsCard.addView(TextView(this).apply {
+            text = "VM CONTROLS"
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xff475569.toInt())
+            setPadding(0, 0, 0, 12)
+        })
+        val controlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        controlRow.addView(controlCard("START", "Run guest", 0xff15803d.toInt()) { startVm() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
+        controlRow.addView(controlCard("STOP", "Pause guest", 0xffb91c1c.toInt()) { stopVm() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 3; marginEnd = 3 })
+        controlRow.addView(controlCard("RESET", "Restart guest", 0xff1d4ed8.toInt()) { resetVm() },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 6 })
+        controlsCard.addView(controlRow)
+        vmPage.addView(controlsCard)
+
+        vmPage.addView(sectionHeading("GUEST INPUT"))
         commandInput = EditText(this).apply {
-            hint = "Enter guest input"
+            hint = "Type input for the guest UART"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
+            setPadding(12, 8, 12, 8)
+            setBackgroundColor(0xffffffff.toInt())
         }
-        content.addView(commandInput)
-        content.addView(actionButton("Send to guest") { sendGuestInput() })
-        content.addView(TextView(this).apply {
-            text = "Console"
-            textSize = 18f
-            setPadding(0, 24, 0, 8)
-        })
+        vmPage.addView(commandInput)
+        vmPage.addView(actionButton("Send to guest") { sendGuestInput() })
+
+        vmPage.addView(sectionHeading("CONSOLE"))
         consoleLabel = TextView(this).apply {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
             setTextIsSelectable(true)
-            setPadding(12, 12, 12, 12)
-            setBackgroundColor(0xfff1f5f9.toInt())
+            setTextColor(0xffe2e8f0.toInt())
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xff0f172a.toInt())
         }
         val consoleScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(consoleLabel)
         }
-        content.addView(consoleScroll, LinearLayout.LayoutParams(
+        vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        val pageScroll = ScrollView(this)
-        pageScroll.addView(content)
-        setContentView(pageScroll)
+        pageFlipper.addView(ScrollView(this).apply { addView(vmPage) })
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 10, 0, 0)
+        }
+        val backButton = actionButton("‹  USB") { showPage(0) }
+        navigation.addView(backButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        pageIndicator = TextView(this).apply {
+            text = "PAGE 1 / 2"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xff64748b.toInt())
+            gravity = Gravity.CENTER
+        }
+        navigation.addView(pageIndicator, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        navigation.addView(actionButton("VM  ›") { showPage(1) },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(navigation)
+        setContentView(root)
+        showPage(0)
+    }
+
+    private fun sectionHeading(label: String): TextView = TextView(this).apply {
+        text = label
+        textSize = 16f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setTextColor(0xff0f172a.toInt())
+        setPadding(0, 20, 0, 10)
+    }
+
+    private fun controlCard(
+        label: String,
+        description: String,
+        color: Int,
+        action: () -> Unit
+    ): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        setPadding(6, 12, 6, 12)
+        setBackgroundColor(0xfff1f5f9.toInt())
+        addView(TextView(this@MainActivity).apply {
+            text = label
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(color)
+            gravity = Gravity.CENTER
+        })
+        addView(TextView(this@MainActivity).apply {
+            text = description
+            textSize = 10f
+            setTextColor(0xff64748b.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, 4, 0, 8)
+        })
+        addView(Button(this@MainActivity).apply {
+            text = label
+            textSize = 11f
+            isAllCaps = false
+            setTextColor(0xffffffff.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+            setOnClickListener { action() }
+        })
+    }
+
+    private fun showPage(index: Int) {
+        pageFlipper.displayedChild = index.coerceIn(0, 1)
+        pageIndicator.text = if (pageFlipper.displayedChild == 0) "PAGE 1 / 2" else "PAGE 2 / 2"
     }
 
     private fun actionButton(label: String, action: () -> Unit): Button =

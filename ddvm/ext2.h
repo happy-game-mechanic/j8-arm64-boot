@@ -33,6 +33,7 @@ bool ddvm_ext2_write_file(ddvm_ext2_fs *,uint32_t,uint32_t,const void *,size_t,s
 bool ddvm_ext2_rename(ddvm_ext2_fs *,const char *,const char *);
 bool ddvm_ext2_delete(ddvm_ext2_fs *,const char *);
 bool ddvm_ext2_create_file(ddvm_ext2_fs *,const char *,const char *,uint16_t,const void *,size_t,uint32_t *);
+bool ddvm_ext2_create_directory(ddvm_ext2_fs *,const char *,uint16_t,uint32_t *);
 bool ddvm_ext2_lookup(const ddvm_ext2_fs *,const char *,uint32_t *);
 bool ddvm_ext2_read_path(const ddvm_ext2_fs *,const char *,uint32_t,void *,size_t,size_t *);
 bool ddvm_ext2_list_path(const ddvm_ext2_fs *,const char *,char *,size_t,size_t *);

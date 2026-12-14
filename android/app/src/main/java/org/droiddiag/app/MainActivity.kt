@@ -62,7 +62,7 @@ class MainActivity : Activity() {
     private lateinit var guestLabel: TextView
     private lateinit var diskLabel: TextView
     private lateinit var usbLabel: TextView
-    private lateinit var usbFormatButton: Button
+    private lateinit var usbPrepareButton: Button
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
@@ -89,7 +89,7 @@ class MainActivity : Activity() {
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     usbDevice = null
                     usbDeviceInfo = null
-                    usbFormatButton.isEnabled = false
+                    usbPrepareButton.isEnabled = false
                     refreshUsbStatus("USB device detached", true)
                 }
                 USB_PERMISSION_ACTION -> {
@@ -97,7 +97,7 @@ class MainActivity : Activity() {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     if (granted) refreshUsbStatus("USB access granted", true)
                     else {
-                        usbFormatButton.isEnabled = false
+                        usbPrepareButton.isEnabled = false
                         usbLabel.text = "USB detected, but DDVM was not granted USB-device access."
                     }
                 }
@@ -108,8 +108,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
-        statusLabel.text = "DDVM ready · select an ARM32 guest ELF"
-        consoleLabel.text = "DDVM console\n${nativeVersion()}\nSelect a guest ELF to begin.\n"
+        statusLabel.text = "DDVM ready · choose USB preparation or select an ARM32 guest ELF"
+        consoleLabel.text = "DDVM console\n${nativeVersion()}\nChoose Make DroidDiag Bootable USB to prepare a drive, or select an ARM32 guest ELF to start DDVM.\n"
     }
 
     private fun buildScreen() {
@@ -143,23 +143,23 @@ class MainActivity : Activity() {
         }
         content.addView(diskLabel)
         content.addView(actionButton("Choose disk image") { openDocument(diskPicker, "*/*") })
-        usbLabel = TextView(this).apply {
+        content.addView(TextView(this).apply {\n            text = "USB preparation"\n            textSize = 18f\n            setPadding(0, 24, 0, 8)\n        })\n        content.addView(TextView(this).apply {\n            text = "Prepare a dedicated USB drive for DroidDiag. Existing data will be erased."\n            textSize = 13f\n        })\n        usbLabel = TextView(this).apply {
             text = "USB storage: checking connected devices…"
             textSize = 14f
             setPadding(0, 16, 0, 0)
         }
         content.addView(usbLabel)
         content.addView(actionButton("Refresh USB devices") { refreshUsbStatus("Manual USB refresh", true) })
-        usbFormatButton = actionButton("Format USB") { confirmFormatUsb() }.apply {
+        usbPrepareButton = actionButton("Make DroidDiag Bootable USB") { confirmMakeBootableUsb() }.apply {
             isEnabled = false
         }
-        content.addView(usbFormatButton)
+        content.addView(usbPrepareButton)
         content.addView(TextView(this).apply {
-            text = "VM controls"
+            text = "DDVM controls"
             textSize = 18f
             setPadding(0, 24, 0, 8)
         })
-        content.addView(actionButton("Start VM") { startVm() })
+        content.addView(actionButton("Start DDVM") { startVm() })
         content.addView(actionButton("Stop VM") { stopVm() })
         content.addView(actionButton("Reset VM") { resetVm() })
         content.addView(TextView(this).apply {
@@ -425,7 +425,7 @@ class MainActivity : Activity() {
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         if (manager == null) {
             usbLabel.text = "Android USB host service is unavailable."
-            usbFormatButton.isEnabled = false
+            usbPrepareButton.isEnabled = false
             return
         }
         val devices = manager.deviceList.values.filter { candidate ->
@@ -438,7 +438,7 @@ class MainActivity : Activity() {
         if (devices.size > 1) {
             usbDevice = null
             usbDeviceInfo = null
-            usbFormatButton.isEnabled = false
+            usbPrepareButton.isEnabled = false
             usbLabel.text = "Multiple USB mass-storage devices detected. Disconnect all but the one you intend to format."
             return
         }
@@ -446,12 +446,12 @@ class MainActivity : Activity() {
         if (device == null) {
             usbDevice = null
             usbDeviceInfo = null
-            usbFormatButton.isEnabled = false
+            usbPrepareButton.isEnabled = false
             usbLabel.text = "No supported USB Mass Storage device detected."
             return
         }
         usbDevice = device
-        usbFormatButton.isEnabled = false
+        usbPrepareButton.isEnabled = false
         if (!manager.hasPermission(device)) {
             usbDeviceInfo = null
             usbLabel.text = "USB mass-storage device detected. Requesting DDVM USB-device permission…"
@@ -479,7 +479,7 @@ class MainActivity : Activity() {
                 if (stillConnected == null || stillConnected.deviceId != device.deviceId) {
                     usbDevice = null
                     usbDeviceInfo = null
-                    usbFormatButton.isEnabled = false
+                    usbPrepareButton.isEnabled = false
                     usbLabel.text = "USB device changed during inspection. Refresh devices."
                     return@runOnUiThread
                 }
@@ -487,11 +487,11 @@ class MainActivity : Activity() {
                     usbDevice = device
                     usbDeviceInfo = info
                     usbLabel.text = "USB: ${info.vendor} ${info.product}\nCapacity: ${info.capacityText} · ${info.blockCount} × ${info.blockSize}-byte sectors\nRaw USB access available; no sectors changed."
-                    usbFormatButton.isEnabled = true
+                    usbPrepareButton.isEnabled = true
                     if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
                 }.onFailure { failure ->
                     usbDeviceInfo = null
-                    usbFormatButton.isEnabled = false
+                    usbPrepareButton.isEnabled = false
                     usbLabel.text = "USB detected, but raw access is unavailable: ${failure.message ?: "unknown error"}"
                     if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
                 }
@@ -499,26 +499,26 @@ class MainActivity : Activity() {
         }, "DDVM-USB-Probe").start()
     }
 
-    private fun confirmFormatUsb() {
+    private fun confirmMakeBootableUsb() {
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         val device = usbDevice
         val info = usbDeviceInfo
         if (manager == null || device == null || info == null || !manager.hasPermission(device)) {
             statusLabel.text = "Refresh and identify a USB mass-storage device before formatting."
-            usbFormatButton.isEnabled = false
+            usbPrepareButton.isEnabled = false
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Format USB storage?")
+            .setTitle("Make DroidDiag Bootable USB?")
             .setMessage(
                 "DEVICE: ${info.vendor} ${info.product}\n" +
                     "CAPACITY: ${info.capacityText}\n\n" +
                     "This will erase the partition table and all existing data on this USB device. " +
                     "DDVM will create one MBR partition containing ext2. This cannot be undone.\n\n" +
-                    "This step does not install the ARM32 boot stage; the USB will not yet be bootable by DroidDiag."
+                    "Important: this version prepares the USB filesystem only. The DroidDiag ARM32 boot payload is not installed yet, so the drive will not be bootable until payload installation is added."
             )
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Erase and format") { _, _ -> performUsbFormat(device, info) }
+            .setPositiveButton("Prepare USB (erase data)") { _, _ -> performUsbFormat(device, info) }
             .show()
     }
 
@@ -528,8 +528,8 @@ class MainActivity : Activity() {
             statusLabel.text = "USB permission is no longer available. No format was started."
             return
         }
-        usbFormatButton.isEnabled = false
-        statusLabel.text = "USB formatting started… Do not disconnect the device."
+        usbPrepareButton.isEnabled = false
+        statusLabel.text = "Preparing DroidDiag USB storage… Do not disconnect the device."
         Thread({
             val result = runCatching {
                 val current = manager.deviceList[device.deviceName]
@@ -548,13 +548,13 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 result.onSuccess {
-                    usbLabel.text = "USB formatted: MBR + ext2 · ${expected.capacityText}. No bootloader installed yet."
-                    statusLabel.text = "USB ext2 preparation completed; boot-stage installation remains required."
-                    appendConsole("USB formatting completed: MBR partition and ext2 filesystem created.")
+                    usbLabel.text = "USB storage prepared: MBR + ext2 · ${expected.capacityText}. Boot payload not installed."
+                    statusLabel.text = "USB storage prepared; DroidDiag boot payload installation is still required."
+                    appendConsole("USB preparation completed: MBR partition and ext2 filesystem created. Boot payload not installed.")
                 }.onFailure { failure ->
-                    statusLabel.text = "USB formatting failed"
+                    statusLabel.text = "USB preparation failed"
                     usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."
-                    appendConsole("USB FORMAT ERROR: ${failure.message ?: "unknown error"}")
+                    appendConsole("USB PREPARATION ERROR: ${failure.message ?: "unknown error"}")
                 }
                 refreshUsbStatus()
             }

@@ -34,6 +34,7 @@ class MainActivity : Activity() {
 
     private external fun nativeVersion(): String
     private external fun nativeCreate(elf: ByteArray, disk: ByteArray?): String
+    private external fun nativeCreateBin(bin: ByteArray, disk: ByteArray?): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
     private external fun nativeStart(): Boolean

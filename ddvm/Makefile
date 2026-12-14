@@ -2,9 +2,15 @@ CC ?= cc
 CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -pedantic
 ARM_CC ?= arm-linux-gnueabihf-gcc
 ARM_OBJDUMP ?= arm-linux-gnueabihf-objdump
+ARM_OBJCOPY ?= arm-linux-gnueabihf-objcopy
 ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv5te -marm -mfloat-abi=soft
 ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
-.PHONY: all test real-ext2-test guest guest-test clean
+ARM_RAW_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mcpu=cortex-a15 -marm -mfloat-abi=soft
+ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linker32-raw.ld
+RAW_BUILD := build
+RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
+RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
+.PHONY: all test real-ext2-test guest guest-test raw-bin clean
 all: test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader
 test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_arm32.c -o $@
@@ -14,6 +20,8 @@ test_machine_storage: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c mach
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_machine_storage.c -o $@
 test_bin_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_loader.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_loader.c -o $@
+test_bin_boot: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h raw-bin
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
@@ -33,11 +41,25 @@ guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
 guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c guest_runner.c -o $@
+
+$(RAW_BUILD):
+	mkdir -p $(RAW_BUILD)
+$(RAW_BUILD)/start32_raw.o: ../src/start32_raw.S | $(RAW_BUILD)
+	$(ARM_CC) $(ARM_RAW_CFLAGS) -c $< -o $@
+$(RAW_BUILD)/main32_raw.o: ../src/main32_raw.c | $(RAW_BUILD)
+	$(ARM_CC) $(ARM_RAW_CFLAGS) -c $< -o $@
+$(RAW_ELF): $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o ../linker32-raw.ld
+	$(ARM_CC) $(ARM_RAW_CFLAGS) $(ARM_RAW_LDFLAGS) $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o -o $@
+$(RAW_BIN): $(RAW_ELF)
+	$(ARM_OBJCOPY) -O binary $< $@
+raw-bin: $(RAW_BIN)
+
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
-guest-test: test guest.elf guest_runner
+guest-test: test guest.elf guest_runner raw-bin test_bin_boot
 	$(ARM_OBJDUMP) -d guest.elf
 	arm-linux-gnueabihf-readelf -l guest.elf
 	./guest_runner guest.elf
+	./test_bin_boot $(RAW_BIN)
 clean:
-	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader guest.elf guest_runner
+	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_bin_boot guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

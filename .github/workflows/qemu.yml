@@ -63,7 +63,7 @@ jobs:
           set -e
           cat qemu-droiddiag-output.txt
           grep -Fq "DroidDiag ARM32 raw payload" qemu-droiddiag-output.txt
-          grep -Fq "Hello World!" qemu-droiddiag-output.txt
+          grep -Fq "BIN: Hello World!" qemu-droiddiag-output.txt
           if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
             echo "QEMU exited unexpectedly with status $qemu_status."
             exit "$qemu_status"

@@ -34,9 +34,10 @@ void kernel_main(uint32_t machine_type, uintptr_t dtb_address)
     (void)dtb_address;
 
     uart_puts("DroidDiag ARM32 raw payload\n");
-    uart_puts("Hello World!\n");
+    uart_puts("BIN: Hello World!\n");
 
+    /* Keep the payload resident; the BIN ABI does not require WFI support. */
     for (;;) {
-        __asm__ volatile("wfi");
+        __asm__ volatile("b .");
     }
 }

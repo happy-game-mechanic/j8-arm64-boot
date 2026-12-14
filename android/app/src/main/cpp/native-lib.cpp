@@ -19,6 +19,7 @@ constexpr uint32_t kTimerBase = 0x10000000u;
 constexpr uint32_t kIrqControllerBase = 0x10000100u;
 constexpr uint32_t kUartBase = 0x10000200u;
 constexpr size_t kMaxElfSize = 32u * 1024u * 1024u;
+constexpr size_t kMaxBinSize = DDVM_MACHINE_BIN_RAM_SIZE - (DDVM_BIN32_LOAD_ADDRESS - DDVM_MACHINE_BIN_RAM_BASE);
 constexpr size_t kMaxDiskSize = 64u * 1024u * 1024u;
 constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
 constexpr uint64_t kMaxSliceInstructions = 250000u;
@@ -52,6 +53,18 @@ bool capture_guest_output(void *context, uint32_t fd,
     }
 }
 
+bool capture_uart_output(void *context, uint8_t value) {
+    auto *engine = static_cast<Engine *>(context);
+    if (!engine || engine->output.size() >= kMaxBufferedOutput)
+        return false;
+    try {
+        engine->output.push_back(static_cast<char>(value));
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 jstring java_string(JNIEnv *env, const std::string &value) {
     return env->NewStringUTF(value.c_str());
 }
@@ -77,14 +90,16 @@ Java_org_droiddiag_app_MainActivity_nativeVersion(JNIEnv *env, jobject) {
     return env->NewStringUTF("DDVM ARM32 engine 0.2.0");
 }
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
-                                                  jbyteArray elf_array,
-                                                  jbyteArray disk_array) {
-    if (!elf_array) return env->NewStringUTF("No guest ELF was supplied");
-    const jsize length = env->GetArrayLength(elf_array);
-    if (length < 52 || static_cast<size_t>(length) > kMaxElfSize)
-        return env->NewStringUTF("Guest ELF size is outside the supported range");
+static jstring create_engine(JNIEnv *env, jbyteArray image_array,
+                               jbyteArray disk_array, bool bin_image) {
+    if (!image_array)
+        return env->NewStringUTF(bin_image ? "No guest BIN was supplied" : "No guest ELF was supplied");
+    const jsize length = env->GetArrayLength(image_array);
+    const size_t image_limit = bin_image ? kMaxBinSize : kMaxElfSize;
+    const jsize minimum_size = bin_image ? 4 : 52;
+    if (length < minimum_size || static_cast<size_t>(length) > image_limit)
+        return env->NewStringUTF(bin_image ? "Guest BIN size is outside the supported range"
+                                           : "Guest ELF size is outside the supported range");
 
     size_t disk_size = 0u;
     if (disk_array) {
@@ -131,6 +146,8 @@ Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
     config.uart_base = kUartBase;
     config.timer_irq = 4u;
     config.uart_irq = 5u;
+    config.uart_tx_context = engine.get();
+    config.uart_tx = capture_uart_output;
     config.guest_io_context = engine.get();
     config.guest_write = capture_guest_output;
 
@@ -139,18 +156,39 @@ Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
     engine->initialized = true;
     ddvm_machine_stop(&engine->machine);
 
-    std::vector<uint8_t> elf(static_cast<size_t>(length));
-    env->GetByteArrayRegion(elf_array, 0, length,
-                            reinterpret_cast<jbyte *>(elf.data()));
+    std::vector<uint8_t> image(static_cast<size_t>(length));
+    env->GetByteArrayRegion(image_array, 0, length,
+                            reinterpret_cast<jbyte *>(image.data()));
     if (env->ExceptionCheck()) return nullptr;
-    if (!ddvm_machine_load_elf32(&engine->machine, elf.data(), elf.size()))
-        return env->NewStringUTF("DDVM rejected the ELF32 image or its load segments");
+    const bool loaded = bin_image
+        ? ddvm_machine_load_bin32(&engine->machine, image.data(), image.size())
+        : ddvm_machine_load_elf32(&engine->machine, image.data(), image.size());
+    if (!loaded)
+        return env->NewStringUTF(bin_image
+            ? "DDVM rejected the flat ARM32 BIN image or its load range"
+            : "DDVM rejected the ELF32 image or its load segments");
     if (!ddvm_machine_start(&engine->machine))
         return env->NewStringUTF("DDVM could not start the loaded guest");
 
-    engine->output.append("DDVM initialized · ARM32 guest loaded\n");
+    engine->output.append(bin_image
+        ? "DDVM initialized · ARM32 BIN primary payload loaded\n"
+        : "DDVM initialized · ARM32 ELF guest loaded\n");
     g_engine = std::move(engine);
     return env->NewStringUTF("");
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
+                                                  jbyteArray elf_array,
+                                                  jbyteArray disk_array) {
+    return create_engine(env, elf_array, disk_array, false);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeCreateBin(JNIEnv *env, jobject,
+                                                     jbyteArray bin_array,
+                                                     jbyteArray disk_array) {
+    return create_engine(env, bin_array, disk_array, true);
 }
 
 extern "C" JNIEXPORT jint JNICALL

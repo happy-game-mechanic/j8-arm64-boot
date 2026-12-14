@@ -49,6 +49,9 @@ typedef struct {
     uint32_t bin_ram_base;
     void *block_storage;
     size_t block_storage_size;
+    uint32_t block_sector_count;
+    void *block_read_context;
+    ddvm_block_read_fn block_read;
     uint32_t ram_base, timer_base, irqc_base, uart_base;
     unsigned timer_irq, uart_irq;
     void *uart_tx_context;

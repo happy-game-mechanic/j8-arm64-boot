@@ -28,7 +28,14 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         (config->block_storage != NULL &&
          (config->block_storage_size < DDVM_BLOCK_SECTOR_SIZE ||
           config->block_storage_size % DDVM_BLOCK_SECTOR_SIZE != 0u ||
-          config->block_storage_size / DDVM_BLOCK_SECTOR_SIZE > UINT32_MAX)) ||
+          config->block_storage_size / DDVM_BLOCK_SECTOR_SIZE > UINT32_MAX ||
+          config->block_read != NULL || config->block_sector_count != 0u ||
+          config->block_read_context != NULL)) ||
+        (config->block_read != NULL &&
+         (config->block_storage != NULL || config->block_storage_size != 0u ||
+          config->block_sector_count == 0u || config->block_read_context == NULL)) ||
+        (config->block_read == NULL &&
+         (config->block_sector_count != 0u || config->block_read_context != NULL)) ||
         !valid_region(config->ram_base, (uint32_t)config->ram_size) ||
         !valid_region(config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
         !valid_region(config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
@@ -81,6 +88,11 @@ bool ddvm_machine_init(ddvm_machine *machine,
         !ddvm_block_device_init(&machine->block_device, config->block_storage,
                                 config->block_storage_size))
         return false;
+    if (config->block_read &&
+        !ddvm_block_device_init_reader(&machine->block_device,
+            config->block_sector_count, config->block_read_context,
+            config->block_read))
+        return false;
     if (machine->block_device.initialized) {
         machine->filesystem_mounted = ddvm_ext2_mount(&machine->ext2_fs,
                                                        &machine->block_device);
@@ -92,11 +104,9 @@ bool ddvm_machine_init(ddvm_machine *machine,
                 found = ddvm_gpt_find_linux_partition(&machine->block_device,
                                                        &first_sector, &sector_count);
             if (found) {
-                const size_t offset = (size_t)first_sector * DDVM_BLOCK_SECTOR_SIZE;
-                const size_t length = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
-                if (ddvm_block_device_init(&machine->partition_device,
-                                           machine->block_device.storage + offset,
-                                           length))
+                if (ddvm_block_device_init_view(&machine->partition_device,
+                                                   &machine->block_device,
+                                                   first_sector, sector_count))
                     machine->filesystem_mounted =
                         ddvm_ext2_mount(&machine->ext2_fs,
                                         &machine->partition_device);

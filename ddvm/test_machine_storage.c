@@ -9,6 +9,15 @@
 #define PARTITION_SECTORS 128u
 #define GPT_PARTITION_START 40u
 #define FS_BYTES (64u * 1024u)
+typedef struct { const uint8_t *bytes; uint32_t sectors; unsigned reads; } sector_source;
+static bool read_source(void *context,uint32_t first,uint32_t count,void *out) {
+    sector_source *source=(sector_source *)context;
+    if(!source||!out||count==0u||(uint64_t)first+count>source->sectors)return false;
+    memcpy(out,source->bytes+(size_t)first*DDVM_BLOCK_SECTOR_SIZE,
+           (size_t)count*DDVM_BLOCK_SECTOR_SIZE);
+    source->reads++;
+    return true;
+}
 
 static void put16(uint8_t *p, uint16_t v) {
     p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
@@ -117,6 +126,28 @@ static void verify_partition_mount(bool gpt) {
     assert(ddvm_ext2_read_block(&machine.ext2_fs,20u,data,sizeof(data)));
     assert(data[0]==0x5au);
 }
+static void verify_streaming_partition_mount(void) {
+    uint8_t disk[DISK_SECTORS*512u], fs[FS_BYTES], ram[4096], data[1024], write_data[512]={0};
+    memset(disk,0,sizeof(disk)); memset(ram,0,sizeof(ram)); make_ext2(fs);
+    memcpy(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs)); make_mbr(disk);
+    sector_source source={disk,DISK_SECTORS,0u};
+    const ddvm_machine_config config={
+        .ram=ram,.ram_size=sizeof(ram),.block_sector_count=DISK_SECTORS,
+        .block_read_context=&source,.block_read=read_source,.ram_base=0x1000u,
+        .timer_base=0x4000u,.irqc_base=0x4100u,.uart_base=0x4200u,
+        .timer_irq=4u,.uart_irq=5u
+    };
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine,&config,0x1000u));
+    assert(machine.filesystem_mounted && machine.partition_device.initialized);
+    assert(machine.partition_device.parent==&machine.block_device);
+    assert(machine.partition_device.parent_first_sector==PARTITION_START);
+    assert(machine.ext2_fs.device==&machine.partition_device);
+    assert(ddvm_ext2_read_block(&machine.ext2_fs,20u,data,sizeof(data)));
+    assert(data[0]==0x5au && source.reads>0u);
+    assert(!ddvm_block_write(&machine.partition_device,0u,1u,write_data));
+    assert(!ddvm_block_read(&machine.partition_device,PARTITION_SECTORS,1u,data));
+}
 static void verify_unpartitioned_mount(void) {
     uint8_t disk[FS_BYTES],ram[4096];
     make_ext2(disk); memset(ram,0,sizeof(ram));
@@ -136,6 +167,7 @@ int main(void) {
     verify_unpartitioned_mount();
     verify_partition_mount(false);
     verify_partition_mount(true);
-    puts("DDVM direct, MBR-partition and GPT-partition ext2 machine mounts: PASS");
+    verify_streaming_partition_mount();
+    puts("DDVM direct, MBR/GPT and callback-streamed ext2 partition mounts: PASS");
     return 0;
 }

@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, bin, return, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, return, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";
@@ -146,8 +146,12 @@ void _start(void) {
             if(ddvm_read(&input,1u)==0) continue;
             if(input=='\r') continue;
             if(input=='\n') { print("\n"); break; }
-            if(input=='\b'||input==0x7f) { if(used) --used; continue; }
+            if(input=='\b'||input==0x7f) {
+                if(used) { --used; print("\b \b"); }
+                continue;
+            }
             command[used++]=input;
+            (void)ddvm_write(1u,&input,1u);
         }
         command[used]='\0';
         char *argument=command;
@@ -251,8 +255,7 @@ void _start(void) {
             ok=ok&&ddvm_file_stat(renamed,metadata)==20&&metadata[2]==0u;
             ok=ok&&ddvm_file_delete(renamed)==0;
             print(ok?mutate_pass:mutate_fail);
-        } else if(equal(command,"bin")) ddvm_exec_bin();
-        else if(equal(command,"return")) ddvm_return();
+        } else if(equal(command,"return")) ddvm_return();
         else if(equal(command,"exit")) ddvm_exit(0u);
         else if(used!=0u) print(unknown);
     }

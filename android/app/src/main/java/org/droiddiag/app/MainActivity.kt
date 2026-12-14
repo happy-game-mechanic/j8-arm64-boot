@@ -331,6 +331,8 @@ class MainActivity : Activity() {
             }
             launchExecution()
         } catch (failure: Exception) {
+            activeUsbTransport?.close()
+            activeUsbTransport = null
             statusLabel.text = "Start failed"
             diskLabel.text = if (diskUri == null) "Disk image: none"
                 else "Disk image: selected · not attached"

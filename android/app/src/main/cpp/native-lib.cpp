@@ -148,6 +148,7 @@ static jstring create_engine(JNIEnv *env, jbyteArray image_array,
     }
 
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_engine) release_usb_callback(env, g_engine.get());
     g_engine.reset();
     auto engine = std::unique_ptr<Engine>(new (std::nothrow) Engine());
     if (!engine) return env->NewStringUTF("Unable to allocate DDVM engine");
@@ -213,6 +214,10 @@ static jstring create_engine(JNIEnv *env, jbyteArray image_array,
         return env->NewStringUTF("DDVM machine initialization failed");
     }
     engine->initialized = true;
+    if (usb_activity && !engine->machine.filesystem_mounted) {
+        release_usb_callback(env, engine.get());
+        return env->NewStringUTF("USB storage was read, but no supported ext2 filesystem could be mounted");
+    }
     ddvm_machine_stop(&engine->machine);
 
     std::vector<uint8_t> image(static_cast<size_t>(length));
@@ -349,9 +354,10 @@ Java_org_droiddiag_app_MainActivity_nativeStorageStatus(JNIEnv *env, jobject) {
     const auto bytes = g_engine->machine.block_device.storage_size;
     const std::string filesystem = g_engine->machine.filesystem_mounted
         ? "ext2 mounted" : "no supported ext2 filesystem detected";
+    const bool streaming = g_engine->machine.block_device.read_fn != nullptr;
     return java_string(env, "Storage: " + std::to_string(bytes / (1024u * 1024u)) +
         " MiB · " + std::to_string(sectors) + " sectors · " + filesystem +
-        " · volatile copy");
+        (streaming ? " · read-only USB streaming" : " · volatile memory copy"));
 }
 
 extern "C" JNIEXPORT jstring JNICALL

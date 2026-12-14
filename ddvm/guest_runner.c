@@ -79,7 +79,7 @@ int main(int argc,char**argv){
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
- assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, exit\n"));
+ assert(strstr(output.bytes,"Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, bin, exit\n"));
  if(!strstr(output.bytes,"/\ndd> \nDirectory changed.\ndd> \n/docs\n")){fprintf(stderr,"guest output (%zu bytes):\n%.*s\n",output.length,(int)output.length,output.bytes);abort();}
  assert(strstr(output.bytes,"hello.txt\n"));
  assert(strstr(output.bytes,"Directory change: FAIL\n"));

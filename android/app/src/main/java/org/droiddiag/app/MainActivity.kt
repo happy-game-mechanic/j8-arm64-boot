@@ -34,6 +34,7 @@ class MainActivity : Activity() {
 
     private external fun nativeVersion(): String
     private external fun nativeCreate(elf: ByteArray, disk: ByteArray?): String
+    private external fun nativeCreateUsb(elf: ByteArray, sectorCount: Long): String
     private external fun nativeCreateBin(bin: ByteArray, disk: ByteArray?): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
@@ -43,7 +44,20 @@ class MainActivity : Activity() {
     private external fun nativeSendInput(input: ByteArray): Boolean
     private external fun nativeStatus(): String
     private external fun nativeStorageStatus(): String
-    private external fun nativeDestroy()
+    private external fun nativeDestroyEngine()
+    private var activeUsbTransport: UsbMassStorageTransport? = null
+
+    private fun nativeUsbReadSectors(firstSector: Long, sectorCount: Int): ByteArray {
+        val transport = activeUsbTransport ?: throw IOException("USB storage is not attached to DDVM")
+        return transport.readSectors(firstSector, sectorCount)
+    }
+
+    private fun destroyEngine() {
+        if (engineReady) nativeDestroyEngine()
+        activeUsbTransport?.close()
+        activeUsbTransport = null
+        engineReady = false
+    }
 
     private lateinit var guestLabel: TextView
     private lateinit var diskLabel: TextView
@@ -210,7 +224,7 @@ class MainActivity : Activity() {
                 guestLabel.text = "Guest ELF: $uri"
                 if (engineReady) {
                     stopExecution()
-                    nativeDestroy()
+                    destroyEngine()
                     engineReady = false
                 }
                 appendConsole("Selected guest ELF: $uri")
@@ -277,12 +291,38 @@ class MainActivity : Activity() {
         try {
             if (!engineReady) {
                 val bytes = guestBytes ?: readGuest(uri).also { guestBytes = it }
-                val disk = diskUri?.let { readDisk(it) }
-                val error = nativeCreate(bytes, disk)
+                val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+                val device = usbDevice
+                val info = usbDeviceInfo
+                val error = if (manager != null && device != null && info != null &&
+                    manager.hasPermission(device)) {
+                    val current = manager.deviceList[device.deviceName]
+                        ?: throw IOException("USB device disconnected before DDVM initialization")
+                    if (current.deviceId != device.deviceId ||
+                        current.vendorId != device.vendorId || current.productId != device.productId)
+                        throw IOException("USB identity changed before DDVM initialization")
+                    val transport = UsbMassStorageTransport.open(manager, current)
+                    try {
+                        val actual = transport.inspect()
+                        if (actual.blockCount != info.blockCount || actual.blockSize != info.blockSize ||
+                            actual.vendor != info.vendor || actual.product != info.product)
+                            throw IOException("USB identity or capacity changed before DDVM initialization")
+                        activeUsbTransport = transport
+                        nativeCreateUsb(bytes, actual.blockCount)
+                    } catch (failure: Exception) {
+                        activeUsbTransport = null
+                        transport.close()
+                        throw failure
+                    }
+                } else {
+                    val disk = diskUri?.let { readDisk(it) }
+                    nativeCreate(bytes, disk)
+                }
                 if (error.isNotEmpty()) throw IllegalStateException(error)
                 engineReady = true
                 val storage = nativeStorageStatus()
-                diskLabel.text = if (diskUri == null) "Disk image: none · $storage"
+                diskLabel.text = if (activeUsbTransport != null) "Physical USB: read-only streaming · $storage"
+                    else if (diskUri == null) "Disk image: none · $storage"
                     else "Disk image: attached · $storage"
                 appendConsole("Guest ELF loaded and machine started.")
                 appendConsole(storage)

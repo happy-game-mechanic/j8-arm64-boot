@@ -32,6 +32,7 @@ internal class UsbMassStorageTransport private constructor(
 
     private var tag = 1
     private var closed = false
+    private var inspectedInfo: DeviceInfo? = null
 
     companion object {
         private const val TIMEOUT_MS = 5000
@@ -91,7 +92,7 @@ internal class UsbMassStorageTransport private constructor(
         if (lastLba == 0xffffffffL) throw IOException("USB capacity exceeds READ CAPACITY(10); 16-byte SCSI capacity is not supported")
         if (blockSize != 512L) throw IOException("Unsupported USB sector size: $blockSize bytes (expected 512)")
         return DeviceInfo(vendor.ifEmpty { "Unknown vendor" }, product.ifEmpty { "USB mass storage" },
-            blockSize.toInt(), lastLba + 1L)
+            blockSize.toInt(), lastLba + 1L).also { inspectedInfo = it }
     }
 
     /** Creates one MBR Linux partition containing a clean ext2 filesystem. No bootloader is installed. */
@@ -341,8 +342,12 @@ internal class UsbMassStorageTransport private constructor(
         }
     }
 
-    private fun readSectors(lba: Long, count: Int): ByteArray {
-        if (count <= 0 || count > MAX_TRANSFER / 512)
+    @Synchronized
+    fun readSectors(lba: Long, count: Int): ByteArray {
+        ensureOpen()
+        val info = inspectedInfo ?: throw IOException("USB capacity has not been inspected")
+        if (lba < 0 || count <= 0 || count > MAX_TRANSFER / 512 ||
+            lba + count.toLong() > info.blockCount)
             throw IOException("USB read request exceeds the bounded transfer size")
         val cdb = ByteArray(10)
         cdb[0] = 0x28

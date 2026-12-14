@@ -535,6 +535,7 @@ class MainActivity : Activity() {
         if (manager == null) {
             usbLabel.text = "Android USB host service is unavailable."
             usbPrepareButton.isEnabled = false
+            nextButton.isEnabled = false
             return
         }
         val devices = manager.deviceList.values.filter { candidate ->
@@ -606,6 +607,10 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 usbProbePending = false
+                if (usbDevice?.deviceName != device.deviceName || usbDevice?.deviceId != device.deviceId) {
+                    refreshUsbStatus()
+                    return@runOnUiThread
+                }
                 val stillConnected = manager.deviceList[device.deviceName]
                 if (stillConnected == null || stillConnected.deviceId != device.deviceId) {
                     usbDevice = null

@@ -470,8 +470,9 @@ class MainActivity : Activity() {
 
     private fun startVm() {
         if (operationInProgress) return
+        if (!beginOperationProgress("Starting DDVM", "Preparing the VM session…")) return
         stopExecution()
-        if (!beginOperationProgress("Starting DDVM", "Checking the selected USB device…")) return
+        updateOperationProgress("Checking the selected USB device…")
 
         Thread({
             val result = runCatching {

@@ -43,8 +43,8 @@ int main(void) {
     uart_capture output = {{0}, 0u};
     const ddvm_machine_config config = {
         .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
-        .timer_base = 0x4000u, .irqc_base = 0x4100u,
-        .uart_base = 0x4200u, .timer_irq = 4u, .uart_irq = 5u,
+        .timer_base = 0x20000u, .irqc_base = 0x20100u,
+        .uart_base = 0x20200u, .timer_irq = 4u, .uart_irq = 5u,
         .uart_tx_context = &output, .uart_tx = capture_tx
     };
     ddvm_machine machine;

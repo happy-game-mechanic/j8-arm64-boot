@@ -13,6 +13,8 @@ extern "C" {
 namespace {
 constexpr uint32_t kRamBase = 0x00001000u;
 constexpr size_t kRamSize = 8u * 1024u * 1024u;
+constexpr uint32_t kBinRamBase = DDVM_MACHINE_BIN_RAM_BASE;
+constexpr size_t kBinRamSize = DDVM_MACHINE_BIN_RAM_SIZE;
 constexpr uint32_t kTimerBase = 0x10000000u;
 constexpr uint32_t kIrqControllerBase = 0x10000100u;
 constexpr uint32_t kUartBase = 0x10000200u;
@@ -23,6 +25,7 @@ constexpr uint64_t kMaxSliceInstructions = 250000u;
 
 struct Engine {
     std::vector<uint8_t> ram;
+    std::vector<uint8_t> bin_ram;
     std::vector<uint8_t> disk;
     ddvm_machine machine{};
     std::string output;
@@ -99,6 +102,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
     if (!engine) return env->NewStringUTF("Unable to allocate DDVM engine");
     try {
         engine->ram.resize(kRamSize);
+        engine->bin_ram.resize(kBinRamSize);
     } catch (...) {
         return env->NewStringUTF("Unable to allocate guest RAM");
     }
@@ -119,6 +123,9 @@ Java_org_droiddiag_app_MainActivity_nativeCreate(JNIEnv *env, jobject,
     }
     config.ram_size = engine->ram.size();
     config.ram_base = kRamBase;
+    config.bin_ram = engine->bin_ram.data();
+    config.bin_ram_size = engine->bin_ram.size();
+    config.bin_ram_base = kBinRamBase;
     config.timer_base = kTimerBase;
     config.irqc_base = kIrqControllerBase;
     config.uart_base = kUartBase;

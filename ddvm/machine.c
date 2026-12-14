@@ -19,6 +19,11 @@ static bool overlaps(uint32_t a, uint32_t as, uint32_t b, uint32_t bs) {
 static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
     if (!config || !config->ram || config->ram_size < 4u ||
         config->ram_size > UINT32_MAX ||
+        ((config->bin_ram == NULL) != (config->bin_ram_size == 0u)) ||
+        (config->bin_ram_size > UINT32_MAX) ||
+        (config->bin_ram && !valid_region(config->bin_ram_base,
+                                           (uint32_t)config->bin_ram_size)) ||
+        (!config->bin_ram && config->bin_ram_base != 0u) ||
         ((config->block_storage == NULL) != (config->block_storage_size == 0u)) ||
         (config->block_storage != NULL &&
          (config->block_storage_size < DDVM_BLOCK_SECTOR_SIZE ||
@@ -35,6 +40,13 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         return false;
 
     const uint32_t ram_size = (uint32_t)config->ram_size;
+    const uint32_t bin_ram_size = (uint32_t)config->bin_ram_size;
+    if (config->bin_ram &&
+        (overlaps(config->ram_base, ram_size, config->bin_ram_base, bin_ram_size) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE)))
+        return false;
     return !overlaps(config->ram_base, ram_size, config->timer_base,
                      DDVM_MACHINE_TIMER_SIZE) &&
            !overlaps(config->ram_base, ram_size, config->irqc_base,
@@ -84,6 +96,11 @@ bool ddvm_machine_init(ddvm_machine *machine,
     if (!ddvm_bus_init(&machine->cpu.bus) ||
         !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
                           (uint32_t)config->ram_size,
+                          DDVM_MACHINE_RAM_PERMISSIONS))
+        return false;
+    if (config->bin_ram &&
+        !ddvm_bus_map_ram(&machine->cpu.bus, config->bin_ram_base,
+                          config->bin_ram, (uint32_t)config->bin_ram_size,
                           DDVM_MACHINE_RAM_PERMISSIONS))
         return false;
 
@@ -151,6 +168,13 @@ bool ddvm_machine_load_flat_image(ddvm_machine *machine, const void *image,
     return true;
 }
 
+
+bool ddvm_machine_load_bin32(ddvm_machine *machine, const void *image,
+                             size_t image_size) {
+    return ddvm_machine_load_flat_image(machine, image, image_size,
+                                        DDVM_BIN32_LOAD_ADDRESS,
+                                        DDVM_BIN32_ENTRY_OFFSET);
+}
 
 static uint16_t read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -293,8 +317,10 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
         const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
         if (region->ram) {
-            const uint64_t end = (uint64_t)region->base + region->size;
-            if (end > stack_end) stack_end = end;
+            /* Keep the default stack in primary RAM. The extra BIN window
+             * is a load region, not an ELF stack override. */
+            stack_end = (uint64_t)region->base + region->size;
+            break;
         }
     }
     if (stack_end != 0u)

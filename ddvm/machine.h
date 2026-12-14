@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define DDVM_MACHINE_BIN_RAM_BASE UINT32_C(0x80000000)
+#define DDVM_MACHINE_BIN_RAM_SIZE (8u * 1024u * 1024u)
 #define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
 #define DDVM_MACHINE_TIMER_SIZE 16u
 #define DDVM_MACHINE_IRQC_SIZE 12u
@@ -36,6 +38,9 @@ typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *d
 typedef struct {
     void *ram;
     size_t ram_size;
+    void *bin_ram;
+    size_t bin_ram_size;
+    uint32_t bin_ram_base;
     void *block_storage;
     size_t block_storage_size;
     uint32_t ram_base, timer_base, irqc_base, uart_base;
@@ -90,6 +95,8 @@ bool ddvm_machine_init(ddvm_machine *, const ddvm_machine_config *, uint32_t res
 bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,
                                   size_t image_size, uint32_t load_address,
                                   uint32_t entry_offset);
+bool ddvm_machine_load_bin32(ddvm_machine *, const void *image,
+                             size_t image_size);
 bool ddvm_machine_load_elf32(ddvm_machine *, const void *image, size_t image_size);
 bool ddvm_machine_start(ddvm_machine *);
 void ddvm_machine_stop(ddvm_machine *);

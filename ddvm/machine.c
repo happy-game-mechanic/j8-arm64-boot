@@ -844,6 +844,12 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
             guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
             ddvm_ext2_delete(&machine->ext2_fs, path))
             result = 0u;
+    } else if (number == DDVM_GUEST_SYSCALL_DIR_CREATE) {
+        char path[256]; uint32_t inode_number = 0u;
+        if (machine->filesystem_mounted &&
+            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ext2_create_directory(&machine->ext2_fs, path, 0755u, &inode_number))
+            result = inode_number;
     } else {
         machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
         machine->running = false;

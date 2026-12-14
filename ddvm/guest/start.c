@@ -252,7 +252,7 @@ void _start(void) {
             ok=ok&&ddvm_file_delete(renamed)==0;
             print(ok?mutate_pass:mutate_fail);
         } else if(equal(command,"bin")) ddvm_exec_bin();
-        } else if(equal(command,"exit")) ddvm_exit(0u);
+        else if(equal(command,"exit")) ddvm_exit(0u);
         else if(used!=0u) print(unknown);
     }
 }

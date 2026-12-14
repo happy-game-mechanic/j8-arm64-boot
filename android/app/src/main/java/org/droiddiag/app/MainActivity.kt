@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private lateinit var usbPrepareButton: Button
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
+    private lateinit var consoleScroll: ScrollView
     private lateinit var commandInput: EditText
     private lateinit var pageFlipper: ViewFlipper
     private lateinit var pageIndicator: TextView
@@ -328,7 +329,7 @@ class MainActivity : Activity() {
             setPadding(14, 14, 14, 14)
             setBackgroundColor(0xff0f172a.toInt())
         }
-        val consoleScroll = ScrollView(this).apply {
+        consoleScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(consoleLabel)
         }
@@ -784,6 +785,9 @@ class MainActivity : Activity() {
 
     private fun appendConsoleText(text: String) {
         consoleLabel.append(text)
+        consoleScroll.post {
+            consoleScroll.fullScroll(android.view.View.FOCUS_DOWN)
+        }
     }
 
     override fun onDestroy() {

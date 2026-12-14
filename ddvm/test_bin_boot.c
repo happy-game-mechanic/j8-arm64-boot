@@ -15,6 +15,24 @@ static bool capture_uart(void *context, uint8_t value) {
     return true;
 }
 
+static void send_uart_input(ddvm_machine *machine, const char *input, size_t length) {
+    for (size_t i = 0u; i < length; ++i) {
+        uint64_t steps = 0u;
+        while (machine->uart.rx_ready && machine->running && steps < 100000u) {
+            assert(ddvm_machine_step(machine));
+            ++steps;
+        }
+        assert(machine->running && !machine->uart.rx_ready);
+        assert(ddvm_machine_uart_receive(machine, (uint8_t)input[i]));
+        steps = 0u;
+        while (machine->uart.rx_ready && machine->running && steps < 100000u) {
+            assert(ddvm_machine_step(machine));
+            ++steps;
+        }
+        assert(machine->running && !machine->uart.rx_ready);
+    }
+}
+
 static uint8_t *read_file(const char *path, size_t *size) {
     FILE *file = fopen(path, "rb");
     if (!file) return NULL;
@@ -59,8 +77,26 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_start(&machine));
     assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
 
-    const char expected[] = "DroidDiag ARM32 raw payload\r\nBIN: Hello World!\r\n";
+    const char initial[] =
+        "DroidDiag ARM32 raw payload\r\n"
+        "BIN: Hello World!\r\n"
+        "BIN UART> ";
+    const char expected[] =
+        "DroidDiag ARM32 raw payload\r\n"
+        "BIN: Hello World!\r\n"
+        "BIN UART> "
+        "BIN UART received: hello\r\n"
+        "BIN UART> ";
     uint64_t steps = 0u;
+    while (output.length < sizeof(initial) - 1u && machine.running &&
+           steps < 1000000u) {
+        assert(ddvm_machine_step(&machine));
+        ++steps;
+    }
+    assert(output.length == sizeof(initial) - 1u);
+    assert(memcmp(output.bytes, initial, sizeof(initial) - 1u) == 0);
+    send_uart_input(&machine, "hello\n", sizeof("hello\n") - 1u);
+    steps = 0u;
     while (output.length < sizeof(expected) - 1u && machine.running &&
            steps < 1000000u) {
         assert(ddvm_machine_step(&machine));
@@ -70,7 +106,7 @@ int main(int argc, char **argv) {
     assert(memcmp(output.bytes, expected, sizeof(expected) - 1u) == 0);
     assert(machine.running);
     assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_NONE);
-    puts("DDVM primary ARM32 BIN boot and PL011 console output: PASS");
+    puts("DDVM primary ARM32 BIN boot, PL011 UART input and console output: PASS");
     free(image); free(bin_ram); free(low_ram);
     return 0;
 }

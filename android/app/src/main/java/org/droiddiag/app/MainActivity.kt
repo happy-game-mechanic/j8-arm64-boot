@@ -15,6 +15,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.EditText
 import android.text.InputType
 import android.widget.LinearLayout
@@ -89,6 +91,8 @@ class MainActivity : Activity() {
     private lateinit var commandInput: EditText
     private lateinit var pageFlipper: ViewFlipper
     private lateinit var pageIndicator: TextView
+    private lateinit var usbChoices: RadioGroup
+    private lateinit var nextButton: Button
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
@@ -108,6 +112,7 @@ class MainActivity : Activity() {
                     usbDevice = null
                     usbDeviceInfo = null
                     usbPrepareButton.isEnabled = false
+                    nextButton.isEnabled = false
                     refreshUsbStatus("USB device detached", true)
                 }
                 USB_PERMISSION_ACTION -> {
@@ -116,6 +121,7 @@ class MainActivity : Activity() {
                     if (granted) refreshUsbStatus("USB access granted", true)
                     else {
                         usbPrepareButton.isEnabled = false
+                        nextButton.isEnabled = false
                         usbLabel.text = "USB detected, but DDVM was not granted USB-device access."
                     }
                 }
@@ -212,6 +218,11 @@ class MainActivity : Activity() {
             setBackgroundColor(0xffffffff.toInt())
         }
         usbPage.addView(usbLabel)
+        usbChoices = RadioGroup(this).apply {
+            orientation = RadioGroup.VERTICAL
+            setPadding(8, 4, 8, 4)
+        }
+        usbPage.addView(usbChoices)
         usbPage.addView(actionButton("Refresh USB devices") {
             refreshUsbStatus("Manual USB refresh", true)
         })
@@ -229,7 +240,8 @@ class MainActivity : Activity() {
             setTextColor(0xff64748b.toInt())
             setPadding(4, 12, 4, 0)
         })
-        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) }, ViewFlipper.LayoutParams(\n            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT\n        ))
+        pageFlipper.addView(ScrollView(this).apply { addView(usbPage) },
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val vmPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -295,7 +307,8 @@ class MainActivity : Activity() {
         vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        pageFlipper.addView(vmPage, ViewFlipper.LayoutParams(\n            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT\n        ))
+        pageFlipper.addView(vmPage,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -312,7 +325,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         navigation.addView(pageIndicator, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        navigation.addView(actionButton("VM  ›") { showPage(1) },
+        nextButton = actionButton("Next  ›") { showPage(1) }.apply {
+            isEnabled = false
+        }
+        navigation.addView(nextButton,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(navigation)
         setContentView(root)
@@ -362,6 +378,10 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
+        if (index == 1 && (usbDevice == null || usbDeviceInfo == null)) {
+            statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
+            return
+        }
         pageFlipper.displayedChild = index.coerceIn(0, 1)
         pageIndicator.text = if (pageFlipper.displayedChild == 0) "PAGE 1 / 2" else "PAGE 2 / 2"
     }
@@ -524,23 +544,45 @@ class MainActivity : Activity() {
                     usbInterface.interfaceProtocol == 0x50
             }
         }
-        if (devices.size > 1) {
+        usbChoices.removeAllViews()
+        if (devices.isEmpty()) {
             usbDevice = null
             usbDeviceInfo = null
             usbPrepareButton.isEnabled = false
-            usbLabel.text = "Multiple USB mass-storage devices detected. Disconnect all but the one you intend to format."
-            return
-        }
-        val device = devices.firstOrNull()
-        if (device == null) {
-            usbDevice = null
-            usbDeviceInfo = null
-            usbPrepareButton.isEnabled = false
+            nextButton.isEnabled = false
             usbLabel.text = "No supported USB Mass Storage device detected."
             return
         }
+        if (usbDevice != null && devices.none { it.deviceName == usbDevice?.deviceName &&
+                it.deviceId == usbDevice?.deviceId }) {
+            usbDevice = null
+            usbDeviceInfo = null
+        }
+        if (devices.size > 1) {
+            devices.forEachIndexed { index, candidate ->
+                val radio = RadioButton(this).apply {
+                    id = ViewGroup.generateViewId()
+                    text = "USB ${index + 1} · ${candidate.deviceName} · VID ${candidate.vendorId.toString(16)} / PID ${candidate.productId.toString(16)}"
+                    isChecked = usbDevice?.deviceName == candidate.deviceName
+                    setOnClickListener { selectUsbDevice(candidate) }
+                }
+                usbChoices.addView(radio)
+            }
+            usbChoices.visibility = android.view.View.VISIBLE
+            if (usbDevice == null) {
+                usbDeviceInfo = null
+                usbPrepareButton.isEnabled = false
+                nextButton.isEnabled = false
+                usbLabel.text = "Multiple USB mass-storage devices found. Select the DroidDiag bootable USB to continue."
+                return
+            }
+        } else {
+            usbChoices.visibility = android.view.View.GONE
+        }
+        val device = usbDevice ?: devices.single()
         usbDevice = device
         usbPrepareButton.isEnabled = false
+        nextButton.isEnabled = false
         if (!manager.hasPermission(device)) {
             usbDeviceInfo = null
             usbLabel.text = "USB mass-storage device detected. Requesting DDVM USB-device permission…"
@@ -569,6 +611,7 @@ class MainActivity : Activity() {
                     usbDevice = null
                     usbDeviceInfo = null
                     usbPrepareButton.isEnabled = false
+                    nextButton.isEnabled = false
                     usbLabel.text = "USB device changed during inspection. Refresh devices."
                     return@runOnUiThread
                 }
@@ -577,15 +620,27 @@ class MainActivity : Activity() {
                     usbDeviceInfo = info
                     usbLabel.text = "USB: ${info.vendor} ${info.product}\nCapacity: ${info.capacityText} · ${info.blockCount} × ${info.blockSize}-byte sectors\nRaw USB access available; no sectors changed."
                     usbPrepareButton.isEnabled = true
+                    nextButton.isEnabled = true
                     if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
                 }.onFailure { failure ->
                     usbDeviceInfo = null
                     usbPrepareButton.isEnabled = false
+                    nextButton.isEnabled = false
                     usbLabel.text = "USB detected, but raw access is unavailable: ${failure.message ?: "unknown error"}"
                     if (logChange) appendConsole((event?.let { "$it. " } ?: "") + usbLabel.text)
                 }
             }
         }, "DDVM-USB-Probe").start()
+    }
+
+    private fun selectUsbDevice(device: UsbDevice) {
+        if (engineReady) return
+        usbDevice = device
+        usbDeviceInfo = null
+        usbPrepareButton.isEnabled = false
+        nextButton.isEnabled = false
+        usbLabel.text = "Selected USB ${device.deviceName}. Checking permission, identity and capacity…"
+        refreshUsbStatus("USB selected", true)
     }
 
     private fun confirmMakeBootableUsb() {

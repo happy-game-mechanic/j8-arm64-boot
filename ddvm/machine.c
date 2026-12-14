@@ -502,6 +502,54 @@ static bool guest_launch_elf(ddvm_machine *machine) {
     return true;
 }
 
+static bool guest_launch_bin(ddvm_machine *machine) {
+    if (!machine ||
+        machine->image_load_address != DDVM_BIN32_LOAD_ADDRESS ||
+        machine->image_size < 4u ||
+        !find_load_ram(machine, DDVM_BIN32_LOAD_ADDRESS,
+                       machine->image_size, true) ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+
+    ddvm_memory_region *bin_region =
+        find_load_ram(machine, DDVM_BIN32_LOAD_ADDRESS,
+                      machine->image_size, true);
+    if (!bin_region)
+        return false;
+
+    const uint64_t stack_end =
+        (uint64_t)bin_region->base + bin_region->size;
+    if (stack_end > UINT32_MAX)
+        return false;
+    const uint32_t stack_pointer =
+        (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = DDVM_BIN32_LOAD_ADDRESS,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff))
+        return false;
+
+    /* Return from guest SVC into the BIN's User-mode entry point.
+       The machine bus and virtual devices remain untouched. */
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point))
+        return false;
+    machine->cpu.r[13] = handoff.stack_pointer;
+    return true;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
@@ -510,6 +558,14 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t result = UINT32_MAX;
     if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
         if (!guest_launch_elf(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_EXEC_BIN) {
+        if (!guest_launch_bin(machine)) {
             machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
             machine->running = false;
             machine->cpu.halted = true;

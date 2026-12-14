@@ -17,7 +17,7 @@ static void write32(ddvm_machine *machine, uint32_t address, uint32_t value) {
     assert(ddvm_bus_write(&machine->cpu.bus, address, 4u, value));
 }
 
-static uint32_t read32(ddvm_machine *machine, uint32_t address) {
+static void write8(ddvm_machine *machine, uint32_t address, uint8_t value) {\n    assert(ddvm_bus_write(&machine->cpu.bus, address, 1u, value));\n}\n\nstatic uint32_t read8(ddvm_machine *machine, uint32_t address) {\n    uint32_t value = 0u;\n    assert(ddvm_bus_read(&machine->cpu.bus, address, 1u, DDVM_ACCESS_READ, &value));\n    return value;\n}\n\nstatic uint32_t read32(ddvm_machine *machine, uint32_t address) {
     uint32_t value = 0u;
     assert(ddvm_bus_read(&machine->cpu.bus, address, 4u,
                          DDVM_ACCESS_READ, &value));
@@ -39,13 +39,13 @@ int main(void) {
 
     /* The native UART and PL011 alias share one TX/RX device instance. */
     write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');
-    write32(&machine, config.uart_base + DDVM_UART_REG_DATA, 'E');
+    write8(&machine, config.uart_base + DDVM_UART_REG_DATA, 'E');
     assert(output.length == 2u && output.bytes[0] == 'B' && output.bytes[1] == 'E');
     assert(ddvm_machine_uart_receive(&machine, 'x'));
     assert(read32(&machine, DDVM_MACHINE_PL011_UART_BASE) == 'x');
     assert(!machine.uart.rx_ready);
     assert(ddvm_machine_uart_receive(&machine, 'y'));
-    assert(read32(&machine, config.uart_base + DDVM_UART_REG_DATA) == 'y');
+    assert(read8(&machine, config.uart_base + DDVM_UART_REG_DATA) == 'y');
     assert(!machine.uart.rx_ready);
 
     /* Timer expiry propagates through the shared interrupt controller to CPU. */

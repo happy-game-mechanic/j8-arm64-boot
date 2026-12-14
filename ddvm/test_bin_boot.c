@@ -92,10 +92,11 @@ int main(int argc, char **argv) {
            steps < 1000000u) {
         if (!ddvm_machine_step(&machine)) {
             uint32_t instruction = 0u;
-            (void)ddvm_bus_read(&machine.cpu.bus, machine.cpu.r[15], 4u,
+            const uint32_t failed_pc = machine.cpu.r[15] - 4u;
+            (void)ddvm_bus_read(&machine.cpu.bus, failed_pc, 4u,
                                 DDVM_ACCESS_READ, &instruction);
             fprintf(stderr, "BIN boot step failed: pc=%08x instruction=%08x exception=%u address=%08x output=%zu\\n",
-                    machine.cpu.r[15], instruction, (unsigned)machine.last_exception,
+                    failed_pc, instruction, (unsigned)machine.last_exception,
                     machine.last_exception_address, output.length);
             return 2;
         }

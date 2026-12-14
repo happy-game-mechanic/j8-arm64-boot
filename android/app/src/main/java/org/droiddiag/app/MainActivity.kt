@@ -9,7 +9,6 @@ import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.view.Gravity
@@ -26,17 +25,13 @@ import java.io.IOException
 class MainActivity : Activity() {
     companion object {
         init { System.loadLibrary("droiddiag_native") }
-        private const val MAX_ELF_BYTES = 32 * 1024 * 1024
-        private const val MAX_DISK_BYTES = 64 * 1024 * 1024
         private const val RUN_SLICE = 50_000L
         private const val USB_PERMISSION_ACTION = "org.droiddiag.app.USB_PERMISSION"
     }
 
     private external fun nativeVersion(): String
-    private external fun nativeCreate(elf: ByteArray, disk: ByteArray?): String
-    private external fun nativeCreateUsb(elf: ByteArray, sectorCount: Long): String
+    private external fun nativeCreateUsb(sectorCount: Long): String
     private external fun nativeInstallPayloads(bin: ByteArray, elf: ByteArray, sectorCount: Long): String
-    private external fun nativeCreateBin(bin: ByteArray, disk: ByteArray?): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
     private external fun nativeStart(): Boolean
@@ -46,7 +41,7 @@ class MainActivity : Activity() {
     private external fun nativeStatus(): String
     private external fun nativeStorageStatus(): String
     private external fun nativeDestroyEngine()
-    private var activeUsbTransport: UsbMassStorageTransport? = null
+    @Volatile private var activeUsbTransport: UsbMassStorageTransport? = null
 
     private fun nativeUsbReadSectors(firstSector: Long, sectorCount: Int): ByteArray {
         val transport = activeUsbTransport ?: throw IOException("USB storage is not attached to DDVM")
@@ -85,21 +80,14 @@ class MainActivity : Activity() {
         engineReady = false
     }
 
-    private lateinit var guestLabel: TextView
-    private lateinit var diskLabel: TextView
     private lateinit var usbLabel: TextView
     private lateinit var usbPrepareButton: Button
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var commandInput: EditText
-    private var guestUri: Uri? = null
-    private var diskUri: Uri? = null
-    private var guestBytes: ByteArray? = null
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
-    private val guestPicker = 1001
-    private val diskPicker = 1002
     private var usbReceiverRegistered = false
     private var lastUsbStatus = ""
     private var usbPermissionRequestPending = false
@@ -134,8 +122,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
-        statusLabel.text = "DDVM ready · choose USB preparation or select an ARM32 guest ELF"
-        consoleLabel.text = "DDVM console\n${nativeVersion()}\nChoose Make DroidDiag Bootable USB to prepare a drive, or select an ARM32 guest ELF to start DDVM.\n"
+        statusLabel.text = "DDVM ready · select a prepared DroidDiag USB to start"
+        consoleLabel.text = "DDVM console\n${nativeVersion()}\nSelect a prepared USB, then choose Start VM.\n"
     }
 
     private fun buildScreen() {
@@ -157,53 +145,39 @@ class MainActivity : Activity() {
             setPadding(0, 24, 0, 16)
         }
         content.addView(statusLabel)
-        guestLabel = TextView(this).apply { text = "Guest ELF: not selected"; textSize = 14f }
-        content.addView(guestLabel)
-        content.addView(actionButton("Choose guest ELF") {
-            openDocument(guestPicker, "application/octet-stream")
-        })
-        diskLabel = TextView(this).apply {
-            text = "Disk image: not selected · guest storage is optional"
-            textSize = 14f
-            setPadding(0, 16, 0, 0)
-        }
-        content.addView(diskLabel)
-        content.addView(actionButton("Choose disk image") { openDocument(diskPicker, "*/*") })
         content.addView(TextView(this).apply {
-            text = "USB preparation"
+            text = "USB Mass Storage"
             textSize = 18f
-            setPadding(0, 24, 0, 8)
-        })
-        content.addView(TextView(this).apply {
-            text = "Prepare a dedicated USB drive for DroidDiag. Existing data will be erased."
-            textSize = 13f
+            setPadding(0, 8, 0, 8)
         })
         usbLabel = TextView(this).apply {
             text = "USB storage: checking connected devices…"
             textSize = 14f
-            setPadding(0, 16, 0, 0)
+            setPadding(0, 8, 0, 0)
         }
         content.addView(usbLabel)
-        content.addView(actionButton("Refresh USB devices") { refreshUsbStatus("Manual USB refresh", true) })
-        usbPrepareButton = actionButton("Make DroidDiag Bootable USB") { confirmMakeBootableUsb() }.apply {
-            isEnabled = false
-        }
+        content.addView(actionButton("Refresh USB devices") {
+            refreshUsbStatus("Manual USB refresh", true)
+        })
+        usbPrepareButton = actionButton("Make DroidDiag Bootable USB") {
+            confirmMakeBootableUsb()
+        }.apply { isEnabled = false }
         content.addView(usbPrepareButton)
         content.addView(TextView(this).apply {
-            text = "DDVM controls"
+            text = "VM Controls"
             textSize = 18f
             setPadding(0, 24, 0, 8)
         })
-        content.addView(actionButton("Start DDVM") { startVm() })
+        content.addView(actionButton("Start VM") { startVm() })
         content.addView(actionButton("Stop VM") { stopVm() })
         content.addView(actionButton("Reset VM") { resetVm() })
         content.addView(TextView(this).apply {
-            text = "Guest input"
+            text = "Guest Input"
             textSize = 18f
             setPadding(0, 24, 0, 8)
         })
         commandInput = EditText(this).apply {
-            hint = "Enter a guest shell command"
+            hint = "Enter guest input"
             inputType = InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
         }
@@ -221,12 +195,16 @@ class MainActivity : Activity() {
             setPadding(12, 12, 12, 12)
             setBackgroundColor(0xfff1f5f9.toInt())
         }
-        content.addView(consoleLabel, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        val consoleScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(consoleLabel)
+        }
+        content.addView(consoleScroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        val scroll = ScrollView(this)
-        scroll.addView(content)
-        setContentView(scroll)
+        val pageScroll = ScrollView(this)
+        pageScroll.addView(content)
+        setContentView(pageScroll)
     }
 
     private fun actionButton(label: String, action: () -> Unit): Button =
@@ -237,140 +215,52 @@ class MainActivity : Activity() {
             setOnClickListener { action() }
         }
 
-    private fun openDocument(requestCode: Int, mimeType: String) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = mimeType
-        }
-        startActivityForResult(intent, requestCode)
-    }
-
-    @Deprecated("Uses the platform document picker for API 29 compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        val uri: Uri = data?.data ?: return
-        val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
-        if (flags != 0) runCatching { contentResolver.takePersistableUriPermission(uri, flags) }
-        when (requestCode) {
-            guestPicker -> {
-                guestUri = uri
-                guestBytes = null
-                guestLabel.text = "Guest ELF: $uri"
-                if (engineReady) {
-                    stopExecution()
-                    destroyEngine()
-                    engineReady = false
-                }
-                appendConsole("Selected guest ELF: $uri")
-            }
-            diskPicker -> {
-                if (engineReady) {
-                    stopExecution()
-                    destroyEngine()
-                    engineReady = false
-                }
-                diskUri = uri
-                diskLabel.text = "Disk image: $uri · attach on next Start (volatile copy)"
-                appendConsole("Selected disk image. The source document will remain unchanged.")
-            }
-        }
-    }
-
-    private fun readGuest(uri: Uri): ByteArray {
-        val stream = contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open the selected guest ELF")
-        val output = ByteArrayOutputStream()
-        stream.use { input ->
-            val buffer = ByteArray(16 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (output.size() > MAX_ELF_BYTES - count)
-                    throw IOException("Guest ELF exceeds the 32 MiB limit")
-                output.write(buffer, 0, count)
-            }
-        }
-        val bytes = output.toByteArray()
-        if (bytes.size < 52) throw IOException("Selected file is too small to be an ELF32 image")
-        return bytes
-    }
-
-    private fun readDisk(uri: Uri): ByteArray {
-        val stream = contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open the selected disk image")
-        val output = ByteArrayOutputStream()
-        stream.use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (output.size() > MAX_DISK_BYTES - count)
-                    throw IOException("Disk image exceeds the 64 MiB in-memory limit")
-                output.write(buffer, 0, count)
-            }
-        }
-        val bytes = output.toByteArray()
-        if (bytes.size < 512 || bytes.size % 512 != 0)
-            throw IOException("Disk image size must be a multiple of 512 bytes")
-        return bytes
-    }
-
     private fun startVm() {
-        val uri = guestUri
-        if (uri == null) {
-            statusLabel.text = "Select a guest ELF before starting DDVM"
-            return
-        }
         stopExecution()
         try {
             if (!engineReady) {
-                val bytes = guestBytes ?: readGuest(uri).also { guestBytes = it }
                 val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
-                val device = usbDevice
-                val info = usbDeviceInfo
-                val error = if (manager != null && device != null && info != null &&
-                    manager.hasPermission(device)) {
-                    val current = manager.deviceList[device.deviceName]
-                        ?: throw IOException("USB device disconnected before DDVM initialization")
-                    if (current.deviceId != device.deviceId ||
-                        current.vendorId != device.vendorId || current.productId != device.productId)
-                        throw IOException("USB identity changed before DDVM initialization")
-                    val transport = UsbMassStorageTransport.open(manager, current)
-                    try {
-                        val actual = transport.inspect()
-                        if (actual.blockCount != info.blockCount || actual.blockSize != info.blockSize ||
-                            actual.vendor != info.vendor || actual.product != info.product)
-                            throw IOException("USB identity or capacity changed before DDVM initialization")
-                        activeUsbTransport = transport
-                        nativeCreateUsb(bytes, actual.blockCount)
-                    } catch (failure: Exception) {
-                        activeUsbTransport = null
-                        transport.close()
-                        throw failure
-                    }
-                } else {
-                    val disk = diskUri?.let { readDisk(it) }
-                    nativeCreate(bytes, disk)
+                    ?: throw IOException("Android USB host service is unavailable")
+                val device = usbDevice ?: throw IOException("Select a USB Mass Storage device first")
+                val expected = usbDeviceInfo ?: throw IOException("Refresh and validate the selected USB device first")
+                if (!manager.hasPermission(device))
+                    throw IOException("Android USB permission is not available; refresh the USB device")
+                val current = manager.deviceList[device.deviceName]
+                    ?: throw IOException("Selected USB device disconnected before VM startup")
+                if (current.deviceId != device.deviceId ||
+                    current.vendorId != device.vendorId || current.productId != device.productId)
+                    throw IOException("Selected USB identity changed before VM startup")
+
+                val transport = UsbMassStorageTransport.open(manager, current)
+                try {
+                    val actual = transport.inspect()
+                    if (actual.blockCount != expected.blockCount ||
+                        actual.blockSize != expected.blockSize ||
+                        actual.vendor != expected.vendor || actual.product != expected.product)
+                        throw IOException("USB identity or capacity changed before VM startup")
+                    activeUsbTransport = transport
+                    val error = nativeCreateUsb(actual.blockCount)
+                    if (error.isNotEmpty()) throw IOException(error)
+                    engineReady = true
+                    usbLabel.text = "Active DDVM USB: ${actual.vendor} ${actual.product} · ${actual.capacityText} · ext2 read-only"
+                    appendConsole("Loaded /DroidDiag.bin and /kernel.elf directly from selected USB.")
+                    appendConsole("BIN is the primary environment. ELF is ready for guest handoff.")
+                    appendConsole(nativeStorageStatus())
+                } catch (failure: Exception) {
+                    activeUsbTransport = null
+                    transport.close()
+                    throw failure
                 }
-                if (error.isNotEmpty()) throw IllegalStateException(error)
-                engineReady = true
-                val storage = nativeStorageStatus()
-                diskLabel.text = if (activeUsbTransport != null) "Physical USB: read-only streaming · $storage"
-                    else if (diskUri == null) "Disk image: none · $storage"
-                    else "Disk image: attached · $storage"
-                appendConsole("Guest ELF loaded and machine started.")
-                appendConsole(storage)
             } else if (!nativeStart()) {
-                throw IllegalStateException("DDVM could not start the guest")
+                throw IllegalStateException("DDVM could not resume the initialized guest")
             }
             launchExecution()
         } catch (failure: Exception) {
-            activeUsbTransport?.close()
-            activeUsbTransport = null
+            if (!engineReady) {
+                activeUsbTransport?.close()
+                activeUsbTransport = null
+            }
             statusLabel.text = "Start failed"
-            diskLabel.text = if (diskUri == null) "Disk image: none"
-                else "Disk image: selected · not attached"
             appendConsole("ERROR: ${failure.message ?: "unknown error"}")
         }
     }
@@ -457,6 +347,11 @@ class MainActivity : Activity() {
     }
 
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
+        if (engineReady && activeUsbTransport != null) {
+            usbLabel.text = "USB is attached to the active DDVM session · raw read-only access"
+            usbPrepareButton.isEnabled = false
+            return
+        }
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         if (manager == null) {
             usbLabel.text = "Android USB host service is unavailable."

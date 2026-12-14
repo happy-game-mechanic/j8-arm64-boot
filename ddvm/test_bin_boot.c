@@ -90,7 +90,12 @@ int main(int argc, char **argv) {
     uint64_t steps = 0u;
     while (output.length < sizeof(initial) - 1u && machine.running &&
            steps < 1000000u) {
-        assert(ddvm_machine_step(&machine));
+        if (!ddvm_machine_step(&machine)) {
+            fprintf(stderr, "BIN boot step failed: pc=%08x exception=%u address=%08x output=%zu\\n",
+                    machine.cpu.r[15], (unsigned)machine.last_exception,
+                    machine.last_exception_address, output.length);
+            return 2;
+        }
         ++steps;
     }
     assert(output.length == sizeof(initial) - 1u);

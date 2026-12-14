@@ -9,7 +9,7 @@ int main(void) {
     ddvm_arm32_context saved;
     memset(&cpu, 0, sizeof(cpu));
     cpu.bus.region_count = 3u;
-    ddvm_arm32_reset(&cpu, 0x1000u);
+    cpu.r[15] = 0x1000u;
 
     const ddvm_arm32_handoff handoff = {
         .entry_point = 0x2000u,

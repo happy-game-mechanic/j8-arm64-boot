@@ -150,10 +150,15 @@ int main(int argc, char **argv) {
     assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
     wait_uart_text(&machine, &uart, "BIN UART> ");
 
+    uint32_t returned_pc = 0u, returned_sp = 0u, returned_cpsr = 0u;
+
     for (unsigned cycle = 1u; cycle <= TEST_CYCLES; ++cycle) {
         const size_t console_before = console.length;
         send_line(&machine, "elf\n");
         wait_guest_prompt(&machine, &console, console_before);
+        assert(machine.caller_context_depth == 1u);
+        assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+        assert(machine.cpu.r[15] >= elf_entry);
 
         send_line(&machine, "bin\n");
         wait_uart_text(&machine, &uart,
@@ -173,6 +178,15 @@ int main(int argc, char **argv) {
         assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
         assert(machine.cpu.r[15] >= DDVM_BIN32_LOAD_ADDRESS);
         assert(machine.cpu.r[15] < DDVM_BIN32_LOAD_ADDRESS + bin_size);
+        if (cycle == 1u) {
+            returned_pc = machine.cpu.r[15];
+            returned_sp = machine.cpu.r[13];
+            returned_cpsr = machine.cpu.cpsr;
+        } else {
+            assert(machine.cpu.r[15] == returned_pc);
+            assert(machine.cpu.r[13] == returned_sp);
+            assert(machine.cpu.cpsr == returned_cpsr);
+        }
         assert((machine.cpu.r[13] &
                 (DDVM_EXEC_STACK_ALIGNMENT - 1u)) == 0u);
         assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);

@@ -5,13 +5,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { char bytes[256]; size_t length; } uart_capture;
-typedef struct { char bytes[1024]; size_t length; } guest_capture;
+#define TEST_CYCLES 5u
+#define STEP_LIMIT 2000000u
+
+typedef struct { char bytes[8192]; size_t length; } uart_capture;
+typedef struct { char bytes[8192]; size_t length; } guest_capture;
 
 static bool capture_uart(void *context, uint8_t value) {
     uart_capture *capture = (uart_capture *)context;
-    if (!capture || capture->length >= sizeof(capture->bytes)) return false;
+    if (!capture || capture->length + 1u >= sizeof(capture->bytes)) return false;
     capture->bytes[capture->length++] = (char)value;
+    capture->bytes[capture->length] = '\0';
     return true;
 }
 
@@ -19,9 +23,10 @@ static bool capture_guest(void *context, uint32_t fd,
                           const uint8_t *data, size_t length) {
     guest_capture *capture = (guest_capture *)context;
     if (!capture || (fd != 1u && fd != 2u) ||
-        length > sizeof(capture->bytes) - capture->length) return false;
+        length >= sizeof(capture->bytes) - capture->length) return false;
     memcpy(capture->bytes + capture->length, data, length);
     capture->length += length;
+    capture->bytes[capture->length] = '\0';
     return true;
 }
 
@@ -39,6 +44,63 @@ static uint8_t *read_file(const char *path, size_t *size) {
         free(bytes); fclose(file); return NULL;
     }
     fclose(file); *size = (size_t)length; return bytes;
+}
+
+static void step_machine(ddvm_machine *machine) {
+    assert(machine->running);
+    assert(ddvm_machine_step(machine));
+    assert(machine->running);
+}
+
+static void wait_uart_text(ddvm_machine *machine, const uart_capture *uart,
+                           const char *expected) {
+    for (uint64_t steps = 0u; steps < STEP_LIMIT; ++steps) {
+        if (strstr(uart->bytes, expected) != NULL) return;
+        step_machine(machine);
+    }
+    fprintf(stderr, "UART output did not contain: %s\n", expected);
+    fprintf(stderr, "UART so far: %s\n", uart->bytes);
+    assert(false);
+}
+
+static void wait_guest_prompt(ddvm_machine *machine,
+                              const guest_capture *console,
+                              size_t previous_length) {
+    for (uint64_t steps = 0u; steps < STEP_LIMIT; ++steps) {
+        if (console->length > previous_length &&
+            strstr(console->bytes + previous_length,
+                   "DroidDiag DDVM console\n") != NULL &&
+            strstr(console->bytes + previous_length, "dd> ") != NULL)
+            return;
+        step_machine(machine);
+    }
+    fprintf(stderr, "ELF console did not reach its prompt.\n");
+    assert(false);
+}
+
+/* The UART has one RX holding register: deliver exactly one consumed byte. */
+static void send_line(ddvm_machine *machine, const char *line) {
+    for (size_t offset = 0u; line[offset] != '\0'; ++offset) {
+        assert(!machine->uart.rx_ready);
+        assert(ddvm_machine_uart_receive(machine, (uint8_t)line[offset]));
+        uint64_t steps = 0u;
+        while (machine->uart.rx_ready && steps < STEP_LIMIT) {
+            step_machine(machine);
+            ++steps;
+        }
+        assert(!machine->uart.rx_ready);
+    }
+}
+
+static unsigned count_text(const char *text, const char *needle) {
+    unsigned count = 0u;
+    size_t length = strlen(needle);
+    const char *cursor = text;
+    while ((cursor = strstr(cursor, needle)) != NULL) {
+        ++count;
+        cursor += length;
+    }
+    return count;
 }
 
 int main(int argc, char **argv) {
@@ -72,52 +134,67 @@ int main(int argc, char **argv) {
     const uint32_t elf_entry = machine.elf_entry;
     assert(elf_entry != 0u);
     assert(ddvm_machine_load_bin32(&machine, bin, bin_size));
-    assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);
-    assert(machine.image_size == bin_size);
+    assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);
 
-    /* Start the ELF console while retaining the separately loaded BIN. */
-    machine.reset_entry = elf_entry;
+    /* Preserve identities for the complete VM lifetime. */
     const ddvm_uart *shared_uart = &machine.uart;
     const ddvm_virtual_timer *shared_timer = &machine.timer;
     const ddvm_irq_controller *shared_irqc = &machine.irqc;
-    assert(ddvm_machine_start(&machine));
-    assert(machine.cpu.r[15] == elf_entry);
+    const ddvm_memory_bus *shared_bus = &machine.cpu.bus;
+    const size_t shared_region_count = machine.cpu.bus.region_count;
+    const uint32_t shared_image_address = machine.image_load_address;
+    const uint32_t shared_image_size = machine.image_size;
 
-    const char input[] = "bin\n";
-    size_t input_offset = 0u;
-    uint64_t steps = 0u;
-    const char expected[] =
-        "DroidDiag ARM32 raw payload\r\nBIN: Hello World!\r\n";
-    while (uart.length < sizeof(expected) - 1u &&
-           machine.running && steps < 1000000u) {
-        if (!machine.uart.rx_ready && input_offset < sizeof(input) - 1u) {
-            assert(ddvm_machine_uart_receive(&machine,
-                                               (uint8_t)input[input_offset]));
-            ++input_offset;
-        }
-        assert(ddvm_machine_step(&machine));
-        ++steps;
+    /* One initialization and one BIN primary start for all five round trips. */
+    assert(ddvm_machine_start(&machine));
+    assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
+    wait_uart_text(&machine, &uart, "BIN UART> ");
+
+    for (unsigned cycle = 1u; cycle <= TEST_CYCLES; ++cycle) {
+        const size_t console_before = console.length;
+        send_line(&machine, "elf\n");
+        wait_guest_prompt(&machine, &console, console_before);
+
+        send_line(&machine, "bin\n");
+        wait_uart_text(&machine, &uart,
+                       "ELF guest returned to BIN.\r\nBIN UART> ");
+
+        char probe[32];
+        (void)snprintf(probe, sizeof(probe), "probe-%u\n", cycle);
+        send_line(&machine, probe);
+        char received[64];
+        (void)snprintf(received, sizeof(received),
+                       "BIN UART received: probe-%u\r\nBIN UART> ", cycle);
+        wait_uart_text(&machine, &uart, received);
+
+        /* RETURN must pop the ELF frame and resume the same BIN caller. */
+        assert(machine.caller_context_depth == 0u);
+        assert(machine.running && !machine.cpu.halted);
+        assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+        assert(machine.cpu.r[15] >= DDVM_BIN32_LOAD_ADDRESS);
+        assert(machine.cpu.r[15] < DDVM_BIN32_LOAD_ADDRESS + bin_size);
+        assert((machine.cpu.r[13] &
+                (DDVM_EXEC_STACK_ALIGNMENT - 1u)) == 0u);
+        assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);
+        assert(machine.elf_entry == elf_entry);
+        assert(machine.image_load_address == shared_image_address);
+        assert(machine.image_size == shared_image_size);
+        assert(&machine.uart == shared_uart);
+        assert(&machine.timer == shared_timer);
+        assert(&machine.irqc == shared_irqc);
+        assert(&machine.cpu.bus == shared_bus);
+        assert(machine.cpu.bus.region_count == shared_region_count);
     }
 
-    assert(input_offset == sizeof(input) - 1u);
-    assert(machine.running);
-    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_SVC);
-    assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
-    assert(machine.cpu.r[15] >= DDVM_BIN32_LOAD_ADDRESS);
-    assert(machine.cpu.r[15] < DDVM_BIN32_LOAD_ADDRESS + bin_size);
-    assert((machine.cpu.r[13] & (DDVM_EXEC_STACK_ALIGNMENT - 1u)) == 0u);
-    assert(uart.length == sizeof(expected) - 1u);
-    assert(memcmp(uart.bytes, expected, sizeof(expected) - 1u) == 0);
-    assert(&machine.uart == shared_uart);
-    assert(&machine.timer == shared_timer);
-    assert(&machine.irqc == shared_irqc);
-    assert(console.length != 0u);
-    console.bytes[console.length < sizeof(console.bytes) ?
-                  console.length : sizeof(console.bytes) - 1u] = '\0';
-    assert(strstr(console.bytes, "DroidDiag DDVM console\n") != NULL);
-    assert(strstr(console.bytes, "dd> ") != NULL);
+    assert(count_text(uart.bytes, "DroidDiag ARM32 raw payload\r\n") == 1u);
+    assert(count_text(uart.bytes, "BIN: Hello World!\r\n") == 1u);
+    assert(count_text(uart.bytes, "ELF guest returned to BIN.\r\n") ==
+           TEST_CYCLES);
+    assert(count_text(console.bytes, "DroidDiag DDVM console\n") ==
+           TEST_CYCLES);
+    assert(count_text(console.bytes, "dd> ") == TEST_CYCLES);
 
-    puts("DDVM ELF-to-BIN handoff on the shared ARM32 machine: PASS");
+    puts("DDVM sustained BIN-to-ELF-to-BIN interactive return (5 cycles): PASS");
     free(bin); free(elf); free(bin_ram); free(ram);
     return 0;
 }

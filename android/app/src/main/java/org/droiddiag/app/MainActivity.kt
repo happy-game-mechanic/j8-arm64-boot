@@ -18,6 +18,7 @@ import android.widget.Button
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.EditText
+import android.widget.ProgressBar
 import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -103,6 +104,9 @@ class MainActivity : Activity() {
     private var usbProbePending = false
     private var usbDevice: UsbDevice? = null
     private var usbDeviceInfo: UsbMassStorageTransport.DeviceInfo? = null
+    @Volatile private var operationInProgress = false
+    private var operationDialog: AlertDialog? = null
+    private var operationMessage: TextView? = null
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -406,7 +410,48 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun beginOperationProgress(title: String, message: String): Boolean {
+        if (operationInProgress) return false
+        operationInProgress = true
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(24, 12, 24, 12)
+        }
+        content.addView(ProgressBar(this).apply {
+            isIndeterminate = true
+        }, LinearLayout.LayoutParams(48, 48).apply { marginEnd = 18 })
+        operationMessage = TextView(this).apply {
+            text = message
+            textSize = 14f
+            setTextColor(0xff0f172a.toInt())
+        }
+        content.addView(operationMessage, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        operationDialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(content)
+            .setCancelable(false)
+            .create()
+        operationDialog?.setCanceledOnTouchOutside(false)
+        operationDialog?.show()
+        return true
+    }
+
+    private fun updateOperationProgress(message: String) {
+        runOnUiThread {
+            if (operationInProgress) operationMessage?.text = message
+        }
+    }
+
+    private fun finishOperationProgress() {
+        operationDialog?.dismiss()
+        operationDialog = null
+        operationMessage = null
+        operationInProgress = false
+    }
+
     private fun showPage(index: Int) {
+        if (operationInProgress) return
         if (index == 1 && (usbDevice == null || usbDeviceInfo == null)) {
             statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
             return
@@ -424,53 +469,74 @@ class MainActivity : Activity() {
         }
 
     private fun startVm() {
+        if (operationInProgress) return
         stopExecution()
-        try {
-            if (!engineReady) {
-                val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
-                    ?: throw IOException("Android USB host service is unavailable")
-                val device = usbDevice ?: throw IOException("Select a USB Mass Storage device first")
-                val expected = usbDeviceInfo ?: throw IOException("Refresh and validate the selected USB device first")
-                if (!manager.hasPermission(device))
-                    throw IOException("Android USB permission is not available; refresh the USB device")
-                val current = manager.deviceList[device.deviceName]
-                    ?: throw IOException("Selected USB device disconnected before VM startup")
-                if (current.deviceId != device.deviceId ||
-                    current.vendorId != device.vendorId || current.productId != device.productId)
-                    throw IOException("Selected USB identity changed before VM startup")
+        if (!beginOperationProgress("Starting DDVM", "Checking the selected USB device…")) return
 
-                val transport = UsbMassStorageTransport.open(manager, current)
-                try {
-                    val actual = transport.inspect()
-                    if (actual.blockCount != expected.blockCount ||
-                        actual.blockSize != expected.blockSize ||
-                        actual.vendor != expected.vendor || actual.product != expected.product)
-                        throw IOException("USB identity or capacity changed before VM startup")
-                    activeUsbTransport = transport
-                    val error = nativeCreateUsb(actual.blockCount)
-                    if (error.isNotEmpty()) throw IOException(error)
-                    engineReady = true
-                    usbLabel.text = "Active DDVM USB: ${actual.vendor} ${actual.product} · ${actual.capacityText} · ext2 read-only"
-                    appendConsole("Loaded /DroidDiag.bin and /kernel.elf directly from selected USB.")
-                    appendConsole("BIN is the primary environment. ELF is ready for guest handoff.")
-                    appendConsole(nativeStorageStatus())
-                } catch (failure: Exception) {
-                    activeUsbTransport = null
-                    transport.close()
-                    throw failure
+        Thread({
+            val result = runCatching {
+                if (!engineReady) {
+                    updateOperationProgress("Checking USB permission, identity and capacity…")
+                    val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
+                        ?: throw IOException("Android USB host service is unavailable")
+                    val device = usbDevice ?: throw IOException("Select a USB Mass Storage device first")
+                    val expected = usbDeviceInfo ?: throw IOException("Refresh and validate the selected USB device first")
+                    if (!manager.hasPermission(device))
+                        throw IOException("Android USB permission is not available; refresh the USB device")
+                    val current = manager.deviceList[device.deviceName]
+                        ?: throw IOException("Selected USB device disconnected before VM startup")
+                    if (current.deviceId != device.deviceId ||
+                        current.vendorId != device.vendorId || current.productId != device.productId)
+                        throw IOException("Selected USB identity changed before VM startup")
+
+                    updateOperationProgress("Opening the selected USB Host Mass Storage device…")
+                    val transport = UsbMassStorageTransport.open(manager, current)
+                    try {
+                        val actual = transport.inspect()
+                        if (actual.blockCount != expected.blockCount ||
+                            actual.blockSize != expected.blockSize ||
+                            actual.vendor != expected.vendor || actual.product != expected.product)
+                            throw IOException("USB identity or capacity changed before VM startup")
+                        activeUsbTransport = transport
+                        updateOperationProgress("Loading /DroidDiag.bin and /kernel.elf from USB ext2…")
+                        val error = nativeCreateUsb(actual.blockCount)
+                        if (error.isNotEmpty()) throw IOException(error)
+                        engineReady = true
+                        actual
+                    } catch (failure: Exception) {
+                        activeUsbTransport = null
+                        transport.close()
+                        throw failure
+                    }
+                } else {
+                    updateOperationProgress("Resuming the already initialized DDVM guest…")
+                    if (!nativeStart())
+                        throw IllegalStateException("DDVM could not resume the initialized guest")
+                    null
                 }
-            } else if (!nativeStart()) {
-                throw IllegalStateException("DDVM could not resume the initialized guest")
             }
-            launchExecution()
-        } catch (failure: Exception) {
-            if (!engineReady) {
-                activeUsbTransport?.close()
-                activeUsbTransport = null
+
+            runOnUiThread {
+                result.onSuccess { actual ->
+                    if (actual != null) {
+                        usbLabel.text = "Active DDVM USB: ${actual.vendor} ${actual.product} · ${actual.capacityText} · ext2 read-only"
+                        appendConsole("Loaded /DroidDiag.bin and /kernel.elf directly from selected USB.")
+                        appendConsole("BIN is the primary environment. ELF is ready for guest handoff.")
+                        appendConsole(nativeStorageStatus())
+                    }
+                    finishOperationProgress()
+                    launchExecution()
+                }.onFailure { failure ->
+                    if (!engineReady) {
+                        activeUsbTransport?.close()
+                        activeUsbTransport = null
+                    }
+                    statusLabel.text = "Start failed"
+                    appendConsole("ERROR: ${failure.message ?: "unknown error"}")
+                    finishOperationProgress()
+                }
             }
-            statusLabel.text = "Start failed"
-            appendConsole("ERROR: ${failure.message ?: "unknown error"}")
-        }
+        }, "DDVM-USB-Startup").start()
     }
 
     private fun launchExecution() {
@@ -510,6 +576,7 @@ class MainActivity : Activity() {
     }
 
     private fun sendGuestInput() {
+        if (operationInProgress) return
         if (!engineReady || !executionRequested) {
             statusLabel.text = "Start the guest before sending input"
             return
@@ -530,6 +597,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopVm() {
+        if (operationInProgress) return
         if (!engineReady) {
             statusLabel.text = "DDVM is not initialized"
             return
@@ -540,6 +608,7 @@ class MainActivity : Activity() {
     }
 
     private fun resetVm() {
+        if (operationInProgress) return
         if (!engineReady) {
             startVm()
             return
@@ -555,6 +624,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
+        if (operationInProgress) return
         if (engineReady && activeUsbTransport != null) {
             usbLabel.text = "USB is attached to the active DDVM session · raw read-only access"
             usbPrepareButton.isEnabled = false
@@ -668,7 +738,7 @@ class MainActivity : Activity() {
     }
 
     private fun selectUsbDevice(device: UsbDevice) {
-        if (engineReady) return
+        if (operationInProgress || engineReady) return
         usbDevice = device
         usbDeviceInfo = null
         usbPrepareButton.isEnabled = false
@@ -678,6 +748,7 @@ class MainActivity : Activity() {
     }
 
     private fun confirmMakeBootableUsb() {
+        if (operationInProgress) return
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         val device = usbDevice
         val info = usbDeviceInfo
@@ -704,13 +775,14 @@ class MainActivity : Activity() {
     }
 
     private fun performUsbFormat(device: UsbDevice, expected: UsbMassStorageTransport.DeviceInfo) {
+        if (operationInProgress) return
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         if (manager == null || !manager.hasPermission(device)) {
             statusLabel.text = "USB permission is no longer available. No format was started."
             return
         }
-        usbPrepareButton.isEnabled = false
-        statusLabel.text = "Formatting USB and installing both DroidDiag payloads… Do not disconnect the device."
+        if (!beginOperationProgress("Preparing DroidDiag USB", "Rechecking the selected USB device…")) return
+
         Thread({
             val result = runCatching {
                 val current = manager.deviceList[device.deviceName]
@@ -718,6 +790,8 @@ class MainActivity : Activity() {
                 if (current.deviceId != device.deviceId ||
                     current.vendorId != device.vendorId || current.productId != device.productId)
                     throw IOException("USB identity changed after confirmation")
+
+                updateOperationProgress("Verifying USB identity and capacity…")
                 UsbMassStorageTransport.open(manager, current).use { transport ->
                     val actual = transport.inspect()
                     if (actual.blockCount != expected.blockCount ||
@@ -726,9 +800,12 @@ class MainActivity : Activity() {
                         throw IOException("USB identity or capacity changed after confirmation")
                     activeUsbTransport = transport
                     try {
+                        updateOperationProgress("Formatting the selected USB with MBR + ext2…")
                         transport.formatExt2(actual)
+                        updateOperationProgress("Loading bundled /DroidDiag.bin and /kernel.elf…")
                         val bin = readPayloadAsset("DroidDiag.bin")
                         val elf = readPayloadAsset("kernel.elf")
+                        updateOperationProgress("Installing both payloads and verifying exact read-back…")
                         val installError = nativeInstallPayloads(bin, elf, actual.blockCount)
                         if (installError.isNotEmpty()) throw IOException(installError)
                     } finally {
@@ -746,6 +823,7 @@ class MainActivity : Activity() {
                     usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."
                     appendConsole("USB PREPARATION ERROR: ${failure.message ?: "unknown error"}")
                 }
+                finishOperationProgress()
                 refreshUsbStatus()
             }
         }, "DDVM-USB-Format").start()

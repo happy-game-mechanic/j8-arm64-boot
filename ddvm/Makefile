@@ -11,7 +11,7 @@ RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
 .PHONY: all test real-ext2-test guest guest-test raw-bin clean
-all: test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader
+all: test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware
 test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_arm32.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_arm32.c -o $@
 test_partition: partition.c blockdev.c test_partition.c partition.h blockdev.h
@@ -22,17 +22,20 @@ test_bin_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_loader.c -o $@
 test_bin_boot: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h raw-bin
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c -o $@
+test_shared_hardware: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_shared_hardware.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_shared_hardware.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader
+test: test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware
 	./test_arm32
 	./test_ext2
 	./test_partition
 	./test_machine_storage
 	./test_boot_contract
 	./test_bin_loader
+	./test_shared_hardware
 test_ext2_image: ext2.c blockdev.c test_ext2_image.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2_image.c -o $@
 real-ext2-test: test_ext2_image
@@ -62,4 +65,4 @@ guest-test: test guest.elf guest_runner raw-bin test_bin_boot
 	./guest_runner guest.elf
 	./test_bin_boot $(RAW_BIN)
 clean:
-	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_bin_boot guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

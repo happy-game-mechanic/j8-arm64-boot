@@ -1,0 +1,68 @@
+#include "machine.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+
+typedef struct { uint8_t bytes[8]; size_t length; } uart_capture;
+
+static bool capture_tx(void *context, uint8_t value) {
+    uart_capture *capture = (uart_capture *)context;
+    if (!capture || capture->length >= sizeof(capture->bytes)) return false;
+    capture->bytes[capture->length++] = value;
+    return true;
+}
+
+static void write32(ddvm_machine *machine, uint32_t address, uint32_t value) {
+    assert(ddvm_bus_write(&machine->cpu.bus, address, 4u, value));
+}
+
+static uint32_t read32(ddvm_machine *machine, uint32_t address) {
+    uint32_t value = 0u;
+    assert(ddvm_bus_read(&machine->cpu.bus, address, 4u,
+                         DDVM_ACCESS_READ, &value));
+    return value;
+}
+
+int main(void) {
+    uint8_t ram[64u * 1024u] = {0};
+    uart_capture output = {{0}, 0u};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .timer_base = 0x4000u, .irqc_base = 0x4100u,
+        .uart_base = 0x4200u, .timer_irq = 4u, .uart_irq = 5u,
+        .uart_tx_context = &output, .uart_tx = capture_tx
+    };
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+    assert(machine.cpu.bus.region_count == 5u);
+
+    /* The native UART and PL011 alias share one TX/RX device instance. */
+    write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');
+    write32(&machine, config.uart_base + DDVM_UART_REG_DATA, 'E');
+    assert(output.length == 2u && output.bytes[0] == 'B' && output.bytes[1] == 'E');
+    assert(ddvm_machine_uart_receive(&machine, 'x'));
+    assert(read32(&machine, DDVM_MACHINE_PL011_UART_BASE) == 'x');
+    assert(!machine.uart.rx_ready);
+    assert(ddvm_machine_uart_receive(&machine, 'y'));
+    assert(read32(&machine, config.uart_base + DDVM_UART_REG_DATA) == 'y');
+    assert(!machine.uart.rx_ready);
+
+    /* Timer expiry propagates through the shared interrupt controller to CPU. */
+    write32(&machine, config.irqc_base + DDVM_IRQC_REG_ENABLE,
+            UINT32_C(1) << config.timer_irq);
+    write32(&machine, config.timer_base + DDVM_TIMER_REG_COMPARE, 2u);
+    write32(&machine, config.timer_base + DDVM_TIMER_REG_CONTROL,
+            DDVM_TIMER_ENABLE | DDVM_TIMER_IRQ_ENABLE);
+    ddvm_machine_tick(&machine, 2u);
+    assert((read32(&machine, config.irqc_base + DDVM_IRQC_REG_PENDING) &
+            (UINT32_C(1) << config.timer_irq)) != 0u);
+    assert(machine.cpu.irq_pending);
+    write32(&machine, config.irqc_base + DDVM_IRQC_REG_ACK,
+            UINT32_C(1) << config.timer_irq);
+    ddvm_machine_tick(&machine, 0u);
+    assert(!machine.cpu.irq_pending);
+
+    puts("DDVM shared UART aliases, timer, interrupt controller and CPU IRQ: PASS");
+    return 0;
+}

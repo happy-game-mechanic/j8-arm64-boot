@@ -1514,6 +1514,42 @@ static void writable_create_file_tests(void){
  assert(ddvm_ext2_read_path(&fs,"/sub/empty",0u,verify,sizeof verify,&got)&&got==0u);
 }
 
+
+typedef struct { uint8_t *bytes; uint32_t sectors; unsigned reads; unsigned writes; } rw_source;
+static bool read_rw(void *context,uint32_t first,uint32_t count,void *out) {
+    rw_source *source=(rw_source *)context;
+    if(!source||!out||count==0u||(uint64_t)first+count>source->sectors)return false;
+    memcpy(out,source->bytes+(size_t)first*512u,(size_t)count*512u);
+    source->reads++;return true;
+}
+static bool write_rw(void *context,uint32_t first,uint32_t count,const void *in) {
+    rw_source *source=(rw_source *)context;
+    if(!source||!in||count==0u||count>DDVM_BLOCK_MAX_CALLBACK_SECTORS||
+       (uint64_t)first+count>source->sectors)return false;
+    memcpy(source->bytes+(size_t)first*512u,in,(size_t)count*512u);
+    source->writes++;return true;
+}
+static void callback_backed_write_tests(void) {
+    uint8_t disk[256u*1024u], verify[32];
+    rw_source source={disk,sizeof(disk)/512u,0u,0u};
+    ddvm_block_device dev,view;
+    ddvm_ext2_fs fs;
+    size_t got=0u;
+    uint32_t inode=0u;
+    static const char payload[]="USB callback ext2 payload";
+    create_tree_make(disk+8u*512u,sizeof(disk)-8u*512u);
+    assert(ddvm_block_device_init_rw(&dev,source.sectors,&source,read_rw,write_rw));
+    assert(ddvm_block_device_init_view(&view,&dev,8u,source.sectors-8u));
+    assert(!ddvm_block_write(&view,view.sector_count-1u,2u,payload));
+    assert(ddvm_ext2_mount(&fs,&view));
+    assert(ddvm_ext2_create_file(&fs,"/sub","usb.bin",0644u,payload,sizeof(payload)-1u,&inode));
+    memset(verify,0,sizeof verify);
+    assert(ddvm_ext2_read_path(&fs,"/sub/usb.bin",0u,verify,sizeof verify,&got));
+    assert(got==sizeof(payload)-1u&&memcmp(verify,payload,got)==0);
+    assert(source.reads>0u&&source.writes>0u);
+    assert(!ddvm_block_write(&dev,0u,33u,disk));
+}
+
 int main(void){
  uint8_t disk[256u*1024u],buf[4096];ddvm_block_device d;ddvm_ext2_fs f;ddvm_ext2_group g;
  const uint32_t sizes[]={1024u,2048u,4096u};
@@ -1554,6 +1590,6 @@ int main(void){
  for(size_t i=0;i<4u;i++){assert(text[i]==65);}
  for(size_t i=4u;i<16u;i++){assert(text[i]==66);}
  assert(ddvm_ext2_read_path(&f,"/sub/big",1500u,text,sizeof text,&got)&&got==0u);
- writable_existing_file_tests();writable_create_file_tests();symlink_edge_tests();path_component_semantics_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();bitmap_accounting_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();feature_mask_matrix_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_shared_block_ownership_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();inode_block_map_eof_tests();indirect_pointer_cycle_tests();
- puts("DDVM ext2 inode, directory, path, symlink, file-read, bounded file-write and file-create tests: PASS");return 0;
+ writable_existing_file_tests();writable_create_file_tests();callback_backed_write_tests();symlink_edge_tests();path_component_semantics_tests();duplicate_direct_block_pointer_tests();duplicate_direct_indirect_data_pointer_tests();reserved_bad_block_inode_entry_tests();duplicate_directory_inode_tests();directory_parent_reference_tests();directory_inode_size_tests();directory_data_block_completeness_tests();directory_validation_tests();directory_topology_tests();directory_special_entry_count_tests();duplicate_directory_name_tests();bitmap_accounting_tests();group_descriptor_accounting_tests();group_metadata_allocation_tests();group_bitmap_padding_tests();reserved_and_primary_metadata_tests();reserved_gdt_resize_inode_tests();sparse_super_metadata_tests();backup_super_metadata_overlap_tests();primary_superblock_group_number_tests();fragment_geometry_tests();reserved_inode_boundary_tests();directory_link_count_tests();superblock_state_policy_tests();indexed_directory_feature_tests();feature_mask_matrix_tests();legacy_directory_entry_format_tests();directory_dot_order_tests();inode_allocation_tests();inode_lifetime_metadata_tests();inode_flag_validation_tests();data_block_allocation_tests();indirect_block_allocation_tests();directory_inode_consistency_tests();inode_pointer_validation_tests();indirect_tree_integrity_tests();duplicate_indirect_sibling_pointer_tests();duplicate_indirect_cross_branch_data_pointer_tests();duplicate_triple_indirect_cross_branch_data_pointer_tests();duplicate_indirect_tree_metadata_pointer_tests();acl_block_header_validation_tests();acl_shared_block_ownership_tests();acl_block_indirect_alias_tests();acl_block_filesystem_metadata_alias_tests();acl_block_cross_inode_alias_tests();duplicate_indirect_tree_data_pointer_tests();inode_block_accounting_tests();inode_block_map_eof_tests();indirect_pointer_cycle_tests();
+ puts("DDVM ext2 inode, directory, path, symlink, file-read, bounded file-write, callback-backed writes and file-create tests: PASS");return 0;
 }

@@ -24,6 +24,20 @@ bool ddvm_block_device_init_reader(ddvm_block_device *device, uint32_t sector_co
     device->initialized = true;
     return true;
 }
+bool ddvm_block_device_init_rw(ddvm_block_device *device, uint32_t sector_count,
+                               void *context, ddvm_block_read_fn read_fn,
+                               ddvm_block_write_fn write_fn) {
+    if (!device || sector_count == 0u || !context || !read_fn || !write_fn) return false;
+    memset(device, 0, sizeof(*device));
+    device->capacity_bytes = (uint64_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
+    device->sector_count = sector_count;
+    device->read_context = context;
+    device->read_fn = read_fn;
+    device->write_context = context;
+    device->write_fn = write_fn;
+    device->initialized = true;
+    return true;
+}
 bool ddvm_block_device_init_view(ddvm_block_device *view, ddvm_block_device *parent,
                                  uint32_t first_sector, uint32_t sector_count) {
     if (!view || !parent || !parent->initialized || sector_count == 0u ||
@@ -48,9 +62,11 @@ bool ddvm_block_read(const ddvm_block_device *device, uint32_t first_sector,
     if (device->parent)
         return ddvm_block_read(device->parent,
             device->parent_first_sector + first_sector, sector_count, destination);
-    if (device->read_fn)
+    if (device->read_fn) {
+        if (sector_count > DDVM_BLOCK_MAX_CALLBACK_SECTORS) return false;
         return device->read_fn(device->read_context, first_sector,
                                sector_count, destination);
+    }
     if (!device->storage) return false;
     const size_t offset = (size_t)first_sector * DDVM_BLOCK_SECTOR_SIZE;
     const size_t length = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
@@ -59,8 +75,16 @@ bool ddvm_block_read(const ddvm_block_device *device, uint32_t first_sector,
 }
 bool ddvm_block_write(ddvm_block_device *device, uint32_t first_sector,
                       uint32_t sector_count, const void *source) {
-    if (!valid_range(device, first_sector, sector_count, source) ||
-        device->parent || device->read_fn || !device->storage) return false;
+    if (!valid_range(device, first_sector, sector_count, source)) return false;
+    if (device->parent)
+        return ddvm_block_write(device->parent,
+            device->parent_first_sector + first_sector, sector_count, source);
+    if (device->write_fn) {
+        if (sector_count > DDVM_BLOCK_MAX_CALLBACK_SECTORS) return false;
+        return device->write_fn(device->write_context, first_sector,
+                                sector_count, source);
+    }
+    if (device->read_fn || !device->storage) return false;
     const size_t offset = (size_t)first_sector * DDVM_BLOCK_SECTOR_SIZE;
     const size_t length = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
     memmove(device->storage + offset, source, length);

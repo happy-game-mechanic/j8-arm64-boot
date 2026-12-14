@@ -72,6 +72,67 @@ bool read_usb_sectors(void *context, uint32_t first, uint32_t count, void *out) 
     return ok;
 }
 
+
+struct UsbInstallContext {
+    JavaVM *java_vm = nullptr;
+    jobject activity = nullptr;
+    jmethodID read_method = nullptr;
+    jmethodID write_method = nullptr;
+};
+void release_usb_install_context(JNIEnv *env, UsbInstallContext *context) {
+    if (env && context && context->activity) {
+        env->DeleteGlobalRef(context->activity);
+        context->activity = nullptr;
+    }
+}
+bool usb_install_env(UsbInstallContext *context, JNIEnv **env, bool *attached) {
+    if (!context || !context->java_vm || !env || !attached) return false;
+    *attached = false;
+    jint state = context->java_vm->GetEnv(reinterpret_cast<void **>(env), JNI_VERSION_1_6);
+    if (state == JNI_EDETACHED) {
+        if (context->java_vm->AttachCurrentThread(env, nullptr) != JNI_OK) return false;
+        *attached = true;
+        return true;
+    }
+    return state == JNI_OK;
+}
+bool read_install_sectors(void *opaque, uint32_t first, uint32_t count, void *out) {
+    auto *context = static_cast<UsbInstallContext *>(opaque);
+    if (!context || !context->activity || !context->read_method || !out ||
+        count == 0u || count > DDVM_BLOCK_MAX_CALLBACK_SECTORS) return false;
+    JNIEnv *env = nullptr; bool attached = false;
+    if (!usb_install_env(context, &env, &attached)) return false;
+    jbyteArray bytes = static_cast<jbyteArray>(env->CallObjectMethod(
+        context->activity, context->read_method, static_cast<jlong>(first), static_cast<jint>(count)));
+    const jsize length = static_cast<jsize>(count * DDVM_BLOCK_SECTOR_SIZE);
+    bool ok = bytes && !env->ExceptionCheck() && env->GetArrayLength(bytes) == length;
+    if (ok) { env->GetByteArrayRegion(bytes, 0, length, static_cast<jbyte *>(out)); ok = !env->ExceptionCheck(); }
+    if (env->ExceptionCheck()) { env->ExceptionClear(); ok = false; }
+    if (bytes) env->DeleteLocalRef(bytes);
+    if (attached) context->java_vm->DetachCurrentThread();
+    return ok;
+}
+bool write_install_sectors(void *opaque, uint32_t first, uint32_t count, const void *source) {
+    auto *context = static_cast<UsbInstallContext *>(opaque);
+    if (!context || !context->activity || !context->write_method || !source ||
+        count == 0u || count > DDVM_BLOCK_MAX_CALLBACK_SECTORS) return false;
+    JNIEnv *env = nullptr; bool attached = false;
+    if (!usb_install_env(context, &env, &attached)) return false;
+    const jsize length = static_cast<jsize>(count * DDVM_BLOCK_SECTOR_SIZE);
+    jbyteArray bytes = env->NewByteArray(length);
+    bool ok = bytes != nullptr && !env->ExceptionCheck();
+    if (ok) { env->SetByteArrayRegion(bytes, 0, length, static_cast<const jbyte *>(source)); ok = !env->ExceptionCheck(); }
+    if (ok) {
+        const jboolean written = env->CallBooleanMethod(
+            context->activity, context->write_method, static_cast<jlong>(first), bytes);
+        ok = written == JNI_TRUE && !env->ExceptionCheck();
+    }
+    if (env->ExceptionCheck()) { env->ExceptionClear(); ok = false; }
+    if (bytes) env->DeleteLocalRef(bytes);
+    if (attached) context->java_vm->DetachCurrentThread();
+    return ok;
+}
+
 bool capture_guest_output(void *context, uint32_t fd,
                           const uint8_t *data, size_t length) {
     auto *engine = static_cast<Engine *>(context);
@@ -264,6 +325,82 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
                                                      jbyteArray elf_array,
                                                      jlong sector_count) {
     return create_engine(env, elf_array, nullptr, false, activity, sector_count);
+}
+
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_droiddiag_app_MainActivity_nativeInstallPayloads(JNIEnv *env, jobject activity,
+                                                           jbyteArray bin_array,
+                                                           jbyteArray elf_array,
+                                                           jlong sector_count) {
+    if (!bin_array || !elf_array)
+        return env->NewStringUTF("Both DroidDiag BIN and kernel ELF payloads are required");
+    const jsize bin_length = env->GetArrayLength(bin_array);
+    const jsize elf_length = env->GetArrayLength(elf_array);
+    constexpr size_t kMaxPayloadSize = 12u * 4096u;
+    if (bin_length <= 0 || elf_length <= 0 ||
+        static_cast<size_t>(bin_length) > kMaxPayloadSize ||
+        static_cast<size_t>(elf_length) > kMaxPayloadSize)
+        return env->NewStringUTF("USB payload size is outside the supported ext2 direct-block range");
+    if (sector_count <= 0 || static_cast<uint64_t>(sector_count) > UINT32_MAX)
+        return env->NewStringUTF("USB sector count is outside the supported MBR range");
+    std::vector<uint8_t> bin(static_cast<size_t>(bin_length));
+    std::vector<uint8_t> elf(static_cast<size_t>(elf_length));
+    env->GetByteArrayRegion(bin_array, 0, bin_length, reinterpret_cast<jbyte *>(bin.data()));
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return env->NewStringUTF("Unable to read DroidDiag BIN asset"); }
+    env->GetByteArrayRegion(elf_array, 0, elf_length, reinterpret_cast<jbyte *>(elf.data()));
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return env->NewStringUTF("Unable to read kernel ELF asset"); }
+
+    UsbInstallContext context{};
+    if (env->GetJavaVM(&context.java_vm) != JNI_OK)
+        return env->NewStringUTF("Unable to access Android VM for USB installation callbacks");
+    context.activity = env->NewGlobalRef(activity);
+    if (!context.activity) return env->NewStringUTF("Unable to retain USB installation callback");
+    jclass cls = env->GetObjectClass(activity);
+    if (cls) {
+        context.read_method = env->GetMethodID(cls, "nativeUsbReadSectors", "(JI)[B");
+        context.write_method = env->GetMethodID(cls, "nativeUsbWriteSectors", "(J[B)Z");
+        env->DeleteLocalRef(cls);
+    }
+    if (!context.read_method || !context.write_method || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        release_usb_install_context(env, &context);
+        return env->NewStringUTF("Android USB read/write callbacks are unavailable");
+    }
+
+    std::string error;
+    ddvm_block_device disk{}, partition{};
+    ddvm_ext2_fs filesystem{};
+    uint32_t first_sector = 0u, partition_sectors = 0u;
+    uint32_t bin_inode = 0u, elf_inode = 0u;
+    std::vector<uint8_t> bin_verify(bin.size()), elf_verify(elf.size());
+    size_t bin_read = 0u, elf_read = 0u;
+    if (!ddvm_block_device_init_rw(&disk, static_cast<uint32_t>(sector_count),
+                                   &context, read_install_sectors, write_install_sectors)) {
+        error = "Unable to initialize bounded USB block access";
+    } else if (!ddvm_mbr_find_linux_partition(&disk, &first_sector, &partition_sectors) ||
+               !ddvm_block_device_init_view(&partition, &disk, first_sector, partition_sectors)) {
+        error = "Formatted USB MBR Linux partition could not be validated";
+    } else if (!ddvm_ext2_mount(&filesystem, &partition)) {
+        error = "Formatted USB ext2 filesystem could not be mounted for payload installation";
+    } else if (!ddvm_ext2_create_file(&filesystem, "/", "DroidDiag.bin", 0644u,
+                                      bin.data(), bin.size(), &bin_inode)) {
+        error = "Unable to install /DroidDiag.bin in the ext2 root";
+    } else if (!ddvm_ext2_create_file(&filesystem, "/", "kernel.elf", 0644u,
+                                      elf.data(), elf.size(), &elf_inode)) {
+        error = "Unable to install /kernel.elf in the ext2 root";
+    } else if (!ddvm_ext2_read_path(&filesystem, "/DroidDiag.bin", 0u,
+                                    bin_verify.data(), bin_verify.size(), &bin_read) ||
+               bin_read != bin.size() || bin_verify != bin) {
+        error = "Read-back verification failed for /DroidDiag.bin";
+    } else if (!ddvm_ext2_read_path(&filesystem, "/kernel.elf", 0u,
+                                    elf_verify.data(), elf_verify.size(), &elf_read) ||
+               elf_read != elf.size() || elf_verify != elf) {
+        error = "Read-back verification failed for /kernel.elf";
+    }
+    release_usb_install_context(env, &context);
+    if (!error.empty()) return java_string(env, error);
+    return env->NewStringUTF("");
 }
 
 extern "C" JNIEXPORT jint JNICALL

@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private external fun nativeVersion(): String
     private external fun nativeCreate(elf: ByteArray, disk: ByteArray?): String
     private external fun nativeCreateUsb(elf: ByteArray, sectorCount: Long): String
+    private external fun nativeInstallPayloads(bin: ByteArray, elf: ByteArray, sectorCount: Long): String
     private external fun nativeCreateBin(bin: ByteArray, disk: ByteArray?): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
@@ -50,6 +51,31 @@ class MainActivity : Activity() {
     private fun nativeUsbReadSectors(firstSector: Long, sectorCount: Int): ByteArray {
         val transport = activeUsbTransport ?: throw IOException("USB storage is not attached to DDVM")
         return transport.readSectors(firstSector, sectorCount)
+    }
+
+    private fun nativeUsbWriteSectors(firstSector: Long, bytes: ByteArray): Boolean {
+        val transport = activeUsbTransport ?: throw IOException("USB storage is not attached to DDVM")
+        if (bytes.isEmpty() || bytes.size % 512 != 0 || bytes.size > 32 * 512)
+            throw IOException("Native USB write exceeds the 32-sector callback bound")
+        transport.writeSectors(firstSector, bytes.size / 512, bytes)
+        return true
+    }
+
+    private fun readPayloadAsset(name: String): ByteArray {
+        val output = ByteArrayOutputStream()
+        assets.open(name).use { input ->
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                if (output.size() > 48 * 1024 - count)
+                    throw IOException("Bundled $name exceeds the 48 KiB ext2 direct-block limit")
+                output.write(buffer, 0, count)
+            }
+        }
+        return output.toByteArray().also {
+            if (it.isEmpty()) throw IOException("Bundled $name is empty")
+        }
     }
 
     private fun destroyEngine() {
@@ -512,6 +538,10 @@ class MainActivity : Activity() {
         val manager = getSystemService(Context.USB_SERVICE) as? UsbManager
         val device = usbDevice
         val info = usbDeviceInfo
+        if (engineReady) {
+            statusLabel.text = "Stop and disconnect DDVM before formatting or installing USB payloads."
+            return
+        }
         if (manager == null || device == null || info == null || !manager.hasPermission(device)) {
             statusLabel.text = "Refresh and identify a USB mass-storage device before formatting."
             usbPrepareButton.isEnabled = false
@@ -523,8 +553,7 @@ class MainActivity : Activity() {
                 "DEVICE: ${info.vendor} ${info.product}\n" +
                     "CAPACITY: ${info.capacityText}\n\n" +
                     "This will erase the partition table and all existing data on this USB device. " +
-                    "DDVM will create one MBR partition containing ext2. This cannot be undone.\n\n" +
-                    "Important: this version prepares the USB filesystem only. The DroidDiag ARM32 boot payload is not installed yet, so the drive will not be bootable until payload installation is added."
+                    "DDVM will create one MBR partition containing ext2, then install /DroidDiag.bin and /kernel.elf and read both files back for verification. This cannot be undone."
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Prepare USB (erase data)") { _, _ -> performUsbFormat(device, info) }
@@ -538,7 +567,7 @@ class MainActivity : Activity() {
             return
         }
         usbPrepareButton.isEnabled = false
-        statusLabel.text = "Preparing DroidDiag USB storage… Do not disconnect the device."
+        statusLabel.text = "Formatting USB and installing both DroidDiag payloads… Do not disconnect the device."
         Thread({
             val result = runCatching {
                 val current = manager.deviceList[device.deviceName]
@@ -552,14 +581,23 @@ class MainActivity : Activity() {
                         actual.blockSize != expected.blockSize ||
                         actual.vendor != expected.vendor || actual.product != expected.product)
                         throw IOException("USB identity or capacity changed after confirmation")
-                    transport.formatExt2(actual)
+                    activeUsbTransport = transport
+                    try {
+                        transport.formatExt2(actual)
+                        val bin = readPayloadAsset("DroidDiag.bin")
+                        val elf = readPayloadAsset("kernel.elf")
+                        val installError = nativeInstallPayloads(bin, elf, actual.blockCount)
+                        if (installError.isNotEmpty()) throw IOException(installError)
+                    } finally {
+                        activeUsbTransport = null
+                    }
                 }
             }
             runOnUiThread {
                 result.onSuccess {
-                    usbLabel.text = "USB storage prepared: MBR + ext2 · ${expected.capacityText}. Boot payload not installed."
-                    statusLabel.text = "USB storage prepared; DroidDiag boot payload installation is still required."
-                    appendConsole("USB preparation completed: MBR partition and ext2 filesystem created. Boot payload not installed.")
+                    usbLabel.text = "DroidDiag USB installed and verified: /DroidDiag.bin + /kernel.elf · ${expected.capacityText}."
+                    statusLabel.text = "USB formatting, payload installation and exact read-back verification passed."
+                    appendConsole("USB installation PASSED: MBR + ext2; /DroidDiag.bin and /kernel.elf read back byte-for-byte.")
                 }.onFailure { failure ->
                     statusLabel.text = "USB preparation failed"
                     usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."

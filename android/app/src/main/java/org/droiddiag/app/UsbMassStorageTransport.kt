@@ -358,10 +358,12 @@ internal class UsbMassStorageTransport private constructor(
         return data
     }
 
-    private fun writeSectors(lba: Long, count: Int, data: ByteArray) {
+    internal fun writeSectors(lba: Long, count: Int, data: ByteArray) {
+        val info = inspectedInfo ?: throw IOException("USB capacity has not been inspected")
         if (data.size != count * 512) throw IOException("Internal sector buffer length mismatch")
-        if (lba < 0 || count <= 0 || lba + count > 0x1_0000_0000L)
-            throw IOException("USB sector address is outside the supported range")
+        if (lba < 0 || count <= 0 || lba > info.blockCount - count.toLong() ||
+            lba + count > 0x1_0000_0000L)
+            throw IOException("USB sector write exceeds the inspected device capacity")
         var offset = 0
         var current = lba
         var remaining = count

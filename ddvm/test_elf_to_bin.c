@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
         assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
         assert(machine.cpu.r[15] >= elf_entry);
 
-        send_line(&machine, "bin\n");
+        send_line(&machine, "return\n");
         wait_uart_text(&machine, &uart,
                        "ELF guest returned to BIN.\r\nBIN UART> ");
 

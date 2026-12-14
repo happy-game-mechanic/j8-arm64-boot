@@ -186,7 +186,7 @@ static void test_elf_bin_command_removed(const uint8_t *elf, size_t elf_size) {
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
     assert(ddvm_machine_start(&machine));
 
-    static const char removed_command[] = "bin\\n";
+    static const char removed_command[] = "bin\n";
     size_t offset = 0u;
     uint64_t steps = 0u;
     while (machine.running && steps < 1000000u) {
@@ -198,20 +198,20 @@ static void test_elf_bin_command_removed(const uint8_t *elf, size_t elf_size) {
         assert(ddvm_machine_step(&machine));
         ++steps;
         assert(console.length < sizeof(console.bytes));
-        console.bytes[console.length] = '\\0';
+        console.bytes[console.length] = '\0';
         if (offset == sizeof(removed_command) - 1u &&
-            strstr(console.bytes, "Unknown command. Type help.\\n") != NULL)
+            strstr(console.bytes, "Unknown command. Type help.\n") != NULL)
             break;
     }
     assert(machine.running);
     assert(offset == sizeof(removed_command) - 1u);
-    assert(strstr(console.bytes, "dd> bin\\nUnknown command. Type help.\\n") != NULL);
+    assert(strstr(console.bytes, "dd> bin\nUnknown command. Type help.\n") != NULL);
 
-    static const char exit_command[] = "exit\\n";
+    static const char exit_command[] = "exit\n";
     drive_until_exit(&machine, exit_command, sizeof(exit_command) - 1u);
     assert(console.length < sizeof(console.bytes));
-    console.bytes[console.length] = '\\0';
-    assert(strstr(console.bytes, "dd> exit\\n") != NULL);
+    console.bytes[console.length] = '\0';
+    assert(strstr(console.bytes, "dd> exit\n") != NULL);
 
     free(bin_ram);
     free(ram);

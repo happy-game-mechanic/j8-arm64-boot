@@ -156,33 +156,38 @@ class MainActivity : Activity() {
         }
         root.addView(statusLabel)
 
-        pageFlipper = ViewFlipper(this).apply {
+        pageFlipper = object : ViewFlipper(this@MainActivity) {
+            private var downX = 0f
+            private var downY = 0f
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = kotlin.math.abs(event.x - downX)
+                        val dy = kotlin.math.abs(event.y - downY)
+                        if (dx > 60f && dx > dy) return true
+                    }
+                }
+                return super.onInterceptTouchEvent(event)
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (event.action == MotionEvent.ACTION_UP) {
+                    val delta = event.x - downX
+                    if (delta < -60f && displayedChild == 0) showPage(1)
+                    else if (delta > 60f && displayedChild == 1) showPage(0)
+                }
+                return true
+            }
+        }.apply {
             inAnimation = android.view.animation.AnimationUtils.loadAnimation(
                 this@MainActivity, android.R.anim.slide_in_left
             )
             outAnimation = android.view.animation.AnimationUtils.loadAnimation(
                 this@MainActivity, android.R.anim.slide_out_right
             )
-            setOnTouchListener(object : android.view.View.OnTouchListener {
-                private var downX = 0f
-                override fun onTouch(view: android.view.View, event: MotionEvent): Boolean {
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downX = event.x
-                            return true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            val delta = event.x - downX
-                            if (kotlin.math.abs(delta) > 80f) {
-                                if (delta < 0 && displayedChild == 0) showPage(1)
-                                else if (delta > 0 && displayedChild == 1) showPage(0)
-                            }
-                            return true
-                        }
-                    }
-                    return true
-                }
-            })
         }
         root.addView(pageFlipper, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
@@ -290,7 +295,7 @@ class MainActivity : Activity() {
         vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
-        pageFlipper.addView(ScrollView(this).apply { addView(vmPage) })
+        pageFlipper.addView(vmPage)
 
         val navigation = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

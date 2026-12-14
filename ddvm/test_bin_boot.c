@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
             const uint32_t failed_pc = machine.cpu.r[15] - 4u;
             (void)ddvm_bus_read(&machine.cpu.bus, failed_pc, 4u,
                                 DDVM_ACCESS_READ, &instruction);
-            fprintf(stderr, "BIN boot step failed: pc=%08x instruction=%08x exception=%u address=%08x output=%zu\\n",
+            fprintf(stderr, "BIN boot step failed: pc=%08x instruction=%08x exception=%u address=%08x output=%zu\n",
                     failed_pc, instruction, (unsigned)machine.last_exception,
                     machine.last_exception_address, output.length);
             return 2;

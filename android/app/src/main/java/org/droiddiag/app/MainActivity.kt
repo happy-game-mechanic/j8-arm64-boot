@@ -599,8 +599,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopExecution()
-        if (engineReady) nativeDestroy()
-        engineReady = false
+        destroyEngine()
         super.onDestroy()
     }
 }

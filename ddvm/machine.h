@@ -2,6 +2,7 @@
 #define DDVM_MACHINE_H
 
 #include "arm32.h"
+#include "boot_contract.h"
 #include "devices.h"
 #include "blockdev.h"
 #include "ext2.h"

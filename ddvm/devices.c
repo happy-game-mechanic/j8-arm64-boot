@@ -98,3 +98,34 @@ bool ddvm_uart_map(ddvm_memory_bus *bus,ddvm_uart *u,uint32_t base) {
  if(!bus||!u)return false;
  return ddvm_bus_map_mmio(bus,base,16u,DDVM_MEM_READ|DDVM_MEM_WRITE,u,uart_read,uart_write);
 }
+
+/* PL011-compatible alias for the standalone ARM32 BIN platform. */
+#define PL011_UARTDR 0x00u
+#define PL011_UARTFR 0x18u
+#define PL011_FR_RXFE (1u << 4)
+#define PL011_FR_TXFE (1u << 7)
+static bool pl011_uart_read(void *ctx,uint32_t off,unsigned width,uint32_t *value) {
+ ddvm_uart *u=ctx;
+ if(!u||!value||width!=4u||(off&3u))return false;
+ switch(off) {
+ case PL011_UARTDR:
+  *value=u->rx_ready?u->rx_data:0u;
+  if(u->rx_ready){u->rx_ready=false;u->irq_status&=~DDVM_UART_IRQ_RX;uart_update_irq(u);}
+  return true;
+ case PL011_UARTFR:
+  *value=(u->rx_ready?0u:PL011_FR_RXFE)|PL011_FR_TXFE;
+  return true;
+ default:return false;
+ }
+}
+static bool pl011_uart_write(void *ctx,uint32_t off,unsigned width,uint32_t value) {
+ ddvm_uart *u=ctx;
+ if(!u||width!=4u||(off&3u))return false;
+ if(off==PL011_UARTDR)return u->tx&&u->tx(u->tx_context,(uint8_t)value);
+ return false;
+}
+bool ddvm_uart_map_pl011(ddvm_memory_bus *bus,ddvm_uart *u,uint32_t base) {
+ if(!bus||!u)return false;
+ return ddvm_bus_map_mmio(bus,base,0x1000u,DDVM_MEM_READ|DDVM_MEM_WRITE,
+                          u,pl011_uart_read,pl011_uart_write);
+}

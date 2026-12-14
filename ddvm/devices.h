@@ -36,5 +36,6 @@ typedef struct { bool rx_ready; uint8_t rx_data; uint32_t control,irq_status; dd
 void ddvm_uart_init(ddvm_uart *,ddvm_irq_controller *,unsigned,void *,ddvm_uart_tx_fn);
 bool ddvm_uart_receive(ddvm_uart *,uint8_t);
 bool ddvm_uart_map(ddvm_memory_bus *,ddvm_uart *,uint32_t);
+bool ddvm_uart_map_pl011(ddvm_memory_bus *,ddvm_uart *,uint32_t);
 
 #endif

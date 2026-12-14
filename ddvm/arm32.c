@@ -491,6 +491,18 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     const unsigned cond = insn >> 28;
     if (!condition_passed(c->cpsr, cond)) return true;
 
+    /* MOVW / MOVT: construct 32-bit constants used by freestanding payloads. */
+    if ((insn & 0x0ff00000u) == 0x03000000u ||
+        (insn & 0x0ff00000u) == 0x03400000u) {
+        const bool move_top = (insn & 0x00400000u) != 0u;
+        const unsigned rd = (insn >> 12) & 15u;
+        if (rd == 15u) return ddvm_arm32_raise_undefined(c, pc);
+        const uint32_t immediate = ((insn >> 4) & 0xf000u) | (insn & 0x0fffu);
+        c->r[rd] = move_top
+            ? ((c->r[rd] & 0x0000ffffu) | (immediate << 16))
+            : immediate;
+        return true;
+    }
 
     /* BX: branch to an ARM-state address through a register. Thumb
        interworking is not implemented by this A32-only interpreter. */

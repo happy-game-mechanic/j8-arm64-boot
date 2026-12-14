@@ -176,7 +176,7 @@ static void test_bin_to_elf(const uint8_t *elf, size_t elf_size) {
     free(ram);
 }
 
-static void test_elf_to_bin(const uint8_t *elf, size_t elf_size) {
+static void test_elf_bin_command_removed(const uint8_t *elf, size_t elf_size) {
     uint8_t *ram = NULL, *bin_ram = NULL;
     capture uart = {{0}, 0u}, console = {{0}, 0u};
     ddvm_machine_config config;
@@ -184,48 +184,34 @@ static void test_elf_to_bin(const uint8_t *elf, size_t elf_size) {
     allocate_machine(&machine, &ram, &bin_ram, &uart, &console, &config);
 
     assert(ddvm_machine_load_elf32(&machine, elf, elf_size));
-    const uint32_t elf_entry = machine.elf_entry;
-    assert(elf_entry != 0u);
+    assert(ddvm_machine_start(&machine));
 
-    /* BIN writes one byte to the shared PL011, clobbers r4, then returns. */
-    const uint32_t bin_words[] = {
-        0xE3001000u, /* MOVW r1, #0 */
-        0xE3401900u, /* MOVT r1, #0x0900 => PL011 base 0x09000000 */
-        0xE3A00042u, /* MOV r0, #'B' */
-        0xE5810000u, /* STR r0, [r1] */
-        0xE3A04066u, /* MOV r4, #0x66 (must not leak into caller) */
-        0xEF00000Eu  /* SVC #14: return to the saved ELF continuation */
-    };
-    uint8_t bin[sizeof(bin_words)];
-    for (size_t i = 0; i < sizeof(bin_words) / sizeof(bin_words[0]); ++i)
-        put_le32(bin + i * 4u, bin_words[i]);
-    assert(ddvm_machine_load_bin32(&machine, bin, sizeof(bin)));
+    static const char removed_command[] = "bin\\n";
+    size_t offset = 0u;
+    uint64_t steps = 0u;
+    while (machine.running && steps < 1000000u) {
+        if (!machine.uart.rx_ready && offset < sizeof(removed_command) - 1u) {
+            assert(ddvm_machine_uart_receive(&machine,
+                (uint8_t)removed_command[offset]));
+            ++offset;
+        }
+        assert(ddvm_machine_step(&machine));
+        ++steps;
+        assert(console.length < sizeof(console.bytes));
+        console.bytes[console.length] = '\\0';
+        if (offset == sizeof(removed_command) - 1u &&
+            strstr(console.bytes, "Unknown command. Type help.\\n") != NULL)
+            break;
+    }
+    assert(machine.running);
+    assert(offset == sizeof(removed_command) - 1u);
+    assert(strstr(console.bytes, "dd> bin\\nUnknown command. Type help.\\n") != NULL);
 
-    machine.reset_entry = elf_entry;
-    const ddvm_uart *shared_uart = &machine.uart;
-    const ddvm_virtual_timer *shared_timer = &machine.timer;
-    const ddvm_irq_controller *shared_irqc = &machine.irqc;
-    assert(ddvm_machine_start(&machine)); /* The only start for this session. */
-    assert(machine.cpu.r[15] == elf_entry);
-
-    static const char bin_command[] = "bin\n";
-    drive_until_return(&machine, bin_command, sizeof(bin_command) - 1u);
-    assert(machine.caller_context_depth == 0u);
-    assert(machine.cpu.r[15] >= 0x1000u && machine.cpu.r[15] < 0x11000u);
-    assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
-    assert(uart.length == 1u && uart.bytes[0] == 'B');
-    assert(&machine.uart == shared_uart);
-    assert(&machine.timer == shared_timer);
-    assert(&machine.irqc == shared_irqc);
-
-    /* The ELF shell is still alive at its original continuation. */
-    static const char exit_command[] = "exit\n";
+    static const char exit_command[] = "exit\\n";
     drive_until_exit(&machine, exit_command, sizeof(exit_command) - 1u);
-    assert(console.length != 0u && console.length < sizeof(console.bytes));
-    console.bytes[console.length] = '\0';
-    const char *first_prompt = strstr(console.bytes, "dd> ");
-    assert(first_prompt != NULL);
-    assert(strstr(first_prompt + 4u, "dd> ") != NULL);
+    assert(console.length < sizeof(console.bytes));
+    console.bytes[console.length] = '\\0';
+    assert(strstr(console.bytes, "dd> exit\\n") != NULL);
 
     free(bin_ram);
     free(ram);
@@ -343,7 +329,7 @@ int main(int argc, char **argv) {
     assert(elf != NULL && bin != NULL);
 
     test_bin_to_elf(elf, elf_size);
-    test_elf_to_bin(elf, elf_size);
+    test_elf_bin_command_removed(elf, elf_size);
     test_real_bin_to_elf(elf, elf_size, bin, bin_size);
 
     puts("DDVM single-initialization BIN UART -> ELF guest -> BIN return: PASS");

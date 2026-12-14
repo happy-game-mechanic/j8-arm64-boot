@@ -4,7 +4,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
-typedef struct { uint8_t bytes[8]; size_t length; } uart_capture;
+typedef struct {
+    uint8_t bytes[8];
+    size_t length;
+} uart_capture;
 
 static bool capture_tx(void *context, uint8_t value) {
     uart_capture *capture = (uart_capture *)context;
@@ -17,9 +20,20 @@ static void write32(ddvm_machine *machine, uint32_t address, uint32_t value) {
     assert(ddvm_bus_write(&machine->cpu.bus, address, 4u, value));
 }
 
-static void write8(ddvm_machine *machine, uint32_t address, uint8_t value) {\n    assert(ddvm_bus_write(&machine->cpu.bus, address, 1u, value));\n}\n\nstatic uint32_t read8(ddvm_machine *machine, uint32_t address) {\n    uint32_t value = 0u;\n    assert(ddvm_bus_read(&machine->cpu.bus, address, 1u, DDVM_ACCESS_READ, &value));\n    return value;\n}\n\nstatic uint32_t read32(ddvm_machine *machine, uint32_t address) {
+static uint32_t read32(ddvm_machine *machine, uint32_t address) {
     uint32_t value = 0u;
     assert(ddvm_bus_read(&machine->cpu.bus, address, 4u,
+                         DDVM_ACCESS_READ, &value));
+    return value;
+}
+
+static void write8(ddvm_machine *machine, uint32_t address, uint8_t value) {
+    assert(ddvm_bus_write(&machine->cpu.bus, address, 1u, value));
+}
+
+static uint32_t read8(ddvm_machine *machine, uint32_t address) {
+    uint32_t value = 0u;
+    assert(ddvm_bus_read(&machine->cpu.bus, address, 1u,
                          DDVM_ACCESS_READ, &value));
     return value;
 }
@@ -37,10 +51,12 @@ int main(void) {
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(machine.cpu.bus.region_count == 5u);
 
-    /* The native UART and PL011 alias share one TX/RX device instance. */
+    /* Both guest-visible UART mappings share one device instance. */
     write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');
     write8(&machine, config.uart_base + DDVM_UART_REG_DATA, 'E');
-    assert(output.length == 2u && output.bytes[0] == 'B' && output.bytes[1] == 'E');
+    assert(output.length == 2u);
+    assert(output.bytes[0] == 'B' && output.bytes[1] == 'E');
+
     assert(ddvm_machine_uart_receive(&machine, 'x'));
     assert(read32(&machine, DDVM_MACHINE_PL011_UART_BASE) == 'x');
     assert(!machine.uart.rx_ready);
@@ -48,7 +64,7 @@ int main(void) {
     assert(read8(&machine, config.uart_base + DDVM_UART_REG_DATA) == 'y');
     assert(!machine.uart.rx_ready);
 
-    /* Timer expiry propagates through the shared interrupt controller to CPU. */
+    /* Timer expiry is visible through IRQ-controller MMIO and CPU IRQ state. */
     write32(&machine, config.irqc_base + DDVM_IRQC_REG_ENABLE,
             UINT32_C(1) << config.timer_irq);
     write32(&machine, config.timer_base + DDVM_TIMER_REG_COMPARE, 2u);
@@ -58,6 +74,7 @@ int main(void) {
     assert((read32(&machine, config.irqc_base + DDVM_IRQC_REG_PENDING) &
             (UINT32_C(1) << config.timer_irq)) != 0u);
     assert(machine.cpu.irq_pending);
+
     write32(&machine, config.irqc_base + DDVM_IRQC_REG_ACK,
             UINT32_C(1) << config.timer_irq);
     ddvm_machine_tick(&machine, 0u);

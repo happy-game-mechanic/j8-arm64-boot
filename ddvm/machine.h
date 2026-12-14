@@ -32,6 +32,7 @@
 #define DDVM_GUEST_SYSCALL_FILE_CREATE 9u
 #define DDVM_GUEST_SYSCALL_FILE_RENAME 10u
 #define DDVM_GUEST_SYSCALL_FILE_DELETE 11u
+#define DDVM_GUEST_SYSCALL_EXEC_ELF 12u
 #define DDVM_GUEST_IO_MAX 4096u
 #define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
 
@@ -76,7 +77,7 @@ typedef struct {
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;
     ddvm_uart uart;
-    uint32_t reset_entry, timer_base, irqc_base, uart_base;
+    uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base;
     uint32_t image_load_address, image_size;
     uint32_t last_exception_address;
     unsigned timer_irq, uart_irq;

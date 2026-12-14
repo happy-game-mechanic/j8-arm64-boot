@@ -22,6 +22,8 @@ test_bin_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_loader.c -o $@
 test_bin_boot: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h raw-bin
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_boot.c -o $@
+test_bin_to_elf: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_to_elf.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h guest.elf
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_bin_to_elf.c -o $@
 test_shared_hardware: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_shared_hardware.c arm32.h mmu.h devices.h machine.h blockdev.h partition.h ext2.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c machine.c test_shared_hardware.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
@@ -59,10 +61,11 @@ raw-bin: $(RAW_BIN)
 
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
-guest-test: test guest.elf guest_runner raw-bin test_bin_boot
+guest-test: test guest.elf guest_runner raw-bin test_bin_boot test_bin_to_elf
 	$(ARM_OBJDUMP) -d guest.elf
 	arm-linux-gnueabihf-readelf -l guest.elf
 	./guest_runner guest.elf
 	./test_bin_boot $(RAW_BIN)
+	./test_bin_to_elf guest.elf
 clean:
-	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

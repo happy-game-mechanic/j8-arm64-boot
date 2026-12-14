@@ -311,6 +311,7 @@ bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
 
     machine->image_load_address = lowest;
     machine->image_size = (uint32_t)(highest - lowest);
+    machine->elf_entry = entry;
     machine->reset_entry = entry;
     return true;
 }
@@ -456,12 +457,65 @@ static bool guest_split_parent(const char *path, char *parent,
     return true;
 }
 
+static bool guest_launch_elf(ddvm_machine *machine) {
+    if (!machine || machine->elf_entry == 0u ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC ||
+        !find_load_ram(machine, machine->elf_entry, 4u, true))
+        return false;
+
+    uint64_t stack_end = 0u;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram) {
+            stack_end = (uint64_t)region->base + region->size;
+            break;
+        }
+    }
+    if (stack_end == 0u || stack_end > UINT32_MAX)
+        return false;
+
+    const uint32_t stack_pointer = (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = machine->elf_entry,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff))
+        return false;
+
+    /* SVC's SPSR slot is 3. Exception return performs the banked-register
+       switch correctly; assigning CPSR directly would corrupt the user SP. */
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point))
+        return false;
+    machine->cpu.r[13] = handoff.stack_pointer;
+    return true;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
         return false;
     const uint32_t number = instruction & 0x00ffffffu;
     uint32_t result = UINT32_MAX;
+    if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
+        if (!guest_launch_elf(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
     if (number == DDVM_GUEST_SYSCALL_EXIT) {
         machine->exit_status = machine->cpu.r[0];
         machine->stop_reason = DDVM_STOP_GUEST_EXIT;

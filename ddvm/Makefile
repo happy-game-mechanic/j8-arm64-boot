@@ -5,7 +5,7 @@ ARM_OBJDUMP ?= arm-linux-gnueabihf-objdump
 ARM_OBJCOPY ?= arm-linux-gnueabihf-objcopy
 ARM_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv5te -marm -mfloat-abi=soft
 ARM_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/linker.ld -Wl,--no-undefined
-ARM_RAW_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -mcpu=cortex-a15 -marm -mfloat-abi=soft
+ARM_RAW_CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding -fno-builtin -fno-stack-protector -fno-pic -fno-pie -march=armv4t -marm -mfloat-abi=soft
 ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linker32-raw.ld
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin

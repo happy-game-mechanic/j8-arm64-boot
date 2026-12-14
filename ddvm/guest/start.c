@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, bin, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, bin, return, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char disk_pass[] = "Disk read/write: PASS\n";

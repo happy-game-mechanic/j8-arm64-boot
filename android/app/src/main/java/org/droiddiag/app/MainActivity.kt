@@ -232,7 +232,7 @@ class MainActivity : Activity() {
             diskPicker -> {
                 if (engineReady) {
                     stopExecution()
-                    nativeDestroy()
+                    destroyEngine()
                     engineReady = false
                 }
                 diskUri = uri

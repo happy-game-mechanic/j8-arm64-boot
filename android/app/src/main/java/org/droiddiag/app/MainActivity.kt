@@ -143,7 +143,16 @@ class MainActivity : Activity() {
         }
         content.addView(diskLabel)
         content.addView(actionButton("Choose disk image") { openDocument(diskPicker, "*/*") })
-        content.addView(TextView(this).apply {\n            text = "USB preparation"\n            textSize = 18f\n            setPadding(0, 24, 0, 8)\n        })\n        content.addView(TextView(this).apply {\n            text = "Prepare a dedicated USB drive for DroidDiag. Existing data will be erased."\n            textSize = 13f\n        })\n        usbLabel = TextView(this).apply {
+        content.addView(TextView(this).apply {
+            text = "USB preparation"
+            textSize = 18f
+            setPadding(0, 24, 0, 8)
+        })
+        content.addView(TextView(this).apply {
+            text = "Prepare a dedicated USB drive for DroidDiag. Existing data will be erased."
+            textSize = 13f
+        })
+        usbLabel = TextView(this).apply {
             text = "USB storage: checking connected devices…"
             textSize = 14f
             setPadding(0, 16, 0, 0)

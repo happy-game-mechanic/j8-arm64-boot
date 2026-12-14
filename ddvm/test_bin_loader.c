@@ -28,6 +28,9 @@ int main(void) {
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(machine.cpu.bus.region_count == 5u);
+
+    /* The reset path establishes the initial stack pointer. */
+    assert(ddvm_machine_start(&machine));
     assert(machine.cpu.r[13] == 0x11000u);
     ddvm_machine_stop(&machine);
 

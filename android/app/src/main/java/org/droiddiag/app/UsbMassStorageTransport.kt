@@ -70,8 +70,8 @@ internal class UsbMassStorageTransport private constructor(
             val connection = manager.openDevice(device) ?: throw IOException("Android could not open the USB device")
             if (!connection.claimInterface(massInterface, true)) {
                 connection.close()
-                throw IOException("Android would not grant exclusive access to the USB storage interface. " +
-                    "Close file managers and unmount/eject the USB device, then reconnect it.")
+                throw IOException("Android would not grant exclusive access to the USB Mass Storage interface. " +
+                    "Close apps currently using this USB device, then reconnect the USB device. DDVM will not unmount Android storage.")
             }
             return UsbMassStorageTransport(connection, massInterface, inEndpoint, outEndpoint)
         }

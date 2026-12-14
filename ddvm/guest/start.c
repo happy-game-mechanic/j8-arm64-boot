@@ -3,14 +3,9 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], cat <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, disk, file, mutate, verify, return, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
-static const char disk_pass[] = "Disk read/write: PASS\n";
-static const char disk_fail[] = "Disk read/write: FAIL\n";
-static const char verify_pass[] = "Disk persistence: PASS\n";
-static const char verify_fail[] = "Disk persistence: FAIL\n";
-static const char file_fail[] = "Filesystem read: FAIL\n";
 static const char cat_fail[] = "File display: FAIL\n";
 static const char list_fail[] = "Directory list: FAIL\n";
 static const char stat_pass[] = "File metadata: PASS\n";
@@ -18,8 +13,6 @@ static const char stat_fail[] = "File metadata: FAIL\n";
 static const char cd_pass[] = "Directory changed.\n";
 static const char cd_fail[] = "Directory change: FAIL\n";
 
-static const char mutate_pass[] = "Guest filesystem syscalls: PASS\n";
-static const char mutate_fail[] = "Guest filesystem syscalls: FAIL\n";
 
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
@@ -104,14 +97,6 @@ static char *skip_spaces(char *p) {
     return p;
 }
 
-static void make_disk_pattern(unsigned char *sector) {
-    for (uint32_t i=0u;i<512u;++i) sector[i]=(unsigned char)(i^0xa5u);
-}
-static int disk_pattern_matches(const unsigned char *sector) {
-    for (uint32_t i=0u;i<512u;++i)
-        if(sector[i]!=(unsigned char)(i^0xa5u)) return 0;
-    return 1;
-}
 /* Freestanding guest: provide the compiler's required memory primitive. */
 void *memset(void *destination, int value, size_t count) {
     unsigned char *bytes = (unsigned char *)destination;
@@ -121,6 +106,17 @@ void *memset(void *destination, int value, size_t count) {
 }
 
 static void print(const char *text) { (void)ddvm_write(1u,text,length_of(text)); }
+
+static void print_u32(uint32_t value) {
+    char digits[10];uint32_t used=0u;
+    do { digits[used++]=(char)('0'+value%10u);value/=10u; } while(value&&used<sizeof(digits));
+    while(used) { char ch=digits[--used];(void)ddvm_write(1u,&ch,1u); }
+}
+static void print_permissions(uint32_t mode) {
+    char text[4];text[0]=(char)('0'+((mode>>6u)&7u));
+    text[1]=(char)('0'+((mode>>3u)&7u));text[2]=(char)('0'+(mode&7u));
+    text[3]='\0';print(text);
+}
 
 /* Stream a regular file through bounded SVC reads; zero bytes marks EOF. */
 static int display_file(const char *path) {
@@ -189,6 +185,26 @@ void _start(void) {
             if(!argument || !resolve_path(cwd,argument,target,sizeof(target)) ||
                !display_file(target)) print(cat_fail);
 
+        } else if(equal(command,"file")) {
+            char target[256];uint32_t metadata[5]={0u,0u,0u,0u,0u};
+            if(argument&&resolve_path(cwd,argument,target,sizeof(target))&&
+               ddvm_file_stat(target,metadata)==20) {
+                const uint32_t kind=metadata[1]&0170000u;
+                print("Type: ");
+                if(kind==0100000u)print("regular file\n");
+                else if(kind==0040000u)print("directory\n");
+                else print("other\n");
+                print("Inode: ");print_u32(metadata[0]);print("\nPermissions: ");
+                print_permissions(metadata[1]&0777u);
+                print("\nSize: ");print_u32(metadata[2]);print(" bytes\nLinks: ");
+                print_u32(metadata[3]);print("\nAllocated blocks: ");
+                print_u32(metadata[4]);print(" (512-byte sectors)\n");
+            } else print("File inspection: FAIL\n");
+        } else if(equal(command,"mkdir")) {
+            char target[256];
+            if(argument&&resolve_path(cwd,argument,target,sizeof(target))&&
+               ddvm_dir_create(target)>0) print("Directory created.\n");
+            else print("Directory creation: FAIL\n");
         } else if(equal(command,"touch")) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor); char target[256];
@@ -221,40 +237,6 @@ void _start(void) {
             if(path && !next_word(&cursor) && resolve_path(cwd,path,target,sizeof(target)) &&
                ddvm_file_delete(target)==0) print("Removed.\n");
             else print("Remove failed.\n");
-        } else if(equal(command,"disk")) {
-            unsigned char sector[512]; make_disk_pattern(sector);
-            int ok=ddvm_disk_write(1u,sector,1u)==512;
-            for(uint32_t i=0u;i<512u;++i) sector[i]=0u;
-            ok=ok&&ddvm_disk_read(1u,sector,1u)==512&&disk_pattern_matches(sector);
-            ok=ok&&ddvm_disk_read(0xffffffffu,sector,1u)<0;
-            ok=ok&&ddvm_disk_read(0u,sector,9u)<0;
-            ok=ok&&ddvm_disk_read(0u,(void *)(uintptr_t)0xfffffff0u,1u)<0;
-            print(ok?disk_pass:disk_fail);
-        } else if(equal(command,"file")) {
-            static const char path[]="/docs/hello.txt"; char contents[64];
-            const int32_t count=ddvm_file_read(path,contents,0u,sizeof(contents));
-            if(count>0) (void)ddvm_write(1u,contents,(uint32_t)count);
-            else print(file_fail);
-        } else if(equal(command,"verify")) {
-            unsigned char sector[512];
-            const int ok=ddvm_disk_read(1u,sector,1u)==512&&disk_pattern_matches(sector);
-            print(ok?verify_pass:verify_fail);
-        } else if(equal(command,"mutate")) {
-            static const char path[]="/docs/hello.txt";
-            static const char temporary[]="/docs/v3.tmp";
-            static const char renamed[]="/docs/v3-renamed.tmp";
-            static const char replacement[]="V3!!";
-            static const char original[]="DDVM";
-            char check[4]; uint32_t metadata[5]={0u,0u,0u,0u,0u};
-            int ok=ddvm_file_write(path,0u,(const void *)(uintptr_t)0xfffffff0u,4u)<0;
-            ok=ok&&ddvm_file_write(path,0u,replacement,4u)==4;
-            ok=ok&&ddvm_file_read(path,check,0u,4u)==4&&check[0]=='V'&&check[1]=='3'&&check[2]=='!'&&check[3]=='!';
-            ok=ddvm_file_write(path,0u,original,4u)==4&&ok;
-            ok=ok&&ddvm_file_create(temporary)>0;
-            ok=ok&&ddvm_file_rename(temporary,renamed)==0;
-            ok=ok&&ddvm_file_stat(renamed,metadata)==20&&metadata[2]==0u;
-            ok=ok&&ddvm_file_delete(renamed)==0;
-            print(ok?mutate_pass:mutate_fail);
         } else if(equal(command,"return")) ddvm_return();
         else if(equal(command,"exit")) ddvm_exit(0u);
         else if(used!=0u) print(unknown);

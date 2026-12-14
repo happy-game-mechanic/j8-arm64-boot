@@ -207,7 +207,7 @@ int main(int argc, char **argv) {
     assert(count_text(console.bytes, "DroidDiag DDVM console\n") ==
            TEST_CYCLES);
     assert(count_text(console.bytes, "dd> ") == TEST_CYCLES);
-    assert(count_text(console.bytes, "return\\n") == TEST_CYCLES);
+    assert(count_text(console.bytes, "return\n") == TEST_CYCLES);
 
     puts("DDVM sustained BIN-to-ELF-to-BIN interactive return (5 cycles): PASS");
     free(bin); free(elf); free(bin_ram); free(ram);

@@ -1494,8 +1494,18 @@ static void writable_create_file_tests(void){
  memcpy(before,disk,sizeof disk);
  assert(!ddvm_ext2_create_file(&fs,"/sub","created.bin",0640u,payload,sizeof(payload)-1u,NULL));
  assert(memcmp(before,disk,sizeof disk)==0);
- assert(!ddvm_ext2_create_file(&fs,"/sub","too-large",0644u,payload,1025u,NULL));
+ assert(!ddvm_ext2_create_file(&fs,"/sub","too-large",0644u,payload,12u*1024u+1u,NULL));
  assert(memcmp(before,disk,sizeof disk)==0);
+ {
+  uint8_t large[2500],large_verify[2500];
+  for(size_t i=0u;i<sizeof large;i++)large[i]=(uint8_t)(i*37u+11u);
+  free_blocks=fs.free_blocks_count;
+  assert(ddvm_ext2_create_file(&fs,"/sub","large.bin",0644u,large,sizeof large,&inode));
+  assert(fs.free_blocks_count==free_blocks-3u);
+  memset(large_verify,0,sizeof large_verify);
+  assert(ddvm_ext2_read_path(&fs,"/sub/large.bin",0u,large_verify,sizeof large_verify,&got));
+  assert(got==sizeof large&&memcmp(large,large_verify,sizeof large)==0);
+ }
  free_blocks=fs.free_blocks_count;free_inodes=fs.free_inodes_count;
  assert(ddvm_ext2_create_file(&fs,"/sub","empty",0600u,NULL,0u,&inode));
  assert(fs.free_inodes_count==free_inodes-1u&&fs.free_blocks_count==free_blocks);

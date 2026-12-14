@@ -34,6 +34,8 @@
 #define DDVM_GUEST_SYSCALL_FILE_DELETE 11u
 #define DDVM_GUEST_SYSCALL_EXEC_ELF 12u
 #define DDVM_GUEST_SYSCALL_EXEC_BIN 13u
+#define DDVM_GUEST_SYSCALL_RETURN 14u
+#define DDVM_GUEST_CONTEXT_DEPTH 8u
 #define DDVM_GUEST_IO_MAX 4096u
 #define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
 
@@ -72,6 +74,8 @@ typedef enum {
 
 typedef struct {
     ddvm_arm32 cpu;
+    ddvm_arm32_context caller_contexts[DDVM_GUEST_CONTEXT_DEPTH];
+    uint32_t caller_context_depth;
     ddvm_block_device block_device;
     ddvm_block_device partition_device;
     ddvm_ext2_fs ext2_fs;

@@ -490,6 +490,12 @@ static bool guest_launch_elf(ddvm_machine *machine) {
     if (!ddvm_arm32_handoff_valid(&handoff))
         return false;
 
+    if (machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH ||
+        !ddvm_arm32_context_save(&machine->cpu,
+            &machine->caller_contexts[machine->caller_context_depth]))
+        return false;
+    ++machine->caller_context_depth;
+
     /* SVC's SPSR slot is 3. Exception return performs the banked-register
        switch correctly; assigning CPSR directly would corrupt the user SP. */
     machine->cpu.spsr[3] = handoff.cpsr;
@@ -538,6 +544,12 @@ static bool guest_launch_bin(ddvm_machine *machine) {
     if (!ddvm_arm32_handoff_valid(&handoff))
         return false;
 
+    if (machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH ||
+        !ddvm_arm32_context_save(&machine->cpu,
+            &machine->caller_contexts[machine->caller_context_depth]))
+        return false;
+    ++machine->caller_context_depth;
+
     /* Return from guest SVC into the BIN's User-mode entry point.
        The machine bus and virtual devices remain untouched. */
     machine->cpu.spsr[3] = handoff.cpsr;
@@ -550,6 +562,23 @@ static bool guest_launch_bin(ddvm_machine *machine) {
     return true;
 }
 
+
+static bool guest_return_to_caller(ddvm_machine *machine) {
+    if (!machine || machine->caller_context_depth == 0u ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+    const ddvm_arm32_context *saved =
+        &machine->caller_contexts[machine->caller_context_depth - 1u];
+    const uint32_t return_pc = saved->r[14];
+    if (!ddvm_arm32_context_restore(&machine->cpu, saved))
+        return false;
+    /* The saved SVC SPSR contains the original caller mode and flags. */
+    if (!ddvm_arm32_exception_return(&machine->cpu, return_pc))
+        return false;
+    --machine->caller_context_depth;
+    return true;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
@@ -558,6 +587,14 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t result = UINT32_MAX;
     if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
         if (!guest_launch_elf(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_RETURN) {
+        if (!guest_return_to_caller(machine)) {
             machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
             machine->running = false;
             machine->cpu.halted = true;

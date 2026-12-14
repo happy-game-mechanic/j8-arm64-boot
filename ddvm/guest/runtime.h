@@ -79,9 +79,14 @@ static inline int32_t ddvm_file_delete(const char *path) {
     return (int32_t)(uintptr_t)r0;
 }
 
-/* One-way transfer from the ELF guest to the preloaded primary BIN. */
-static inline __attribute__((noreturn)) void ddvm_exec_bin(void) {
+/* Transfer to the preloaded BIN; returns when that guest invokes ddvm_return. */
+static inline void ddvm_exec_bin(void) {
     __asm__ volatile("svc #13" : : : "memory", "cc");
+}
+
+/* Return to the saved executable context without resetting the machine. */
+static inline __attribute__((noreturn)) void ddvm_return(void) {
+    __asm__ volatile("svc #14" : : : "memory", "cc");
     for (;;) __asm__ volatile("b ." : : : "memory");
 }
 

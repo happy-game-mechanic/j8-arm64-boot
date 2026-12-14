@@ -9,6 +9,7 @@ typedef bool (*ddvm_block_read_fn)(void *context, uint32_t first_sector,
 typedef struct ddvm_block_device {
     uint8_t *storage;
     size_t storage_size;
+    uint64_t capacity_bytes;
     uint32_t sector_count;
     bool initialized;
     ddvm_block_read_fn read_fn;

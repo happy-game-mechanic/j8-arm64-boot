@@ -142,6 +142,8 @@ static void verify_streaming_partition_mount(void) {
     assert(machine.filesystem_mounted && machine.partition_device.initialized);
     assert(machine.partition_device.parent==&machine.block_device);
     assert(machine.partition_device.parent_first_sector==PARTITION_START);
+    assert(machine.block_device.capacity_bytes==(uint64_t)DISK_SECTORS*512u);
+    assert(machine.partition_device.capacity_bytes==(uint64_t)PARTITION_SECTORS*512u);
     assert(machine.ext2_fs.device==&machine.partition_device);
     assert(ddvm_ext2_read_block(&machine.ext2_fs,20u,data,sizeof(data)));
     assert(data[0]==0x5au && source.reads>0u);

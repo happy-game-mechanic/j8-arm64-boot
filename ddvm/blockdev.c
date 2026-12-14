@@ -7,6 +7,7 @@ bool ddvm_block_device_init(ddvm_block_device *device, void *storage, size_t sto
     memset(device, 0, sizeof(*device));
     device->storage = (uint8_t *)storage;
     device->storage_size = storage_size;
+    device->capacity_bytes = storage_size;
     device->sector_count = (uint32_t)(storage_size / DDVM_BLOCK_SECTOR_SIZE);
     device->initialized = true;
     return true;
@@ -15,7 +16,8 @@ bool ddvm_block_device_init_reader(ddvm_block_device *device, uint32_t sector_co
                                    void *context, ddvm_block_read_fn read_fn) {
     if (!device || sector_count == 0u || !context || !read_fn) return false;
     memset(device, 0, sizeof(*device));
-    device->storage_size = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
+    device->storage_size = 0u;
+    device->capacity_bytes = (uint64_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
     device->sector_count = sector_count;
     device->read_context = context;
     device->read_fn = read_fn;
@@ -27,7 +29,8 @@ bool ddvm_block_device_init_view(ddvm_block_device *view, ddvm_block_device *par
     if (!view || !parent || !parent->initialized || sector_count == 0u ||
         (uint64_t)first_sector + sector_count > parent->sector_count) return false;
     memset(view, 0, sizeof(*view));
-    view->storage_size = (size_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
+    view->storage_size = 0u;
+    view->capacity_bytes = (uint64_t)sector_count * DDVM_BLOCK_SECTOR_SIZE;
     view->sector_count = sector_count;
     view->parent = parent;
     view->parent_first_sector = first_sector;

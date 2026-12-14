@@ -351,7 +351,7 @@ Java_org_droiddiag_app_MainActivity_nativeStorageStatus(JNIEnv *env, jobject) {
     if (!g_engine->machine.block_device.initialized)
         return env->NewStringUTF("Storage: no disk image attached");
     const auto sectors = g_engine->machine.block_device.sector_count;
-    const auto bytes = g_engine->machine.block_device.storage_size;
+    const auto bytes = g_engine->machine.block_device.capacity_bytes;
     const std::string filesystem = g_engine->machine.filesystem_mounted
         ? "ext2 mounted" : "no supported ext2 filesystem detected";
     const bool streaming = g_engine->machine.block_device.read_fn != nullptr;

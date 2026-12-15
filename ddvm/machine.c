@@ -884,6 +884,7 @@ bool ddvm_machine_step(ddvm_machine *machine) {
         machine->running = false;
         machine->cpu.halted = true;
     }
+    if (!machine->running) ddvm_ramfs_init(&machine->ramfs);
     return true;
 }
 
@@ -903,6 +904,7 @@ ddvm_stop_reason ddvm_machine_run(ddvm_machine *machine, uint64_t instruction_li
         machine->cpu.halted = true;
         machine->stop_reason = DDVM_STOP_INSTRUCTION_LIMIT;
     }
+    if (!machine->running) ddvm_ramfs_init(&machine->ramfs);
     return machine->stop_reason;
 }
 

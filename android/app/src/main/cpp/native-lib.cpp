@@ -222,7 +222,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.bin_ram = engine->bin_ram.data();
     config.bin_ram_size = engine->bin_ram.size();
     config.bin_ram_base = kBinRamBase;
-    config.block_sector_count = static_cast<uint32_t>(sector_count);
+    config.block_sector_count = static_cast<uint32_t>(sector_count);\n    config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
     config.block_read_context = engine.get();
     config.block_read = read_usb_sectors;
     config.timer_base = kTimerBase;
@@ -242,15 +242,27 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     engine->initialized = true;
     if (!engine->machine.filesystem_mounted) {
         release_usb_callback(env, engine.get());
-        return env->NewStringUTF("Selected USB does not contain a supported ext2 filesystem");
+        return env->NewStringUTF("USB Partition 2 does not contain the guest ext2 root filesystem");
+    }
+
+    ddvm_block_device boot_partition{};
+    ddvm_ext2_fs boot_filesystem{};
+    uint32_t boot_first_sector = 0u, boot_sector_count = 0u;
+    if (!ddvm_mbr_find_linux_partition_index(&engine->machine.block_device, 0u,
+            &boot_first_sector, &boot_sector_count) ||
+        !ddvm_block_device_init_view(&boot_partition, &engine->machine.block_device,
+            boot_first_sector, boot_sector_count) ||
+        !ddvm_ext2_mount(&boot_filesystem, &boot_partition)) {
+        release_usb_callback(env, engine.get());
+        return env->NewStringUTF("USB Partition 1 does not contain the boot ext2 filesystem");
     }
 
     auto read_payload = [&](const char *path, std::vector<uint8_t> *payload,
                             const char *label) -> bool {
         uint32_t inode_number = 0u;
         ddvm_ext2_inode inode{};
-        if (!ddvm_ext2_lookup(&engine->machine.ext2_fs, path, &inode_number) ||
-            !ddvm_ext2_read_inode(&engine->machine.ext2_fs, inode_number, &inode) ||
+        if (!ddvm_ext2_lookup(&boot_filesystem, path, &inode_number) ||
+            !ddvm_ext2_read_inode(&boot_filesystem, inode_number, &inode) ||
             (inode.mode & DDVM_EXT2_MODE_TYPE) != DDVM_EXT2_MODE_REG ||
             inode.size == 0u || static_cast<size_t>(inode.size) > kMaxPayloadSize) {
             engine->output.append(std::string("USB payload missing or invalid: ") + path + "\n");
@@ -262,7 +274,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
             return false;
         }
         size_t bytes_read = 0u;
-        if (!ddvm_ext2_read_path(&engine->machine.ext2_fs, path, 0u,
+        if (!ddvm_ext2_read_path(&boot_filesystem, path, 0u,
                                  payload->data(), payload->size(), &bytes_read) ||
             bytes_read != payload->size()) {
             engine->output.append(std::string("Unable to read complete USB payload: ") + path + "\n");
@@ -347,7 +359,7 @@ Java_org_droiddiag_app_MainActivity_nativeInstallPayloads(JNIEnv *env, jobject a
     if (!ddvm_block_device_init_rw(&disk, static_cast<uint32_t>(sector_count),
                                    &context, read_install_sectors, write_install_sectors)) {
         error = "Unable to initialize bounded USB block access";
-    } else if (!ddvm_mbr_find_linux_partition(&disk, &first_sector, &partition_sectors) ||
+    } else if (!ddvm_mbr_find_linux_partition_index(&disk, 0u, &first_sector, &partition_sectors) ||
                !ddvm_block_device_init_view(&partition, &disk, first_sector, partition_sectors)) {
         error = "Formatted USB MBR Linux partition could not be validated";
     } else if (!ddvm_ext2_mount(&filesystem, &partition)) {

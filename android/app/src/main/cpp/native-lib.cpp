@@ -304,7 +304,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
         release_usb_callback(env, engine.get());
         return env->NewStringUTF("DDVM could not start the USB-loaded BIN primary payload");
     }
-    engine->output.append("DDVM initialized once from USB ext2 · /DroidDiag.bin primary · /kernel.elf ready\n");
+    engine->output.append("DDVM initialized once · Partition 1 boot payloads loaded · Partition 2 mounted as guest root / · USB runtime read-only\n");
     g_engine = std::move(engine);
     return env->NewStringUTF("");
 }

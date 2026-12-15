@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec <path>, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
+static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec program, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char cat_fail[] = "File display: FAIL\n";
@@ -98,6 +98,25 @@ static char *skip_spaces(char *p) {
     return p;
 }
 
+static int build_exec_path(const char *name, char *out, uint32_t capacity) {
+    static const char prefix[] = "/debug/";
+    static const char suffix[] = ".elf";
+    uint32_t length = length_of(name);
+    if (length == 0u || length + sizeof(prefix) + sizeof(suffix) > capacity)
+        return 0;
+    for (uint32_t i = 0u; i < length; ++i) {
+        const char ch = name[i];
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') || ch == '_' || ch == '-'))
+            return 0;
+    }
+    uint32_t used = 0u;
+    for (uint32_t i = 0u; i < sizeof(prefix) - 1u; ++i) out[used++] = prefix[i];
+    for (uint32_t i = 0u; i < length; ++i) out[used++] = name[i];
+    for (uint32_t i = 0u; i < sizeof(suffix); ++i) out[used++] = suffix[i];
+    return 1;
+}
+
 /* Freestanding guest: provide the compiler's required memory primitive. */
 void *memset(void *destination, int value, size_t count) {
     unsigned char *bytes = (unsigned char *)destination;
@@ -188,10 +207,17 @@ void _start(void) {
 
         } else if(equal(command,"exec")) {
             char target[256];
-            if(argument && resolve_path(cwd,argument,target,sizeof(target))) {
-                if(ddvm_exec_path(target)==0) print("Program returned.\n");
-                else print("Execution failed or path is not executable.\n");
-            } else print("Execution failed: invalid path.\n");
+            char *cursor = argument ? argument : (char *)"";
+            char *name = next_word(&cursor);
+            if (!name || next_word(&cursor)) {
+                print("Usage: exec program\n");
+            } else if (!build_exec_path(name, target, sizeof(target))) {
+                print("Invalid program name. Use: exec program\n");
+            } else if (ddvm_exec_path(target) == 0) {
+                print("Program returned.\n");
+            } else {
+                print("Execution failed: program not found or invalid.\n");
+            }
         } else if(equal(command,"file")) {
             char target[256];uint32_t metadata[5]={0u,0u,0u,0u,0u};
             if(argument&&resolve_path(cwd,argument,target,sizeof(target))&&

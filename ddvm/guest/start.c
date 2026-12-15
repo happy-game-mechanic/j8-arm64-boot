@@ -12,6 +12,7 @@ static const char stat_pass[] = "File metadata: PASS\n";
 static const char stat_fail[] = "File metadata: FAIL\n";
 static const char cd_pass[] = "Directory changed.\n";
 static const char cd_fail[] = "Directory change: FAIL\n";
+static const char readonly_fail[] = "Persistent USB paths are read-only; use /tmp.\n";
 
 
 static int equal(const char *left, const char *right) {
@@ -204,13 +205,13 @@ void _start(void) {
             char target[256];
             if(argument&&resolve_path(cwd,argument,target,sizeof(target))&&
                ddvm_dir_create(target)>0) print("Directory created.\n");
-            else print("Directory creation: FAIL\n");
+            else { print("Directory creation: FAIL\n"); print(readonly_fail); }
         } else if(equal(command,"touch")) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor); char target[256];
             if(path && !next_word(&cursor) && resolve_path(cwd,path,target,sizeof(target)) &&
                ddvm_file_create(target)>0) print("Created.\n");
-            else print("Create failed.\n");
+            else { print("Create failed.\n"); print(readonly_fail); }
         } else if(equal(command,"write")) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor), *offset_text=next_word(&cursor);
@@ -221,7 +222,7 @@ void _start(void) {
                resolve_path(cwd,path,target,sizeof(target)) &&
                ddvm_file_write(target,offset,cursor,count)==(int32_t)count)
                 print("Written.\n");
-            else print("Write failed.\n");
+            else { print("Write failed.\n"); print(readonly_fail); }
         } else if(equal(command,"mv")) {
             char *cursor=argument?argument:(char *)"";
             char *source=next_word(&cursor), *destination=next_word(&cursor);
@@ -230,13 +231,13 @@ void _start(void) {
                resolve_path(cwd,source,old_target,sizeof(old_target)) &&
                resolve_path(cwd,destination,new_target,sizeof(new_target)) &&
                ddvm_file_rename(old_target,new_target)==0) print("Moved.\n");
-            else print("Move failed.\n");
+            else { print("Move failed.\n"); print(readonly_fail); }
         } else if(equal(command,"rm")) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor); char target[256];
             if(path && !next_word(&cursor) && resolve_path(cwd,path,target,sizeof(target)) &&
                ddvm_file_delete(target)==0) print("Removed.\n");
-            else print("Remove failed.\n");
+            else { print("Remove failed.\n"); print(readonly_fail); }
         } else if(equal(command,"return")) ddvm_return();
         else if(equal(command,"exit")) ddvm_exit(0u);
         else if(used!=0u) print(unknown);

@@ -58,7 +58,7 @@ static void test_long_multiply_instructions(void) {
 
     /* SMLAL updates N/Z from the complete 64-bit result. */
     ddvm_arm32_reset(&cpu, 0u);
-    put32(memory, 0u, 0xe0e32490u);
+    put32(memory, 0u, 0xe0f32490u);
     cpu.r[4] = 0u; cpu.r[0] = 0u;
     cpu.r[2] = 0u; cpu.r[3] = 0u;
     cpu.cpsr |= DDVM_ARM32_C | DDVM_ARM32_V;

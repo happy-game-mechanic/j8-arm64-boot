@@ -707,7 +707,18 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 const bool list_ok = ddvm_ramfs_path(path)
                     ? ddvm_ramfs_list(&machine->ramfs, path, listing, capacity, &count)
                     : ddvm_ext2_list_path(&machine->ext2_fs, path, listing, capacity, &count);
-                if (list_ok) {
+                if (list_ok && strcmp(path, "/") == 0) {
+                    static const char tmp_entry[] = "tmp\\n";
+                    if (count + sizeof(tmp_entry) - 1u > capacity) {
+                        result = UINT32_MAX;
+                    } else {
+                        memcpy(listing + count, tmp_entry, sizeof(tmp_entry) - 1u);
+                        count += sizeof(tmp_entry) - 1u;
+                    }
+                }
+                if (list_ok && result == UINT32_MAX) {
+                    /* Keep root listing bounded; no partial copy. */
+                } else if (list_ok) {
                     bool copied = true;
                     for (size_t i = 0; i < count; ++i) {
                         if (!ddvm_bus_write(&machine->cpu.bus,

@@ -95,23 +95,24 @@ bool ddvm_machine_init(ddvm_machine *machine,
             config->block_read))
         return false;
     if (machine->block_device.initialized) {
-        machine->filesystem_mounted = ddvm_ext2_mount(&machine->ext2_fs,
-                                                       &machine->block_device);
-        if (!machine->filesystem_mounted) {
-            uint32_t first_sector = 0u, sector_count = 0u;
-            bool found = ddvm_mbr_find_linux_partition_index(&machine->block_device,
-                config->root_partition_index, &first_sector, &sector_count);
-            if (!found && config->root_partition_index == 0u)
-                found = ddvm_gpt_find_linux_partition(&machine->block_device,
-                                                       &first_sector, &sector_count);
-            if (found) {
-                if (ddvm_block_device_init_view(&machine->partition_device,
-                                                   &machine->block_device,
-                                                   first_sector, sector_count))
-                    machine->filesystem_mounted =
-                        ddvm_ext2_mount(&machine->ext2_fs,
-                                        &machine->partition_device);
-            }
+        uint32_t first_sector = 0u, sector_count = 0u;
+        bool found = ddvm_mbr_find_linux_partition_index(&machine->block_device,
+            config->root_partition_index, &first_sector, &sector_count);
+        if (!found && config->root_partition_index == 0u)
+            found = ddvm_gpt_find_linux_partition(&machine->block_device,
+                                                   &first_sector, &sector_count);
+        if (found) {
+            if (ddvm_block_device_init_view(&machine->partition_device,
+                                               &machine->block_device,
+                                               first_sector, sector_count))
+                machine->filesystem_mounted =
+                    ddvm_ext2_mount(&machine->ext2_fs,
+                                    &machine->partition_device);
+        } else if (config->root_partition_index == 0u) {
+            /* Preserve support for unpartitioned ext2 test images, but never
+             * mistake stale sectors before a selected root partition for /. */
+            machine->filesystem_mounted =
+                ddvm_ext2_mount(&machine->ext2_fs, &machine->block_device);
         }
     }
     if (!ddvm_bus_init(&machine->cpu.bus) ||

@@ -36,8 +36,12 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/droiddiag-source.tar.gz" \
             --strip-components=1 --directory "${GITHUB_WORKSPACE}"
           test -f android/settings.gradle.kts
-          grep -F 'mbr[partitionEntry + 4] = 0x83.toByte()' \
+          grep -F 'putLinuxPartition(0, 2048L' \
             android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+          grep -F 'putLinuxPartition(1, 2048L +' \
+            android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+          grep -F 'config.root_partition_index = 1u' \
+            android/app/src/main/cpp/native-lib.cpp
           grep -F 'putU16LE(superblock, 56, 0xEF53)' \
             android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
       - name: Verify triggering commit identity

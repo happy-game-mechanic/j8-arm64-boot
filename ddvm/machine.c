@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "fs_policy.h"
 
 #include <string.h>
 
@@ -666,7 +667,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 path[i] = (char)value;
                 if (path[i] == '\0') { terminated = true; break; }
             }
-            if (terminated) {
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
                 size_t count = 0u;
                 const bool read_ok = ddvm_ramfs_path(path)
                     ? ddvm_ramfs_read(&machine->ramfs, path, offset, buffer, length, &count)
@@ -703,7 +704,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 path[i] = (char)value;
                 if (path[i] == '\0') { terminated = true; break; }
             }
-            if (terminated) {
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
                 size_t count = 0u;
                 const bool list_ok = ddvm_ramfs_path(path)
                     ? ddvm_ramfs_list(&machine->ramfs, path, listing, capacity, &count)
@@ -746,7 +747,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 path[i] = (char)value;
                 if (path[i] == '\0') { terminated = true; break; }
             }
-            if (terminated) {
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
                 uint32_t fields[5] = {0u,0u,0u,0u,0u};
                 bool stat_ok = false;
                 if (ddvm_ramfs_path(path)) stat_ok = ddvm_ramfs_stat(&machine->ramfs, path, fields);
@@ -821,6 +822,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
         if (length <= sizeof(buffer) &&
             guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
             ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_MODIFY_FILE) &&
             guest_copy_bytes(machine, machine->cpu.r[2], buffer, length) &&
             ddvm_ramfs_write(&machine->ramfs, path, machine->cpu.r[1],
                              buffer, length, &written) && written == length)
@@ -830,6 +832,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
         char path[256], parent[256], name[256]; uint32_t inode_number = 0u;
         if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
             ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_CREATE_FILE) &&
             ddvm_ramfs_create(&machine->ramfs, path, false, &inode_number))
             result = inode_number;
         (void)parent; (void)name;
@@ -838,17 +841,21 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
         if (guest_copy_string(machine, machine->cpu.r[0], old_path, sizeof(old_path)) &&
             guest_copy_string(machine, machine->cpu.r[1], new_path, sizeof(new_path)) &&
             ddvm_ramfs_path(old_path) && ddvm_ramfs_path(new_path) &&
+            ddvm_fs_policy_can_rename(old_path, new_path) &&
             ddvm_ramfs_rename(&machine->ramfs, old_path, new_path))
             result = 0u;
     } else if (number == DDVM_GUEST_SYSCALL_FILE_DELETE) {
         char path[256];
         if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
-            ddvm_ramfs_path(path) && ddvm_ramfs_delete(&machine->ramfs, path))
+            ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_DELETE) &&
+            ddvm_ramfs_delete(&machine->ramfs, path))
             result = 0u;
     } else if (number == DDVM_GUEST_SYSCALL_DIR_CREATE) {
         char path[256]; uint32_t inode_number = 0u;
         if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
             ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_CREATE_DIRECTORY) &&
             ddvm_ramfs_create(&machine->ramfs, path, true, &inode_number))
             result = inode_number;
     } else {

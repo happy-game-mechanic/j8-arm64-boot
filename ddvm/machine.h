@@ -7,6 +7,7 @@
 #include "blockdev.h"
 #include "ext2.h"
 #include "partition.h"
+#include "ramfs.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -83,6 +84,7 @@ typedef struct {
     ddvm_block_device block_device;
     ddvm_block_device partition_device;
     ddvm_ext2_fs ext2_fs;
+    ddvm_ramfs ramfs;
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;
     ddvm_uart uart;

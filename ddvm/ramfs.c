@@ -54,7 +54,7 @@ bool ddvm_ramfs_write(ddvm_ramfs *f,const char *p,uint32_t off,const void *data,
     if(count)*count=len;return true;
 }
 bool ddvm_ramfs_rename(ddvm_ramfs *f,const char *a,const char *b) {
-    if(!f||!ddvm_ramfs_path(a)||!ddvm_ramfs_path(b)||!strcmp(a,"/tmp")||lookup(a?f:NULL,a)<0||lookup(f,b)>=0||!parent(f,b))return false;
+    if(!f||!ddvm_ramfs_path(a)||!ddvm_ramfs_path(b)||!strcmp(a,"/tmp")||lookup(f,a)<0||lookup(f,b)>=0||!parent(f,b))return false;
     int i=lookup(f,a);if((f->entries[i].mode&0170000u)==0040000u)return false;strcpy(f->entries[i].path,b);return true;
 }
 bool ddvm_ramfs_delete(ddvm_ramfs *f,const char *p) {

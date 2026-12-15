@@ -84,6 +84,7 @@ bool ddvm_machine_init(ddvm_machine *machine,
         return false;
 
     memset(machine, 0, sizeof(*machine));
+    ddvm_ramfs_init(&machine->ramfs);
     if (config->block_storage &&
         !ddvm_block_device_init(&machine->block_device, config->block_storage,
                                 config->block_storage_size))
@@ -687,8 +688,10 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
             }
             if (terminated) {
                 size_t count = 0u;
-                if (ddvm_ext2_read_path(&machine->ext2_fs, path, offset,
-                                        buffer, length, &count)) {
+                const bool read_ok = ddvm_ramfs_path(path)
+                    ? ddvm_ramfs_read(&machine->ramfs, path, offset, buffer, length, &count)
+                    : ddvm_ext2_read_path(&machine->ext2_fs, path, offset, buffer, length, &count);
+                if (read_ok) {
                     bool copied = true;
                     for (size_t i = 0; i < count; ++i) {
                         if (!ddvm_bus_write(&machine->cpu.bus,
@@ -722,8 +725,10 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
             }
             if (terminated) {
                 size_t count = 0u;
-                if (ddvm_ext2_list_path(&machine->ext2_fs, path, listing,
-                                        capacity, &count)) {
+                const bool list_ok = ddvm_ramfs_path(path)
+                    ? ddvm_ramfs_list(&machine->ramfs, path, listing, capacity, &count)
+                    : ddvm_ext2_list_path(&machine->ext2_fs, path, listing, capacity, &count);
+                if (list_ok) {
                     bool copied = true;
                     for (size_t i = 0; i < count; ++i) {
                         if (!ddvm_bus_write(&machine->cpu.bus,
@@ -752,12 +757,18 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 if (path[i] == '\0') { terminated = true; break; }
             }
             if (terminated) {
-                uint32_t inode_number;
-                ddvm_ext2_inode inode;
-                if (ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
-                    ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode)) {
-                    const uint32_t fields[5] = { inode_number, inode.mode,
-                        inode.size, inode.links_count, inode.blocks_512 };
+                uint32_t fields[5] = {0u,0u,0u,0u,0u};
+                bool stat_ok = false;
+                if (ddvm_ramfs_path(path)) stat_ok = ddvm_ramfs_stat(&machine->ramfs, path, fields);
+                else {
+                    uint32_t inode_number; ddvm_ext2_inode inode;
+                    if (ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
+                        ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode)) {
+                        fields[0]=inode_number; fields[1]=inode.mode; fields[2]=inode.size;
+                        fields[3]=inode.links_count; fields[4]=inode.blocks_512; stat_ok=true;
+                    }
+                }
+                if (stat_ok) {
                     bool copied = true;
                     for (uint32_t field = 0; field < 5u && copied; ++field)
                         for (uint32_t byte = 0; byte < 4u; ++byte)
@@ -770,8 +781,9 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                 }
             }
         }
-    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ ||
-               number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+        /* Runtime USB block writes are categorically disabled. */
+    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ) {
         const uint32_t first_sector = machine->cpu.r[0];
         const uint32_t address = machine->cpu.r[1];
         const uint32_t sectors = machine->cpu.r[2];
@@ -816,39 +828,38 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
         char path[256]; uint8_t buffer[DDVM_GUEST_IO_MAX];
         size_t written = 0u; uint32_t inode_number = 0u;
         const uint32_t length = machine->cpu.r[3];
-        if (machine->filesystem_mounted && length <= sizeof(buffer) &&
+        if (length <= sizeof(buffer) &&
             guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
             guest_copy_bytes(machine, machine->cpu.r[2], buffer, length) &&
-            ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
-            ddvm_ext2_write_file(&machine->ext2_fs, inode_number,
-                machine->cpu.r[1], buffer, length, &written) && written == length)
+            ddvm_ramfs_write(&machine->ramfs, path, machine->cpu.r[1],
+                             buffer, length, &written) && written == length)
             result = (uint32_t)written;
+        (void)inode_number;
     } else if (number == DDVM_GUEST_SYSCALL_FILE_CREATE) {
         char path[256], parent[256], name[256]; uint32_t inode_number = 0u;
-        if (machine->filesystem_mounted &&
-            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
-            guest_split_parent(path, parent, sizeof(parent), name, sizeof(name)) &&
-            ddvm_ext2_create_file(&machine->ext2_fs, parent, name, 0644u,
-                                  NULL, 0u, &inode_number))
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_ramfs_create(&machine->ramfs, path, false, &inode_number))
             result = inode_number;
+        (void)parent; (void)name;
     } else if (number == DDVM_GUEST_SYSCALL_FILE_RENAME) {
         char old_path[256], new_path[256];
-        if (machine->filesystem_mounted &&
-            guest_copy_string(machine, machine->cpu.r[0], old_path, sizeof(old_path)) &&
+        if (guest_copy_string(machine, machine->cpu.r[0], old_path, sizeof(old_path)) &&
             guest_copy_string(machine, machine->cpu.r[1], new_path, sizeof(new_path)) &&
-            ddvm_ext2_rename(&machine->ext2_fs, old_path, new_path))
+            ddvm_ramfs_path(old_path) && ddvm_ramfs_path(new_path) &&
+            ddvm_ramfs_rename(&machine->ramfs, old_path, new_path))
             result = 0u;
     } else if (number == DDVM_GUEST_SYSCALL_FILE_DELETE) {
         char path[256];
-        if (machine->filesystem_mounted &&
-            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
-            ddvm_ext2_delete(&machine->ext2_fs, path))
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) && ddvm_ramfs_delete(&machine->ramfs, path))
             result = 0u;
     } else if (number == DDVM_GUEST_SYSCALL_DIR_CREATE) {
         char path[256]; uint32_t inode_number = 0u;
-        if (machine->filesystem_mounted &&
-            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
-            ddvm_ext2_create_directory(&machine->ext2_fs, path, 0755u, &inode_number))
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_ramfs_create(&machine->ramfs, path, true, &inode_number))
             result = inode_number;
     } else {
         machine->stop_reason = DDVM_STOP_BAD_SYSCALL;

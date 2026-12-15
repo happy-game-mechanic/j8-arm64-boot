@@ -709,7 +709,7 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                     : ddvm_ext2_list_path(&machine->ext2_fs, path, listing, capacity, &count);
                 bool listing_ready = list_ok;
                 if (listing_ready && strcmp(path, "/") == 0) {
-                    static const char tmp_entry[] = "tmp\\n";
+                    static const char tmp_entry[] = "tmp\n";
                     if (count + sizeof(tmp_entry) - 1u > capacity) {
                         listing_ready = false;
                     } else {

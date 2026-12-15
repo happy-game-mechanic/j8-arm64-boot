@@ -565,6 +565,38 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return fields != 0u && write_status(c, use_spsr, fields, value);
     }
 
+    /* UMULL/UMLAL/SMULL/SMLAL: 64-bit long multiply. */
+    if ((insn & 0x0f8000f0u) == 0x00800090u) {
+        const bool signed_multiply = (insn & (1u << 22)) != 0u;
+        const bool accumulate = (insn & (1u << 21)) != 0u;
+        const bool set_flags = (insn & (1u << 20)) != 0u;
+        const unsigned rd_hi = (insn >> 16) & 15u;
+        const unsigned rd_lo = (insn >> 12) & 15u;
+        const unsigned rs = (insn >> 8) & 15u;
+        const unsigned rm = insn & 15u;
+        if (rd_hi == 15u || rd_lo == 15u || rd_hi == rd_lo ||
+            rs == 15u || rm == 15u)
+            return ddvm_arm32_raise_undefined(c, pc);
+        uint64_t result;
+        if (signed_multiply) {
+            const int64_t product = (int64_t)(int32_t)c->r[rm] *
+                                    (int64_t)(int32_t)c->r[rs];
+            result = (uint64_t)product;
+        } else {
+            result = (uint64_t)c->r[rm] * (uint64_t)c->r[rs];
+        }
+        if (accumulate)
+            result += ((uint64_t)c->r[rd_hi] << 32) | c->r[rd_lo];
+        c->r[rd_lo] = (uint32_t)result;
+        c->r[rd_hi] = (uint32_t)(result >> 32);
+        if (set_flags) {
+            c->cpsr &= ~(DDVM_ARM32_N | DDVM_ARM32_Z);
+            if (result & (UINT64_C(1) << 63)) c->cpsr |= DDVM_ARM32_N;
+            if (result == 0u) c->cpsr |= DDVM_ARM32_Z;
+        }
+        return true;
+    }
+
     /* MUL / MLA: 32-bit multiply, optionally accumulating Rn. */
     if ((insn & 0x0fc000f0u) == 0x00000090u) {
         const bool accumulate = (insn & (1u << 21)) != 0;

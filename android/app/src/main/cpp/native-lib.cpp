@@ -222,7 +222,8 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.bin_ram = engine->bin_ram.data();
     config.bin_ram_size = engine->bin_ram.size();
     config.bin_ram_base = kBinRamBase;
-    config.block_sector_count = static_cast<uint32_t>(sector_count);\n    config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
+    config.block_sector_count = static_cast<uint32_t>(sector_count);
+    config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
     config.block_read_context = engine.get();
     config.block_read = read_usb_sectors;
     config.timer_base = kTimerBase;

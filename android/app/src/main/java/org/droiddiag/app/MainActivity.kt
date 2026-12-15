@@ -499,7 +499,7 @@ class MainActivity : Activity() {
                             actual.vendor != expected.vendor || actual.product != expected.product)
                             throw IOException("USB identity or capacity changed before VM startup")
                         activeUsbTransport = transport
-                        updateOperationProgress("Loading /DroidDiag.bin and /kernel.elf from USB ext2…")
+                        updateOperationProgress("Loading boot payloads from Partition 1 and mounting Partition 2 as guest root…")
                         val error = nativeCreateUsb(actual.blockCount)
                         if (error.isNotEmpty()) throw IOException(error)
                         engineReady = true
@@ -520,8 +520,8 @@ class MainActivity : Activity() {
             runOnUiThread {
                 result.onSuccess { actual ->
                     if (actual != null) {
-                        usbLabel.text = "Active DDVM USB: ${actual.vendor} ${actual.product} · ${actual.capacityText} · ext2 read-only"
-                        appendConsole("Loaded /DroidDiag.bin and /kernel.elf directly from selected USB.")
+                        usbLabel.text = "Active DDVM USB: ${actual.vendor} ${actual.product} · ${actual.capacityText} · Partition 1 boot ext2 · Partition 2 root ext2 · runtime read-only"
+                        appendConsole("Loaded /DroidDiag.bin and /kernel.elf from Partition 1; mounted Partition 2 as guest root /.")
                         appendConsole("BIN is the primary environment. ELF is ready for guest handoff.")
                         appendConsole(nativeStorageStatus())
                     }

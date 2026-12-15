@@ -131,6 +131,9 @@ static void verify_dual_partition_root_mount(void) {
            DUAL_PARTITION_SECTORS = 128u };
     uint8_t disk[DUAL_SECTORS*512u], fs[FS_BYTES], ram[4096], data[1024];
     memset(disk,0,sizeof(disk)); memset(ram,0,sizeof(ram));
+    /* A stale-looking raw-disk ext2 superblock must not override the MBR root partition. */
+    make_ext2(fs); fs[20u*1024u]=0x11u;
+    memcpy(disk,fs,sizeof(fs));
     make_ext2(fs);
     memcpy(disk+(size_t)BOOT_START*512u,fs,sizeof(fs));
     fs[20u*1024u]=0xa5u;

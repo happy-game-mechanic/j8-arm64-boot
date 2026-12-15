@@ -288,7 +288,7 @@ internal class UsbMassStorageTransport private constructor(
             val inodeBitmap = ByteArray(blockSize)
             inodeBitmap.fill(0xFF.toByte(), inodesPerGroup / 8, inodeBitmap.size)
             if (group == 0) {
-                // Inodes 1-10 are reserved; preset directories occupy 11-25.
+                // Inodes 1-10 are reserved; preset directories follow from inode 11.
                 for (bit in 0 until (10 + presetDirectories.size))
                     inodeBitmap[bit / 8] = (inodeBitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
             }
@@ -386,7 +386,9 @@ internal class UsbMassStorageTransport private constructor(
             (verifyMbr[450].toInt() and 0xff) != 0x83 ||
             (verifyMbr[466].toInt() and 0xff) != 0x83 ||
             readU32LE(verifyMbr, 454) != 2048L ||
+            readU32LE(verifyMbr, 458) != 128L * 1024L * 1024L / 512L ||
             readU32LE(verifyMbr, 470) != expectedPartition2Start ||
+            readU32LE(verifyMbr, 474) != info.blockCount - expectedPartition2Start ||
             verifySuper[56] != 0x53.toByte() || verifySuper[57] != 0xEF.toByte() ||
             verifySuper[96] != 0x02.toByte() || verifySuper[100] != 0x01.toByte() ||
             readU32LE(verifyDescriptor, 0) != firstGroup.blockBitmap ||

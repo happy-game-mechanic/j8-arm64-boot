@@ -768,7 +768,7 @@ class MainActivity : Activity() {
                 "DEVICE: ${info.vendor} ${info.product}\n" +
                     "CAPACITY: ${info.capacityText}\n\n" +
                     "This will erase the partition table and all existing data on this USB device. " +
-                    "DDVM will create one MBR partition containing ext2, then install /DroidDiag.bin and /kernel.elf and read both files back for verification. This cannot be undone."
+                    "DDVM will create two MBR Linux ext2 partitions: Partition 1 (128 MiB) for /DroidDiag.bin and /kernel.elf, and Partition 2 (all remaining capacity) for the guest root filesystem /. Both partitions remain read-only during VM runtime. This cannot be undone."
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Prepare USB (erase data)") { _, _ -> performUsbFormat(device, info) }
@@ -801,9 +801,9 @@ class MainActivity : Activity() {
                         throw IOException("USB identity or capacity changed after confirmation")
                     activeUsbTransport = transport
                     try {
-                        updateOperationProgress("Formatting the selected USB with MBR + ext2…")
+                        updateOperationProgress("Creating MBR partitions: 128 MiB boot + remaining-capacity guest root…")
                         transport.formatExt2(actual)
-                        updateOperationProgress("Loading bundled /DroidDiag.bin and /kernel.elf…")
+                        updateOperationProgress("Loading bundled boot payloads for Partition 1…")
                         val bin = readPayloadAsset("DroidDiag.bin")
                         val elf = readPayloadAsset("kernel.elf")
                         updateOperationProgress("Installing both payloads and verifying exact read-back…")
@@ -816,9 +816,9 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 result.onSuccess {
-                    usbLabel.text = "DroidDiag USB installed and verified: /DroidDiag.bin + /kernel.elf · ${expected.capacityText}."
+                    usbLabel.text = "DroidDiag USB installed and verified: Partition 1 (128 MiB boot ext2) + Partition 2 (remaining capacity, guest root ext2) · ${expected.capacityText}."
                     statusLabel.text = "USB formatting, payload installation and exact read-back verification passed."
-                    appendConsole("USB installation PASSED: MBR + ext2; /DroidDiag.bin and /kernel.elf read back byte-for-byte.")
+                    appendConsole("USB installation PASSED: dual ext2 partitions; Partition 1 payloads read back byte-for-byte; Partition 2 guest root formatted.")
                 }.onFailure { failure ->
                     statusLabel.text = "USB preparation failed"
                     usbLabel.text = "Formatting failed: ${failure.message ?: "unknown error"}. The device may be partially modified; do not use it as boot media yet."

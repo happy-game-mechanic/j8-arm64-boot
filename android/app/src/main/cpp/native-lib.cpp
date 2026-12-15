@@ -474,7 +474,7 @@ Java_org_droiddiag_app_MainActivity_nativeStorageStatus(JNIEnv *env, jobject) {
         ? "ext2 mounted" : "no supported ext2 filesystem detected";
     const bool streaming = g_engine->machine.block_device.read_fn != nullptr;
     return java_string(env, "Storage: " + std::to_string(bytes / (1024u * 1024u)) +
-        " MiB · " + std::to_string(sectors) + " sectors · " + filesystem +
+        " MiB · " + std::to_string(sectors) + " sectors · Partition 2 mounted as / · " + filesystem +
         (streaming ? " · read-only USB streaming" : " · volatile memory copy"));
 }
 

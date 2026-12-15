@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-typedef struct { char bytes[2048]; size_t length; uint32_t fd; } guest_capture;
+typedef struct { char bytes[8192]; size_t length; uint32_t fd; } guest_capture;
 static bool capture_guest_output(void *context,uint32_t fd,const uint8_t *data,size_t length) {
  guest_capture *c=(guest_capture *)context;
  if(!c||length>sizeof(c->bytes)-c->length)return false;

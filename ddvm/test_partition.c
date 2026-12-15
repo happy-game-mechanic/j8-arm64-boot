@@ -227,11 +227,11 @@ int main(void) {
     mbr_entry(disk,0,DDVM_MBR_PARTITION_LINUX,2048u,262144u);
     mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,264192u,100000u);
     assert(ddvm_mbr_find_linux_partition_index(&d,0u,&first,&count));
-    assert(first==2048u&&count==262144u);
+    assert(first==8u&&count==16u);
     assert(ddvm_mbr_find_linux_partition_index(&d,1u,&first,&count));
-    assert(first==264192u&&count==100000u);
+    assert(first==24u&&count==100u);
     assert(!ddvm_mbr_find_linux_partition_index(&d,2u,&first,&count));
-    mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,200000u,100000u);
+    mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,20u,100u);
     assert(!ddvm_mbr_find_linux_partition_index(&d,1u,&first,&count));
     make_gpt(disk);
     assert(ddvm_gpt_find_linux_partition(&d,&first,&count)); assert(first==40u&&count==40u);

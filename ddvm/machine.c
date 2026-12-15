@@ -1,6 +1,8 @@
 #include "machine.h"
 #include "fs_policy.h"
 
+#include <stdlib.h>
+#include <stdlib.h>
 #include <string.h>
 
 static bool valid_irq(unsigned irq) {
@@ -21,10 +23,15 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
     if (!config || !config->ram || config->ram_size < 4u ||
         config->ram_size > UINT32_MAX ||
         ((config->bin_ram == NULL) != (config->bin_ram_size == 0u)) ||
+        ((config->exec_ram == NULL) != (config->exec_ram_size == 0u)) ||
         (config->bin_ram_size > UINT32_MAX) ||
         (config->bin_ram && !valid_region(config->bin_ram_base,
                                            (uint32_t)config->bin_ram_size)) ||
         (!config->bin_ram && config->bin_ram_base != 0u) ||
+        (config->exec_ram_size > UINT32_MAX) ||
+        (config->exec_ram && !valid_region(config->exec_ram_base,
+                                            (uint32_t)config->exec_ram_size)) ||
+        (!config->exec_ram && config->exec_ram_base != 0u) ||
         ((config->block_storage == NULL) != (config->block_storage_size == 0u)) ||
         (config->block_storage != NULL &&
          (config->block_storage_size < DDVM_BLOCK_SECTOR_SIZE ||
@@ -50,12 +57,23 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
 
     const uint32_t ram_size = (uint32_t)config->ram_size;
     const uint32_t bin_ram_size = (uint32_t)config->bin_ram_size;
+    const uint32_t exec_ram_size = (uint32_t)config->exec_ram_size;
     if (config->bin_ram &&
         (overlaps(config->ram_base, ram_size, config->bin_ram_base, bin_ram_size) ||
          overlaps(config->bin_ram_base, bin_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
+        return false;
+    if (config->exec_ram &&
+        (exec_ram_size <= DDVM_MACHINE_EXEC_STACK_SIZE ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->ram_base, ram_size) ||
+         (config->bin_ram && overlaps(config->exec_ram_base, exec_ram_size,
+                                      config->bin_ram_base, bin_ram_size)) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
         return false;
     return !overlaps(config->ram_base, ram_size, DDVM_MACHINE_PL011_UART_BASE,
                      DDVM_MACHINE_PL011_UART_SIZE) &&
@@ -127,6 +145,11 @@ bool ddvm_machine_init(ddvm_machine *machine,
                           DDVM_MACHINE_RAM_PERMISSIONS))
         return false;
 
+    if (config->exec_ram &&
+        !ddvm_bus_map_ram(&machine->cpu.bus, config->exec_ram_base,
+                          config->exec_ram, (uint32_t)config->exec_ram_size,
+                          DDVM_MACHINE_RAM_PERMISSIONS)) return false;
+
     ddvm_irqc_init(&machine->irqc);
     ddvm_timer_init(&machine->timer, &machine->irqc, config->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, config->uart_irq,
@@ -139,6 +162,9 @@ bool ddvm_machine_init(ddvm_machine *machine,
                              DDVM_MACHINE_PL011_UART_BASE))
         return false;
 
+    machine->exec_ram = config->exec_ram;
+    machine->exec_ram_base = config->exec_ram_base;
+    machine->exec_ram_size = (uint32_t)config->exec_ram_size;
     machine->reset_entry = entry;
     machine->timer_base = config->timer_base;
     machine->irqc_base = config->irqc_base;
@@ -229,17 +255,21 @@ static ddvm_memory_region *find_load_ram(ddvm_machine *machine,
     return NULL;
 }
 
-bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
-                              size_t image_size) {
+static bool load_elf32(ddvm_machine *machine, const void *image,
+                         size_t image_size, bool executable_region) {
     const uint8_t *bytes = (const uint8_t *)image;
     ddvm_elf_segment segments[32];
     size_t segment_count = 0u;
     uint32_t entry, lowest = UINT32_MAX;
     uint64_t highest = 0u;
     bool entry_executable = false;
+    const bool region_ready = machine && machine->exec_ram &&
+        machine->exec_ram_size > DDVM_MACHINE_EXEC_STACK_SIZE;
 
-    if (!machine || !machine->initialized || machine->running || !bytes ||
-        image_size < 52u || image_size > UINT32_MAX ||
+    if (!machine || !machine->initialized ||
+        (executable_region ? (!machine->running || !region_ready || machine->exec_program_active)
+                           : machine->running) ||
+        !bytes || image_size < 52u || image_size > UINT32_MAX ||
         bytes[0] != 0x7fu || bytes[1] != 'E' || bytes[2] != 'L' ||
         bytes[3] != 'F' || bytes[4] != 1u || bytes[5] != 1u ||
         bytes[6] != 1u || read_le16(bytes + 16u) != 2u ||
@@ -251,15 +281,17 @@ bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
     entry = read_le32(bytes + 24u);
     const uint32_t phoff = read_le32(bytes + 28u);
     const uint16_t phnum = read_le16(bytes + 44u);
+    const uint64_t exec_limit = executable_region
+        ? (uint64_t)machine->exec_ram_base + machine->exec_ram_size -
+              DDVM_MACHINE_EXEC_STACK_SIZE
+        : UINT64_C(0x100000000);
     if ((entry & 3u) != 0u || phnum == 0u || phnum > 32u ||
         (uint64_t)phoff + (uint64_t)phnum * 32u > image_size)
         return false;
 
     for (uint16_t i = 0; i < phnum; ++i) {
         const uint8_t *ph = bytes + phoff + (size_t)i * 32u;
-        if (read_le32(ph) != 1u)
-            continue;
-
+        if (read_le32(ph) != 1u) continue;
         const uint32_t offset = read_le32(ph + 4u);
         const uint32_t vaddr = read_le32(ph + 8u);
         const uint32_t paddr = read_le32(ph + 12u);
@@ -268,65 +300,69 @@ bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
         const uint32_t flags = read_le32(ph + 24u);
         const uint32_t align = read_le32(ph + 28u);
         const uint64_t segment_end = (uint64_t)vaddr + memsz;
-
         if (filesz > memsz || (uint64_t)offset + filesz > image_size ||
             segment_end > UINT64_C(0x100000000) || vaddr != paddr ||
             (align > 1u && ((align & (align - 1u)) != 0u ||
-                            (offset & (align - 1u)) !=
-                            (vaddr & (align - 1u)))) ||
-            (memsz != 0u && !find_load_ram(machine, vaddr, memsz,
-                                            (flags & 1u) != 0u)))
+             (offset & (align - 1u)) != (vaddr & (align - 1u)))) ||
+            (memsz != 0u && (!find_load_ram(machine, vaddr, memsz,
+                                             (flags & 1u) != 0u) ||
+             (executable_region &&
+              (vaddr < machine->exec_ram_base || segment_end > exec_limit)))))
             return false;
-
-        if (memsz == 0u)
-            continue;
-        if (segment_count >= sizeof(segments) / sizeof(segments[0]))
-            return false;
+        if (memsz == 0u) continue;
+        if (segment_count >= sizeof(segments) / sizeof(segments[0])) return false;
         for (size_t j = 0; j < segment_count; ++j) {
             const uint64_t other_end =
                 (uint64_t)segments[j].address + segments[j].memory_size;
             if ((uint64_t)vaddr < other_end &&
-                (uint64_t)segments[j].address < segment_end)
-                return false;
+                (uint64_t)segments[j].address < segment_end) return false;
         }
-        segments[segment_count++] = (ddvm_elf_segment){
-            offset, vaddr, filesz, memsz, flags
-        };
+        segments[segment_count++] = (ddvm_elf_segment){offset,vaddr,filesz,memsz,flags};
         if (vaddr < lowest) lowest = vaddr;
         if (segment_end > highest) highest = segment_end;
         if ((flags & 1u) != 0u && entry >= vaddr &&
             (uint64_t)entry + 4u <= (uint64_t)vaddr + filesz)
             entry_executable = true;
     }
-
     if (segment_count == 0u || !entry_executable ||
-        highest - lowest > UINT32_MAX)
+        highest - lowest > UINT32_MAX ||
+        (executable_region &&
+         (entry < machine->exec_ram_base || (uint64_t)entry + 4u > exec_limit)))
         return false;
-
-    /* Recheck all segments before the first guest-memory write. */
     for (size_t i = 0; i < segment_count; ++i) {
         const ddvm_elf_segment *segment = &segments[i];
         if (!find_load_ram(machine, segment->address, segment->memory_size,
-                           (segment->flags & 1u) != 0u))
-            return false;
+                           (segment->flags & 1u) != 0u)) return false;
     }
-
     for (size_t i = 0; i < segment_count; ++i) {
         const ddvm_elf_segment *segment = &segments[i];
-        ddvm_memory_region *region = find_load_ram(
-            machine, segment->address, segment->memory_size,
-            (segment->flags & 1u) != 0u);
+        ddvm_memory_region *region = find_load_ram(machine, segment->address,
+            segment->memory_size, (segment->flags & 1u) != 0u);
         uint8_t *destination = region->ram + (segment->address - region->base);
         memcpy(destination, bytes + segment->offset, segment->file_size);
         memset(destination + segment->file_size, 0,
                segment->memory_size - segment->file_size);
     }
-
-    machine->image_load_address = lowest;
-    machine->image_size = (uint32_t)(highest - lowest);
-    machine->elf_entry = entry;
-    machine->reset_entry = entry;
+    if (executable_region) {
+        machine->exec_entry = entry;
+    } else {
+        machine->image_load_address = lowest;
+        machine->image_size = (uint32_t)(highest - lowest);
+        machine->elf_entry = entry;
+        machine->reset_entry = entry;
+    }
     return true;
+}
+
+bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
+                              size_t image_size) {
+    return load_elf32(machine, image, image_size, false);
+}
+
+bool ddvm_machine_load_exec_elf32(ddvm_machine *machine, const void *image,
+                                   size_t image_size) {
+    if (image_size > DDVM_GUEST_EXEC_MAX_IMAGE_SIZE) return false;
+    return load_elf32(machine, image, image_size, true);
 }
 
 void ddvm_machine_reset(ddvm_machine *machine) {
@@ -334,6 +370,9 @@ void ddvm_machine_reset(ddvm_machine *machine) {
         return;
 
     ddvm_ramfs_init(&machine->ramfs);
+    machine->caller_context_depth = 0u;
+    machine->exec_program_active = false;
+    memset(machine->caller_context_exec, 0, sizeof(machine->caller_context_exec));
 
     ddvm_irqc_init(&machine->irqc);
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
@@ -486,6 +525,7 @@ static bool guest_launch_elf(ddvm_machine *machine) {
         !ddvm_arm32_context_save(&machine->cpu,
             &machine->caller_contexts[machine->caller_context_depth]))
         return false;
+    machine->caller_context_exec[machine->caller_context_depth] = false;
     ++machine->caller_context_depth;
 
     /* SVC's SPSR slot is 3. Exception return performs the banked-register
@@ -540,6 +580,7 @@ static bool guest_launch_bin(ddvm_machine *machine) {
         !ddvm_arm32_context_save(&machine->cpu,
             &machine->caller_contexts[machine->caller_context_depth]))
         return false;
+    machine->caller_context_exec[machine->caller_context_depth] = false;
     ++machine->caller_context_depth;
 
     /* Return from guest SVC into the BIN's User-mode entry point.
@@ -555,6 +596,50 @@ static bool guest_launch_bin(ddvm_machine *machine) {
 }
 
 
+static bool guest_launch_exec_elf(ddvm_machine *machine) {
+    if (!machine || machine->exec_entry == 0u || !machine->exec_ram ||
+        machine->exec_program_active ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+    const uint64_t stack_end = (uint64_t)machine->exec_ram_base +
+                               machine->exec_ram_size;
+    if (stack_end > UINT32_MAX) return false;
+    const uint32_t stack_pointer = (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = machine->exec_entry,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff) ||
+        machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH)
+        return false;
+    machine->cpu.r[0] = 0u;
+    const uint32_t slot = machine->caller_context_depth;
+    if (!ddvm_arm32_context_save(&machine->cpu,
+                                 &machine->caller_contexts[slot]))
+        return false;
+    machine->caller_context_exec[slot] = true;
+    ++machine->caller_context_depth;
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point)) {
+        --machine->caller_context_depth;
+        machine->caller_context_exec[slot] = false;
+        return false;
+    }
+    machine->cpu.r[13] = handoff.stack_pointer;
+    machine->exec_program_active = true;
+    return true;
+}
+
 static bool guest_return_to_caller(ddvm_machine *machine) {
     if (!machine || machine->caller_context_depth == 0u ||
         (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
@@ -567,8 +652,36 @@ static bool guest_return_to_caller(ddvm_machine *machine) {
     /* The saved SVC SPSR contains the original caller mode and flags. */
     if (!ddvm_arm32_exception_return(&machine->cpu, return_pc))
         return false;
+    if (machine->caller_context_exec[machine->caller_context_depth - 1u])
+        machine->exec_program_active = false;
+    machine->caller_context_exec[machine->caller_context_depth - 1u] = false;
     --machine->caller_context_depth;
     return true;
+}
+
+static bool guest_exec_path(ddvm_machine *machine, const char *path) {
+    uint32_t inode_number = 0u;
+    ddvm_ext2_inode inode;
+    uint8_t *image;
+    size_t bytes_read = 0u;
+    bool loaded;
+    if (!machine || !machine->filesystem_mounted ||
+        machine->exec_program_active ||
+        !ddvm_fs_policy_execution_allowed(path) ||
+        !ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) ||
+        !ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode) ||
+        (inode.mode & DDVM_EXT2_MODE_TYPE) != DDVM_EXT2_MODE_REG ||
+        (inode.mode & 0111u) == 0u || inode.size < 52u ||
+        inode.size > DDVM_GUEST_EXEC_MAX_IMAGE_SIZE)
+        return false;
+    image = (uint8_t *)malloc(inode.size);
+    if (!image) return false;
+    loaded = ddvm_ext2_read_path(&machine->ext2_fs, path, 0u,
+                                 image, inode.size, &bytes_read) &&
+             bytes_read == inode.size &&
+             ddvm_machine_load_exec_elf32(machine, image, inode.size);
+    free(image);
+    return loaded && guest_launch_exec_elf(machine);
 }
 
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
@@ -600,6 +713,11 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
             machine->cpu.halted = true;
         }
         return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_EXEC_PATH) {
+        char path[256];
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            guest_exec_path(machine, path)) return true;
     }
     if (number == DDVM_GUEST_SYSCALL_EXIT) {
         machine->exit_status = machine->cpu.r[0];

@@ -78,6 +78,11 @@ static inline int32_t ddvm_dir_create(const char *path) {
     __asm__ volatile("svc #15" : "+r"(r0) : : "memory", "cc");
     return (int32_t)(uintptr_t)r0;
 }
+static inline int32_t ddvm_exec_path(const char *path) {
+    register const char *r0 __asm__("r0") = path;
+    __asm__ volatile("svc #16" : "+r"(r0) : : "memory", "cc");
+    return (int32_t)(uintptr_t)r0;
+}
 static inline int32_t ddvm_file_delete(const char *path) {
     register const char *r0 __asm__("r0") = path;
     __asm__ volatile("svc #11" : "+r"(r0) : : "memory", "cc");

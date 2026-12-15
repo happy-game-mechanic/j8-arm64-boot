@@ -15,6 +15,10 @@
 
 #define DDVM_MACHINE_BIN_RAM_BASE UINT32_C(0x80000000)
 #define DDVM_MACHINE_BIN_RAM_SIZE (8u * 1024u * 1024u)
+#define DDVM_MACHINE_EXEC_RAM_BASE UINT32_C(0x81000000)
+#define DDVM_MACHINE_EXEC_RAM_SIZE (4u * 1024u * 1024u)
+#define DDVM_MACHINE_EXEC_STACK_SIZE (64u * 1024u)
+#define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
 #define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
 #define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
 #define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
@@ -37,6 +41,7 @@
 #define DDVM_GUEST_SYSCALL_EXEC_BIN 13u
 #define DDVM_GUEST_SYSCALL_RETURN 14u
 #define DDVM_GUEST_SYSCALL_DIR_CREATE 15u
+#define DDVM_GUEST_SYSCALL_EXEC_PATH 16u
 #define DDVM_GUEST_CONTEXT_DEPTH 8u
 #define DDVM_GUEST_IO_MAX 4096u
 #define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
@@ -49,6 +54,9 @@ typedef struct {
     void *bin_ram;
     size_t bin_ram_size;
     uint32_t bin_ram_base;
+    void *exec_ram;
+    size_t exec_ram_size;
+    uint32_t exec_ram_base;
     void *block_storage;
     size_t block_storage_size;
     uint32_t block_sector_count;
@@ -82,6 +90,12 @@ typedef struct {
     ddvm_arm32 cpu;
     ddvm_arm32_context caller_contexts[DDVM_GUEST_CONTEXT_DEPTH];
     uint32_t caller_context_depth;
+    bool caller_context_exec[DDVM_GUEST_CONTEXT_DEPTH];
+    bool exec_program_active;
+    void *exec_ram;
+    uint32_t exec_ram_base;
+    uint32_t exec_ram_size;
+    uint32_t exec_entry;
     ddvm_block_device block_device;
     ddvm_block_device partition_device;
     ddvm_ext2_fs ext2_fs;
@@ -113,6 +127,7 @@ bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,
 bool ddvm_machine_load_bin32(ddvm_machine *, const void *image,
                              size_t image_size);
 bool ddvm_machine_load_elf32(ddvm_machine *, const void *image, size_t image_size);
+bool ddvm_machine_load_exec_elf32(ddvm_machine *, const void *image, size_t image_size);
 bool ddvm_machine_start(ddvm_machine *);
 void ddvm_machine_stop(ddvm_machine *);
 void ddvm_machine_reset(ddvm_machine *);

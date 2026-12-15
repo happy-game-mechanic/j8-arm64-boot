@@ -11,7 +11,7 @@ RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
 .PHONY: all test test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
-all: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware
+all: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
@@ -30,11 +30,13 @@ test_bin_to_elf: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c m
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_to_elf.c -o $@
 test_shared_hardware: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_shared_hardware.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_shared_hardware.c -o $@
+test_exec_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_exec_loader.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_exec_loader.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware
+test: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 	./test_ramfs
 	./test_fs_policy
 	./test_arm32
@@ -44,12 +46,15 @@ test: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine
 	./test_boot_contract
 	./test_bin_loader
 	./test_shared_hardware
+	./test_exec_loader
 test_ext2_image: ext2.c blockdev.c test_ext2_image.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2_image.c -o $@
 real-ext2-test: test_ext2_image
 	./test_real_ext2.sh
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
+example.exec.elf: guest/example_exec.c guest/runtime.h guest/exec_linker.ld
+	$(ARM_CC) $(ARM_CFLAGS) -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/example_exec.c -o $@
 guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h fs_policy.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c guest_runner.c -o $@
 
@@ -71,7 +76,7 @@ test_elf_to_bin: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c m
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_elf_to_bin.c -o $@
 test_single_init_handoff: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c -o $@
-guest-test: test guest.elf guest_runner raw-bin test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff
+guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff
 	$(ARM_OBJDUMP) -d guest.elf
 	arm-linux-gnueabihf-readelf -l guest.elf
 	./guest_runner guest.elf
@@ -80,4 +85,4 @@ guest-test: test guest.elf guest_runner raw-bin test_bin_boot test_bin_to_elf te
 	./test_elf_to_bin guest.elf $(RAW_BIN)
 	./test_single_init_handoff guest.elf $(RAW_BIN)
 clean:
-	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

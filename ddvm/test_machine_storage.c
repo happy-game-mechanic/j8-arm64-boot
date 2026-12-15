@@ -198,6 +198,7 @@ int main(void) {
     verify_unpartitioned_mount();
     verify_partition_mount(false);
     verify_partition_mount(true);
+    verify_dual_partition_root_mount();
     verify_streaming_partition_mount();
     puts("DDVM direct, indexed dual-MBR, GPT and callback-streamed ext2 partition mounts: PASS");
     return 0;

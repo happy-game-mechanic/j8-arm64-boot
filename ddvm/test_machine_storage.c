@@ -126,6 +126,35 @@ static void verify_partition_mount(bool gpt) {
     assert(ddvm_ext2_read_block(&machine.ext2_fs,20u,data,sizeof(data)));
     assert(data[0]==0x5au);
 }
+static void verify_dual_partition_root_mount(void) {
+    enum { DUAL_SECTORS = 512u, BOOT_START = 16u, ROOT_START = 160u,
+           DUAL_PARTITION_SECTORS = 128u };
+    uint8_t disk[DUAL_SECTORS*512u], fs[FS_BYTES], ram[4096], data[1024];
+    memset(disk,0,sizeof(disk)); memset(ram,0,sizeof(ram));
+    make_ext2(fs);
+    memcpy(disk+(size_t)BOOT_START*512u,fs,sizeof(fs));
+    fs[20u*1024u]=0xa5u;
+    memcpy(disk+(size_t)ROOT_START*512u,fs,sizeof(fs));
+    disk[510]=0x55u; disk[511]=0xaau;
+    uint8_t *mbr=disk+446u;
+    mbr[4]=0x83u; put32(mbr+8u,BOOT_START); put32(mbr+12u,DUAL_PARTITION_SECTORS);
+    mbr+=16u; mbr[4]=0x83u; put32(mbr+8u,ROOT_START); put32(mbr+12u,DUAL_PARTITION_SECTORS);
+    const ddvm_machine_config config={
+        .ram=ram,.ram_size=sizeof(ram),.block_storage=disk,
+        .block_storage_size=sizeof(disk),.block_sector_count=DUAL_SECTORS,
+        .root_partition_index=1u,.ram_base=0x1000u,
+        .timer_base=0x4000u,.irqc_base=0x4100u,.uart_base=0x4200u,
+        .timer_irq=4u,.uart_irq=5u
+    };
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine,&config,0x1000u));
+    assert(machine.filesystem_mounted && machine.partition_device.initialized);
+    assert(machine.partition_device.parent_first_sector==ROOT_START);
+    assert(machine.partition_device.sector_count==DUAL_PARTITION_SECTORS);
+    assert(machine.ext2_fs.device==&machine.partition_device);
+    assert(ddvm_ext2_read_block(&machine.ext2_fs,20u,data,sizeof(data)));
+    assert(data[0]==0xa5u);
+}
 static void verify_streaming_partition_mount(void) {
     uint8_t disk[DISK_SECTORS*512u], fs[FS_BYTES], ram[4096], data[1024], write_data[512]={0};
     memset(disk,0,sizeof(disk)); memset(ram,0,sizeof(ram)); make_ext2(fs);
@@ -170,6 +199,6 @@ int main(void) {
     verify_partition_mount(false);
     verify_partition_mount(true);
     verify_streaming_partition_mount();
-    puts("DDVM direct, MBR/GPT and callback-streamed ext2 partition mounts: PASS");
+    puts("DDVM direct, indexed dual-MBR, GPT and callback-streamed ext2 partition mounts: PASS");
     return 0;
 }

@@ -331,6 +331,8 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     if (!machine || !machine->initialized)
         return;
 
+    ddvm_ramfs_init(&machine->ramfs);
+
     ddvm_irqc_init(&machine->irqc);
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
@@ -368,6 +370,7 @@ void ddvm_machine_stop(ddvm_machine *machine) {
         return;
     machine->cpu.halted = true;
     machine->running = false;
+    ddvm_ramfs_init(&machine->ramfs);
     if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_REQUESTED;
 }
 

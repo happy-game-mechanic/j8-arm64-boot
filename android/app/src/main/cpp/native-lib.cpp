@@ -4,6 +4,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <new>

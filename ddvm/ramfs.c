@@ -3,7 +3,7 @@
 
 bool ddvm_ramfs_path(const char *path) {
     return path && path[0] == '/' && path[1] == 't' && path[2] == 'm' &&
-           (path[3] == '/' || path[3] == '\0');
+           path[3] == 'p' && (path[4] == '/' || path[4] == '\0');
 }
 
 static int lookup(ddvm_ramfs *fs, const char *path) {

@@ -95,7 +95,8 @@ int main(int argc,char**argv){
  assert(strstr(output.bytes,"Created.\n"));
  assert(strstr(output.bytes,"Create failed.\n"));
  assert(strstr(output.bytes,"Written.\n"));
- assert(strstr(output.bytes,"V4"));\n assert(strstr(output.bytes,"DDVM ext2 file read: PASS\n"));
+ assert(strstr(output.bytes,"V4"));
+ assert(strstr(output.bytes,"DDVM ext2 file read: PASS\n"));
  assert(strstr(output.bytes,"Write failed.\n"));
  assert(strstr(output.bytes,"Moved.\n"));
  assert(strstr(output.bytes,"Removed.\n"));

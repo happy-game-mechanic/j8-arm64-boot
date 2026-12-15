@@ -152,6 +152,13 @@ internal class UsbMassStorageTransport private constructor(
             return false
         }
 
+        val presetDirectories = listOf("doc", "log", "conf", "resources", "sourcecode", "sourcecode/API", "script", "device", "dynamic", "host", "network", "www", "www/web", "www/cgi", "www/mail")
+        val directoryParents = presetDirectories.associateWith { path ->
+            val slash = path.lastIndexOf('/')
+            if (slash < 0) "" else path.substring(0, slash)
+        }
+        val directoryChildren = presetDirectories.groupingBy { directoryParents.getValue(it) }
+            .eachCount()
         val groups = ArrayList<GroupLayout>(groupCount)
         var totalFreeBlocks = 0L
         var totalFreeInodes = 0L
@@ -165,12 +172,15 @@ internal class UsbMassStorageTransport private constructor(
             val inodeTable = inodeBitmap + 1L
             val inodeTableBlocks = (inodesPerGroup * inodeSize + blockSize - 1) / blockSize
             val rootBlock = if (group == 0) inodeTable + inodeTableBlocks else 0L
-            val allocatedBlocks = prefixBlocks + 2 + inodeTableBlocks + if (group == 0) 1 else 0
+            val directoryBlockCount = if (group == 0) presetDirectories.size else 0
+            val allocatedBlocks = prefixBlocks + 2 + inodeTableBlocks +
+                if (group == 0) 1 + directoryBlockCount else 0
             if (allocatedBlocks >= validBlocks)
                 throw IOException("USB is too small for ext2 metadata in block group $group")
             val freeBlocks = validBlocks - allocatedBlocks
-            val freeInodes = inodesPerGroup - if (group == 0) 10 else 0
-            val usedDirectories = if (group == 0) 1 else 0
+            val freeInodes = inodesPerGroup -
+                if (group == 0) 10 + presetDirectories.size else 0
+            val usedDirectories = if (group == 0) 1 + presetDirectories.size else 0
             groups += GroupLayout(
                 groupStart, validBlocks, hasSuper, blockBitmap, inodeBitmap, inodeTable,
                 rootBlock, allocatedBlocks, freeBlocks, freeInodes, usedDirectories
@@ -268,28 +278,65 @@ internal class UsbMassStorageTransport private constructor(
                 inodeTableBlocks.toLong() * sectorsPerBlock)
 
             if (group == 0) {
-                val inodeBlock = ByteArray(blockSize)
-                val rootInode = inodeSize // inode number 2 is the second inode record
-                putU16LE(inodeBlock, rootInode, 0x41ED) // directory, mode 0755
-                putU32LE(inodeBlock, rootInode + 4, blockSize.toLong())
-                putU16LE(inodeBlock, rootInode + 26, 2)
-                putU32LE(inodeBlock, rootInode + 28, sectorsPerBlock.toLong())
-                putU32LE(inodeBlock, rootInode + 40, layout.rootBlock)
-                writeSectors(partitionStart + layout.inodeTable * sectorsPerBlock, sectorsPerBlock, inodeBlock)
+                val inodeTableData = ByteArray(inodeTableBlocks * blockSize)
+                fun inodeOffset(inodeNumber: Int) = (inodeNumber - 1) * inodeSize
+                fun putDirectoryInode(inodeNumber: Int, blockNumber: Long, links: Int) {
+                    val offset = inodeOffset(inodeNumber)
+                    putU16LE(inodeTableData, offset, 0x416D) // directory, mode 0555
+                    putU32LE(inodeTableData, offset + 4, blockSize.toLong())
+                    putU16LE(inodeTableData, offset + 26, links)
+                    putU32LE(inodeTableData, offset + 28, sectorsPerBlock.toLong())
+                    putU32LE(inodeTableData, offset + 40, blockNumber)
+                }
+                putDirectoryInode(2, layout.rootBlock,
+                    2 + (directoryChildren[""] ?: 0))
+                val inodeByPath = presetDirectories.mapIndexed { index, path ->
+                    path to (11 + index)
+                }.toMap()
+                presetDirectories.forEachIndexed { index, path ->
+                    putDirectoryInode(11 + index, layout.rootBlock + 1L + index,
+                        2 + (directoryChildren[path] ?: 0))
+                }
+                writeSectors(partitionStart + layout.inodeTable * sectorsPerBlock,
+                    inodeTableBlocks * sectorsPerBlock, inodeTableData)
 
-                val rootDirectory = ByteArray(blockSize)
-                putU32LE(rootDirectory, 0, 2)
-                putU16LE(rootDirectory, 4, 12)
-                rootDirectory[6] = 1
-                rootDirectory[7] = 2
-                rootDirectory[8] = '.'.code.toByte()
-                putU32LE(rootDirectory, 12, 2)
-                putU16LE(rootDirectory, 16, blockSize - 12)
-                rootDirectory[18] = 2
-                rootDirectory[19] = 2
-                rootDirectory[20] = '.'.code.toByte()
-                rootDirectory[21] = '.'.code.toByte()
-                writeSectors(partitionStart + layout.rootBlock * sectorsPerBlock, sectorsPerBlock, rootDirectory)
+                fun writeDirectory(blockNumber: Long, entries: List<Triple<Int, String, Int>>) {
+                    val directory = ByteArray(blockSize)
+                    var offset = 0
+                    entries.forEachIndexed { index, entry ->
+                        val (inodeNumber, name, type) = entry
+                        val minimum = (8 + name.length + 3) and -4
+                        val recordLength = if (index == entries.lastIndex) blockSize - offset else minimum
+                        putU32LE(directory, offset, inodeNumber.toLong())
+                        putU16LE(directory, offset + 4, recordLength)
+                        directory[offset + 6] = name.length.toByte()
+                        directory[offset + 7] = type.toByte()
+                        name.toByteArray(Charsets.US_ASCII).copyInto(directory, offset + 8)
+                        offset += recordLength
+                    }
+                    if (offset != blockSize) throw IOException("Internal ext2 directory layout error")
+                    writeSectors(partitionStart + blockNumber * sectorsPerBlock,
+                        sectorsPerBlock, directory)
+                }
+                val rootEntries = mutableListOf(
+                    Triple(2, ".", 2), Triple(2, "..", 2)
+                )
+                presetDirectories.filter { directoryParents.getValue(it).isEmpty() }.forEach {
+                    rootEntries += Triple(inodeByPath.getValue(it), it, 2)
+                }
+                writeDirectory(layout.rootBlock, rootEntries)
+                presetDirectories.forEachIndexed { index, path ->
+                    val parent = directoryParents.getValue(path)
+                    val parentInode = if (parent.isEmpty()) 2 else inodeByPath.getValue(parent)
+                    val entries = mutableListOf(
+                        Triple(11 + index, ".", 2),
+                        Triple(parentInode, "..", 2)
+                    )
+                    presetDirectories.filter { directoryParents.getValue(it) == path }.forEach {
+                        entries += Triple(inodeByPath.getValue(it), it.substringAfterLast('/'), 2)
+                    }
+                    writeDirectory(layout.rootBlock + 1L + index, entries)
+                }
             }
 
             if (group > 0 && layout.hasSuper) {
@@ -310,6 +357,8 @@ internal class UsbMassStorageTransport private constructor(
         val verifyInodeBitmap = readSectors(partitionStart + firstGroup.inodeBitmap * sectorsPerBlock, sectorsPerBlock)
         val verifyInodeTable = readSectors(partitionStart + firstGroup.inodeTable * sectorsPerBlock, sectorsPerBlock)
         val verifyRootDirectory = readSectors(partitionStart + firstGroup.rootBlock * sectorsPerBlock, sectorsPerBlock)
+        val verifyAllInodes = readSectors(partitionStart + firstGroup.inodeTable * sectorsPerBlock,
+            ((inodesPerGroup * inodeSize + blockSize - 1) / blockSize) * sectorsPerBlock)
         val rootInodeOffset = inodeSize
         if (verifyMbr[510] != 0x55.toByte() || verifyMbr[511] != 0xAA.toByte() ||
             (verifyMbr[450].toInt() and 0xff) != 0x83 ||
@@ -321,8 +370,15 @@ internal class UsbMassStorageTransport private constructor(
             (verifyBlockBitmap[(firstGroup.rootBlock - firstGroup.start).toInt() / 8].toInt() and
                 (1 shl ((firstGroup.rootBlock - firstGroup.start).toInt() % 8))) == 0 ||
             (verifyInodeBitmap[0].toInt() and 0x02) == 0 ||
-            verifyInodeTable[rootInodeOffset] != 0xED.toByte() ||
+            verifyInodeTable[rootInodeOffset] != 0x6D.toByte() ||
             verifyInodeTable[rootInodeOffset + 1] != 0x41.toByte() ||
+            (verifyInodeBitmap[1].toInt() and 0xF8) != 0xF8 ||
+            presetDirectories.indices.any { index ->
+                val offset = (11 + index - 1) * inodeSize
+                verifyAllInodes[offset] != 0x6D.toByte() ||
+                    verifyAllInodes[offset + 1] != 0x41.toByte() ||
+                    readU32LE(verifyAllInodes, offset + 40) != firstGroup.rootBlock + 1L + index
+            } ||
             readU32LE(verifyInodeTable, rootInodeOffset + 40) != firstGroup.rootBlock ||
             verifyRootDirectory[8] != '.'.code.toByte() ||
             verifyRootDirectory[20] != '.'.code.toByte() ||

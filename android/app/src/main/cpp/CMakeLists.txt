@@ -12,6 +12,7 @@ add_library(droiddiag_native SHARED
     ${DDVM_ROOT}/ext2.c
     ${DDVM_ROOT}/ramfs.c
     ${DDVM_ROOT}/machine.c
+    ${DDVM_ROOT}/fs_policy.c
 )
 target_include_directories(droiddiag_native PRIVATE ${DDVM_ROOT})
 set_target_properties(droiddiag_native PROPERTIES

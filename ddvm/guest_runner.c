@@ -90,7 +90,6 @@ int main(int argc,char**argv){
  assert(strstr(output.bytes,"Usage: exec program\n"));
  assert(strstr(output.bytes,"Invalid program name. Use: exec program\n"));
  assert(strstr(output.bytes,"Execution failed: program not found or invalid.\n"));
- assert(strstr(output.bytes,"Usage: exec program\\n"));
   assert(strstr(output.bytes,"Type: regular file\n"));
  assert(strstr(output.bytes,"Type: directory\n"));
  assert(strstr(output.bytes,"Allocated blocks: "));

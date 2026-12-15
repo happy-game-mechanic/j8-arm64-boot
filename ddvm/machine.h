@@ -52,6 +52,7 @@ typedef struct {
     void *block_storage;
     size_t block_storage_size;
     uint32_t block_sector_count;
+    uint32_t root_partition_index;
     void *block_read_context;
     ddvm_block_read_fn block_read;
     uint32_t ram_base, timer_base, irqc_base, uart_base;

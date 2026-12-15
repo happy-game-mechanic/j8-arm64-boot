@@ -27,7 +27,7 @@ static size_t run_guest_commands(ddvm_machine *m,const char *input,uint64_t limi
    return off;
   } ++steps;
  }
- if(m->running||m->stop_reason!=DDVM_STOP_GUEST_EXIT){fprintf(stderr,"DDVM guest did not exit: input=%zu/%zu pc=%08x cpsr=%08x stop=%u exception=%u exception_pc=%08x rx_ready=%u steps=%llu\n",off,len,m->cpu.r[15],m->cpu.cpsr,(unsigned)m->stop_reason,(unsigned)m->last_exception,m->last_exception_address,(unsigned)m->uart.rx_ready,(unsigned long long)steps);guest_capture*c=(guest_capture*)m->guest_io_context;if(c&&c->length){fprintf(stderr,"Captured guest output (%zu bytes):\\n%.*s\\n",c->length,(int)c->length,c->bytes);}return off;}return off;
+ if(m->running||m->stop_reason!=DDVM_STOP_GUEST_EXIT){fprintf(stderr,"DDVM guest did not exit: input=%zu/%zu pc=%08x cpsr=%08x stop=%u exception=%u fault_addr=%08x abort_lr=%08x fault_pc=%08x dfsr=%08x bus_fault=%u bus_access=%u bus_addr=%08x bus_width=%zu rx_ready=%u steps=%llu\\n",off,len,m->cpu.r[15],m->cpu.cpsr,(unsigned)m->stop_reason,(unsigned)m->last_exception,m->last_exception_address,m->cpu.r[14],m->cpu.r[14]-8u,m->cpu.mmu_dfsr,(unsigned)m->cpu.bus.fault.kind,(unsigned)m->cpu.bus.fault.access,m->cpu.bus.fault.address,m->cpu.bus.fault.size,(unsigned)m->uart.rx_ready,(unsigned long long)steps);guest_capture*c=(guest_capture*)m->guest_io_context;if(c&&c->length){fprintf(stderr,"Captured guest output (%zu bytes):\\n%.*s\\n",c->length,(int)c->length,c->bytes);}return off;}return off;
 }
 static void put16(uint8_t*p,uint16_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);}
 static void put32(uint8_t*p,uint32_t v){p[0]=(uint8_t)v;p[1]=(uint8_t)(v>>8);p[2]=(uint8_t)(v>>16);p[3]=(uint8_t)(v>>24);}

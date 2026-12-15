@@ -1,0 +1,139 @@
+#ifndef DDVM_MACHINE_H
+#define DDVM_MACHINE_H
+
+#include "arm32.h"
+#include "boot_contract.h"
+#include "devices.h"
+#include "blockdev.h"
+#include "ext2.h"
+#include "partition.h"
+#include "ramfs.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define DDVM_MACHINE_BIN_RAM_BASE UINT32_C(0x80000000)
+#define DDVM_MACHINE_BIN_RAM_SIZE (8u * 1024u * 1024u)
+#define DDVM_MACHINE_EXEC_RAM_BASE UINT32_C(0x81000000)
+#define DDVM_MACHINE_EXEC_RAM_SIZE (4u * 1024u * 1024u)
+#define DDVM_MACHINE_EXEC_STACK_SIZE (64u * 1024u)
+#define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
+#define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
+#define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
+#define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
+#define DDVM_MACHINE_TIMER_SIZE 16u
+#define DDVM_MACHINE_IRQC_SIZE 12u
+#define DDVM_MACHINE_UART_SIZE 16u
+#define DDVM_GUEST_SYSCALL_EXIT 0u
+#define DDVM_GUEST_SYSCALL_WRITE 1u
+#define DDVM_GUEST_SYSCALL_READ 2u
+#define DDVM_GUEST_SYSCALL_BLOCK_READ 3u
+#define DDVM_GUEST_SYSCALL_BLOCK_WRITE 4u
+#define DDVM_GUEST_SYSCALL_FILE_READ 5u
+#define DDVM_GUEST_SYSCALL_DIR_LIST 6u
+#define DDVM_GUEST_SYSCALL_FILE_STAT 7u
+#define DDVM_GUEST_SYSCALL_FILE_WRITE 8u
+#define DDVM_GUEST_SYSCALL_FILE_CREATE 9u
+#define DDVM_GUEST_SYSCALL_FILE_RENAME 10u
+#define DDVM_GUEST_SYSCALL_FILE_DELETE 11u
+#define DDVM_GUEST_SYSCALL_EXEC_ELF 12u
+#define DDVM_GUEST_SYSCALL_EXEC_BIN 13u
+#define DDVM_GUEST_SYSCALL_RETURN 14u
+#define DDVM_GUEST_SYSCALL_DIR_CREATE 15u
+#define DDVM_GUEST_SYSCALL_EXEC_PATH 16u
+#define DDVM_GUEST_CONTEXT_DEPTH 8u
+#define DDVM_GUEST_IO_MAX 4096u
+#define DDVM_GUEST_BLOCK_MAX_SECTORS 8u
+
+typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *data, size_t length);
+
+typedef struct {
+    void *ram;
+    size_t ram_size;
+    void *bin_ram;
+    size_t bin_ram_size;
+    uint32_t bin_ram_base;
+    void *exec_ram;
+    size_t exec_ram_size;
+    uint32_t exec_ram_base;
+    void *block_storage;
+    size_t block_storage_size;
+    uint32_t block_sector_count;
+    uint32_t root_partition_index;
+    void *block_read_context;
+    ddvm_block_read_fn block_read;
+    uint32_t ram_base, timer_base, irqc_base, uart_base;
+    unsigned timer_irq, uart_irq;
+    void *uart_tx_context;
+    ddvm_uart_tx_fn uart_tx;
+    void *guest_io_context;
+    ddvm_guest_write_fn guest_write;
+} ddvm_machine_config;
+
+typedef enum {
+    DDVM_MACHINE_EXCEPTION_NONE = 0,
+    DDVM_MACHINE_EXCEPTION_SVC,
+    DDVM_MACHINE_EXCEPTION_UNDEFINED,
+    DDVM_MACHINE_EXCEPTION_IRQ,
+    DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT,
+    DDVM_MACHINE_EXCEPTION_DATA_ABORT
+} ddvm_machine_exception;
+
+typedef enum {
+    DDVM_STOP_NONE = 0, DDVM_STOP_GUEST_EXIT, DDVM_STOP_INSTRUCTION_LIMIT,
+    DDVM_STOP_GUEST_FAULT, DDVM_STOP_BAD_SYSCALL, DDVM_STOP_HOST_IO_ERROR,
+    DDVM_STOP_REQUESTED
+} ddvm_stop_reason;
+
+typedef struct {
+    ddvm_arm32 cpu;
+    ddvm_arm32_context caller_contexts[DDVM_GUEST_CONTEXT_DEPTH];
+    uint32_t caller_context_depth;
+    bool caller_context_exec[DDVM_GUEST_CONTEXT_DEPTH];
+    bool exec_program_active;
+    void *exec_ram;
+    uint32_t exec_ram_base;
+    uint32_t exec_ram_size;
+    uint32_t exec_entry;
+    ddvm_block_device block_device;
+    ddvm_block_device partition_device;
+    ddvm_ext2_fs ext2_fs;
+    ddvm_ramfs ramfs;
+    ddvm_irq_controller irqc;
+    ddvm_virtual_timer timer;
+    ddvm_uart uart;
+    uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base;
+    uint32_t image_load_address, image_size;
+    uint32_t last_exception_address;
+    unsigned timer_irq, uart_irq;
+    void *uart_tx_context;
+    ddvm_uart_tx_fn uart_tx;
+    void *guest_io_context;
+    ddvm_guest_write_fn guest_write;
+    uint32_t exit_status;
+    ddvm_stop_reason stop_reason;
+    ddvm_machine_exception last_exception;
+    bool filesystem_mounted;
+    bool initialized;
+    bool running;
+} ddvm_machine;
+
+/* RAM storage is caller-owned and must outlive the machine. */
+bool ddvm_machine_init(ddvm_machine *, const ddvm_machine_config *, uint32_t reset_entry);
+bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,
+                                  size_t image_size, uint32_t load_address,
+                                  uint32_t entry_offset);
+bool ddvm_machine_load_bin32(ddvm_machine *, const void *image,
+                             size_t image_size);
+bool ddvm_machine_load_elf32(ddvm_machine *, const void *image, size_t image_size);
+bool ddvm_machine_load_exec_elf32(ddvm_machine *, const void *image, size_t image_size);
+bool ddvm_machine_start(ddvm_machine *);
+void ddvm_machine_stop(ddvm_machine *);
+void ddvm_machine_reset(ddvm_machine *);
+bool ddvm_machine_step(ddvm_machine *);
+ddvm_stop_reason ddvm_machine_run(ddvm_machine *, uint64_t instruction_limit);
+void ddvm_machine_tick(ddvm_machine *, uint32_t ticks);
+bool ddvm_machine_uart_receive(ddvm_machine *, uint8_t value);
+
+#endif

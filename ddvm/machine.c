@@ -1,0 +1,1073 @@
+#include "machine.h"
+#include "fs_policy.h"
+
+#include <stdlib.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool valid_irq(unsigned irq) {
+    return irq < 32u;
+}
+
+static bool valid_region(uint32_t base, uint32_t size) {
+    return size != 0u &&
+           (uint64_t)base + size <= UINT64_C(0x100000000);
+}
+
+static bool overlaps(uint32_t a, uint32_t as, uint32_t b, uint32_t bs) {
+    return (uint64_t)a < (uint64_t)b + bs &&
+           (uint64_t)b < (uint64_t)a + as;
+}
+
+static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
+    if (!config || !config->ram || config->ram_size < 4u ||
+        config->ram_size > UINT32_MAX ||
+        ((config->bin_ram == NULL) != (config->bin_ram_size == 0u)) ||
+        ((config->exec_ram == NULL) != (config->exec_ram_size == 0u)) ||
+        (config->bin_ram_size > UINT32_MAX) ||
+        (config->bin_ram && !valid_region(config->bin_ram_base,
+                                           (uint32_t)config->bin_ram_size)) ||
+        (!config->bin_ram && config->bin_ram_base != 0u) ||
+        (config->exec_ram_size > UINT32_MAX) ||
+        (config->exec_ram && !valid_region(config->exec_ram_base,
+                                            (uint32_t)config->exec_ram_size)) ||
+        (!config->exec_ram && config->exec_ram_base != 0u) ||
+        ((config->block_storage == NULL) != (config->block_storage_size == 0u)) ||
+        (config->block_storage != NULL &&
+         (config->block_storage_size < DDVM_BLOCK_SECTOR_SIZE ||
+          config->block_storage_size % DDVM_BLOCK_SECTOR_SIZE != 0u ||
+          config->block_storage_size / DDVM_BLOCK_SECTOR_SIZE > UINT32_MAX ||
+          config->block_read != NULL || config->block_sector_count != 0u ||
+          config->block_read_context != NULL)) ||
+        (config->block_read != NULL &&
+         (config->block_storage != NULL || config->block_storage_size != 0u ||
+          config->block_sector_count == 0u || config->block_read_context == NULL)) ||
+        (config->block_read == NULL &&
+         (config->block_sector_count != 0u || config->block_read_context != NULL)) ||
+        !valid_region(config->ram_base, (uint32_t)config->ram_size) ||
+        !valid_region(config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+        !valid_region(config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+        !valid_region(config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+        !valid_region(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
+        !valid_irq(config->timer_irq) || !valid_irq(config->uart_irq) ||
+        config->timer_irq == config->uart_irq || (entry & 3u) != 0u ||
+        entry < config->ram_base ||
+        (uint64_t)entry + 4u > (uint64_t)config->ram_base + config->ram_size)
+        return false;
+
+    const uint32_t ram_size = (uint32_t)config->ram_size;
+    const uint32_t bin_ram_size = (uint32_t)config->bin_ram_size;
+    const uint32_t exec_ram_size = (uint32_t)config->exec_ram_size;
+    if (config->bin_ram &&
+        (overlaps(config->ram_base, ram_size, config->bin_ram_base, bin_ram_size) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
+        return false;
+    if (config->exec_ram &&
+        (exec_ram_size <= DDVM_MACHINE_EXEC_STACK_SIZE ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->ram_base, ram_size) ||
+         (config->bin_ram && overlaps(config->exec_ram_base, exec_ram_size,
+                                      config->bin_ram_base, bin_ram_size)) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
+        return false;
+    return !overlaps(config->ram_base, ram_size, DDVM_MACHINE_PL011_UART_BASE,
+                     DDVM_MACHINE_PL011_UART_SIZE) &&
+           !overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                     DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) &&
+           !overlaps(config->irqc_base, DDVM_MACHINE_IRQC_SIZE,
+                     DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) &&
+           !overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
+                     DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) &&
+           !overlaps(config->ram_base, ram_size, config->timer_base,
+                     DDVM_MACHINE_TIMER_SIZE) &&
+           !overlaps(config->ram_base, ram_size, config->irqc_base,
+                     DDVM_MACHINE_IRQC_SIZE) &&
+           !overlaps(config->ram_base, ram_size, config->uart_base,
+                     DDVM_MACHINE_UART_SIZE) &&
+           !overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                     config->irqc_base, DDVM_MACHINE_IRQC_SIZE) &&
+           !overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                     config->uart_base, DDVM_MACHINE_UART_SIZE) &&
+           !overlaps(config->irqc_base, DDVM_MACHINE_IRQC_SIZE,
+                     config->uart_base, DDVM_MACHINE_UART_SIZE);
+}
+
+bool ddvm_machine_init(ddvm_machine *machine,
+                       const ddvm_machine_config *config, uint32_t entry) {
+    if (!machine || !config_valid(config, entry))
+        return false;
+
+    memset(machine, 0, sizeof(*machine));
+    ddvm_ramfs_init(&machine->ramfs);
+    if (config->block_storage &&
+        !ddvm_block_device_init(&machine->block_device, config->block_storage,
+                                config->block_storage_size))
+        return false;
+    if (config->block_read &&
+        !ddvm_block_device_init_reader(&machine->block_device,
+            config->block_sector_count, config->block_read_context,
+            config->block_read))
+        return false;
+    if (machine->block_device.initialized) {
+        uint32_t first_sector = 0u, sector_count = 0u;
+        bool found = ddvm_mbr_find_linux_partition_index(&machine->block_device,
+            config->root_partition_index, &first_sector, &sector_count);
+        if (!found && config->root_partition_index == 0u)
+            found = ddvm_gpt_find_linux_partition(&machine->block_device,
+                                                   &first_sector, &sector_count);
+        if (found) {
+            if (ddvm_block_device_init_view(&machine->partition_device,
+                                               &machine->block_device,
+                                               first_sector, sector_count))
+                machine->filesystem_mounted =
+                    ddvm_ext2_mount(&machine->ext2_fs,
+                                    &machine->partition_device);
+        } else if (config->root_partition_index == 0u) {
+            /* Preserve support for unpartitioned ext2 test images, but never
+             * mistake stale sectors before a selected root partition for /. */
+            machine->filesystem_mounted =
+                ddvm_ext2_mount(&machine->ext2_fs, &machine->block_device);
+        }
+    }
+    if (!ddvm_bus_init(&machine->cpu.bus) ||
+        !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
+                          (uint32_t)config->ram_size,
+                          DDVM_MACHINE_RAM_PERMISSIONS))
+        return false;
+    if (config->bin_ram &&
+        !ddvm_bus_map_ram(&machine->cpu.bus, config->bin_ram_base,
+                          config->bin_ram, (uint32_t)config->bin_ram_size,
+                          DDVM_MACHINE_RAM_PERMISSIONS))
+        return false;
+
+    if (config->exec_ram &&
+        !ddvm_bus_map_ram(&machine->cpu.bus, config->exec_ram_base,
+                          config->exec_ram, (uint32_t)config->exec_ram_size,
+                          DDVM_MACHINE_RAM_PERMISSIONS)) return false;
+
+    ddvm_irqc_init(&machine->irqc);
+    ddvm_timer_init(&machine->timer, &machine->irqc, config->timer_irq);
+    ddvm_uart_init(&machine->uart, &machine->irqc, config->uart_irq,
+                   config->uart_tx_context, config->uart_tx);
+
+    if (!ddvm_devices_map(&machine->cpu.bus, &machine->timer, &machine->irqc,
+                          config->timer_base, config->irqc_base) ||
+        !ddvm_uart_map(&machine->cpu.bus, &machine->uart, config->uart_base) ||
+        !ddvm_uart_map_pl011(&machine->cpu.bus, &machine->uart,
+                             DDVM_MACHINE_PL011_UART_BASE))
+        return false;
+
+    machine->exec_ram = config->exec_ram;
+    machine->exec_ram_base = config->exec_ram_base;
+    machine->exec_ram_size = (uint32_t)config->exec_ram_size;
+    machine->reset_entry = entry;
+    machine->timer_base = config->timer_base;
+    machine->irqc_base = config->irqc_base;
+    machine->uart_base = config->uart_base;
+    machine->timer_irq = config->timer_irq;
+    machine->uart_irq = config->uart_irq;
+    machine->uart_tx_context = config->uart_tx_context;
+    machine->uart_tx = config->uart_tx;
+    machine->guest_io_context = config->guest_io_context;
+    machine->guest_write = config->guest_write;
+    machine->initialized = true;
+    ddvm_arm32_reset(&machine->cpu, entry);
+    machine->running = true;
+    return true;
+}
+
+bool ddvm_machine_load_flat_image(ddvm_machine *machine, const void *image,
+                                  size_t image_size, uint32_t load_address,
+                                  uint32_t entry_offset) {
+    if (!machine || !machine->initialized || machine->running || !image ||
+        image_size < 4u || image_size > UINT32_MAX ||
+        (load_address & 3u) != 0u || (entry_offset & 3u) != 0u ||
+        entry_offset > image_size || image_size - entry_offset < 4u ||
+        (uint64_t)load_address + image_size > UINT64_C(0x100000000))
+        return false;
+
+    ddvm_memory_region *ram_region = NULL;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram && load_address >= region->base &&
+            (uint64_t)load_address + image_size <=
+                (uint64_t)region->base + region->size &&
+            (region->permissions & (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) ==
+                (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) {
+            ram_region = region;
+            break;
+        }
+    }
+    if (!ram_region)
+        return false;
+
+    const uint32_t entry = load_address + entry_offset;
+    if ((entry & 3u) != 0u)
+        return false;
+
+    /* All validation is complete before guest RAM is modified. */
+    memcpy(ram_region->ram + (load_address - ram_region->base),
+           image, image_size);
+    machine->image_load_address = load_address;
+    machine->image_size = (uint32_t)image_size;
+    machine->reset_entry = entry;
+    return true;
+}
+
+
+bool ddvm_machine_load_bin32(ddvm_machine *machine, const void *image,
+                             size_t image_size) {
+    return ddvm_machine_load_flat_image(machine, image, image_size,
+                                        DDVM_BIN32_LOAD_ADDRESS,
+                                        DDVM_BIN32_ENTRY_OFFSET);
+}
+
+static uint16_t read_le16(const uint8_t *p) {
+    return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+static uint32_t read_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+typedef struct {
+    uint32_t offset, address, file_size, memory_size, flags;
+} ddvm_elf_segment;
+
+static ddvm_memory_region *find_load_ram(ddvm_machine *machine,
+                                         uint32_t address, uint32_t size,
+                                         bool executable) {
+    const uint64_t end = (uint64_t)address + size;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram && address >= region->base &&
+            end <= (uint64_t)region->base + region->size &&
+            (region->permissions & DDVM_MEM_WRITE) != 0u &&
+            (!executable || (region->permissions & DDVM_MEM_EXEC) != 0u))
+            return region;
+    }
+    return NULL;
+}
+
+static bool load_elf32(ddvm_machine *machine, const void *image,
+                         size_t image_size, bool executable_region) {
+    const uint8_t *bytes = (const uint8_t *)image;
+    ddvm_elf_segment segments[32];
+    size_t segment_count = 0u;
+    uint32_t entry, lowest = UINT32_MAX;
+    uint64_t highest = 0u;
+    bool entry_executable = false;
+    const bool region_ready = machine && machine->exec_ram &&
+        machine->exec_ram_size > DDVM_MACHINE_EXEC_STACK_SIZE;
+
+    if (!machine || !machine->initialized ||
+        (executable_region ? (!machine->running || !region_ready || machine->exec_program_active)
+                           : machine->running) ||
+        !bytes || image_size < 52u || image_size > UINT32_MAX ||
+        bytes[0] != 0x7fu || bytes[1] != 'E' || bytes[2] != 'L' ||
+        bytes[3] != 'F' || bytes[4] != 1u || bytes[5] != 1u ||
+        bytes[6] != 1u || read_le16(bytes + 16u) != 2u ||
+        read_le16(bytes + 18u) != 40u || read_le32(bytes + 20u) != 1u ||
+        read_le16(bytes + 40u) != 52u ||
+        read_le16(bytes + 42u) != 32u)
+        return false;
+
+    entry = read_le32(bytes + 24u);
+    const uint32_t phoff = read_le32(bytes + 28u);
+    const uint16_t phnum = read_le16(bytes + 44u);
+    const uint64_t exec_limit = executable_region
+        ? (uint64_t)machine->exec_ram_base + machine->exec_ram_size -
+              DDVM_MACHINE_EXEC_STACK_SIZE
+        : UINT64_C(0x100000000);
+    if ((entry & 3u) != 0u || phnum == 0u || phnum > 32u ||
+        (uint64_t)phoff + (uint64_t)phnum * 32u > image_size)
+        return false;
+
+    for (uint16_t i = 0; i < phnum; ++i) {
+        const uint8_t *ph = bytes + phoff + (size_t)i * 32u;
+        if (read_le32(ph) != 1u) continue;
+        const uint32_t offset = read_le32(ph + 4u);
+        const uint32_t vaddr = read_le32(ph + 8u);
+        const uint32_t paddr = read_le32(ph + 12u);
+        const uint32_t filesz = read_le32(ph + 16u);
+        const uint32_t memsz = read_le32(ph + 20u);
+        const uint32_t flags = read_le32(ph + 24u);
+        const uint32_t align = read_le32(ph + 28u);
+        const uint64_t segment_end = (uint64_t)vaddr + memsz;
+        if (filesz > memsz || (uint64_t)offset + filesz > image_size ||
+            segment_end > UINT64_C(0x100000000) || vaddr != paddr ||
+            (align > 1u && ((align & (align - 1u)) != 0u ||
+             (offset & (align - 1u)) != (vaddr & (align - 1u)))) ||
+            (memsz != 0u && (!find_load_ram(machine, vaddr, memsz,
+                                             (flags & 1u) != 0u) ||
+             (executable_region &&
+              (vaddr < machine->exec_ram_base || segment_end > exec_limit)))))
+            return false;
+        if (memsz == 0u) continue;
+        if (segment_count >= sizeof(segments) / sizeof(segments[0])) return false;
+        for (size_t j = 0; j < segment_count; ++j) {
+            const uint64_t other_end =
+                (uint64_t)segments[j].address + segments[j].memory_size;
+            if ((uint64_t)vaddr < other_end &&
+                (uint64_t)segments[j].address < segment_end) return false;
+        }
+        segments[segment_count++] = (ddvm_elf_segment){offset,vaddr,filesz,memsz,flags};
+        if (vaddr < lowest) lowest = vaddr;
+        if (segment_end > highest) highest = segment_end;
+        if ((flags & 1u) != 0u && entry >= vaddr &&
+            (uint64_t)entry + 4u <= (uint64_t)vaddr + filesz)
+            entry_executable = true;
+    }
+    if (segment_count == 0u || !entry_executable ||
+        highest - lowest > UINT32_MAX ||
+        (executable_region &&
+         (entry < machine->exec_ram_base || (uint64_t)entry + 4u > exec_limit)))
+        return false;
+    for (size_t i = 0; i < segment_count; ++i) {
+        const ddvm_elf_segment *segment = &segments[i];
+        if (!find_load_ram(machine, segment->address, segment->memory_size,
+                           (segment->flags & 1u) != 0u)) return false;
+    }
+    for (size_t i = 0; i < segment_count; ++i) {
+        const ddvm_elf_segment *segment = &segments[i];
+        ddvm_memory_region *region = find_load_ram(machine, segment->address,
+            segment->memory_size, (segment->flags & 1u) != 0u);
+        uint8_t *destination = region->ram + (segment->address - region->base);
+        memcpy(destination, bytes + segment->offset, segment->file_size);
+        memset(destination + segment->file_size, 0,
+               segment->memory_size - segment->file_size);
+    }
+    if (executable_region) {
+        machine->exec_entry = entry;
+    } else {
+        machine->image_load_address = lowest;
+        machine->image_size = (uint32_t)(highest - lowest);
+        machine->elf_entry = entry;
+        machine->reset_entry = entry;
+    }
+    return true;
+}
+
+bool ddvm_machine_load_elf32(ddvm_machine *machine, const void *image,
+                              size_t image_size) {
+    return load_elf32(machine, image, image_size, false);
+}
+
+bool ddvm_machine_load_exec_elf32(ddvm_machine *machine, const void *image,
+                                   size_t image_size) {
+    if (image_size > DDVM_GUEST_EXEC_MAX_IMAGE_SIZE) return false;
+    return load_elf32(machine, image, image_size, true);
+}
+
+void ddvm_machine_reset(ddvm_machine *machine) {
+    if (!machine || !machine->initialized)
+        return;
+
+    ddvm_ramfs_init(&machine->ramfs);
+    machine->caller_context_depth = 0u;
+    machine->exec_program_active = false;
+    memset(machine->caller_context_exec, 0, sizeof(machine->caller_context_exec));
+
+    ddvm_irqc_init(&machine->irqc);
+    ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
+    ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
+                   machine->uart_tx_context, machine->uart_tx);
+    ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
+    /* Establish an 8-byte-aligned AAPCS stack at the top of mapped RAM. */
+    uint64_t stack_end = 0u;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram) {
+            /* Keep the default stack in primary RAM. The extra BIN window
+             * is a load region, not an ELF stack override. */
+            stack_end = (uint64_t)region->base + region->size;
+            break;
+        }
+    }
+    if (stack_end != 0u)
+        machine->cpu.r[13] = (uint32_t)(stack_end & ~UINT64_C(7));
+    machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
+    machine->last_exception_address = 0u;
+    machine->exit_status = 0u;
+    machine->stop_reason = DDVM_STOP_NONE;
+    machine->running = true;
+}
+
+bool ddvm_machine_start(ddvm_machine *machine) {
+    if (!machine || !machine->initialized)
+        return false;
+    ddvm_machine_reset(machine);
+    return true;
+}
+
+void ddvm_machine_stop(ddvm_machine *machine) {
+    if (!machine || !machine->initialized)
+        return;
+    machine->cpu.halted = true;
+    machine->running = false;
+    ddvm_ramfs_init(&machine->ramfs);
+    if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_REQUESTED;
+}
+
+static void sync_irq(ddvm_machine *machine) {
+    ddvm_arm32_set_irq_line(&machine->cpu,
+                            ddvm_irqc_irq_asserted(&machine->irqc));
+}
+
+static void capture_exception(ddvm_machine *machine, uint32_t old_mode,
+                              uint32_t old_pc) {
+    const uint32_t mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
+    const uint32_t vector = machine->cpu.r[15];
+    if (mode == old_mode)
+        return;
+
+    if (mode == DDVM_ARM32_MODE_SVC && vector == 0x08u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_SVC;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_UND && vector == 0x04u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_UNDEFINED;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_IRQ && vector == 0x18u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_IRQ;
+        machine->last_exception_address = old_pc;
+    } else if (mode == DDVM_ARM32_MODE_ABT && vector == 0x0cu) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT;
+        machine->last_exception_address = machine->cpu.mmu_ifar;
+    } else if (mode == DDVM_ARM32_MODE_ABT && vector == 0x10u) {
+        machine->last_exception = DDVM_MACHINE_EXCEPTION_DATA_ABORT;
+        machine->last_exception_address = machine->cpu.mmu_dfar;
+    }
+}
+
+
+static bool guest_ram_range(ddvm_machine *machine, uint32_t address,
+                            size_t length, bool write) {
+    if (length == 0u) return true;
+    const uint64_t end = (uint64_t)address + length;
+    if (end > UINT64_C(0x100000000)) return false;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        const uint8_t permission = write ? DDVM_MEM_WRITE : DDVM_MEM_READ;
+        if (region->ram && address >= region->base &&
+            end <= (uint64_t)region->base + region->size &&
+            (region->permissions & permission) != 0u) return true;
+    }
+    return false;
+}
+
+
+static bool guest_copy_string(ddvm_machine *machine, uint32_t address,
+                              char *destination, size_t capacity) {
+    if (!destination || capacity == 0u) return false;
+    for (size_t i = 0; i < capacity; ++i) {
+        uint32_t value = 0u;
+        if ((uint64_t)address + i > UINT32_MAX ||
+            !guest_ram_range(machine, address + (uint32_t)i, 1u, false) ||
+            !ddvm_bus_read(&machine->cpu.bus, address + (uint32_t)i, 1u,
+                           DDVM_ACCESS_READ, &value)) return false;
+        destination[i] = (char)value;
+        if (destination[i] == '\0') return i != 0u;
+    }
+    return false;
+}
+static bool guest_copy_bytes(ddvm_machine *machine, uint32_t address,
+                             uint8_t *destination, uint32_t length) {
+    if (length > DDVM_GUEST_IO_MAX ||
+        !guest_ram_range(machine, address, length, false)) return false;
+    for (uint32_t i = 0; i < length; ++i) {
+        uint32_t value = 0u;
+        if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                           DDVM_ACCESS_READ, &value)) return false;
+        destination[i] = (uint8_t)value;
+    }
+    return true;
+}
+static bool guest_launch_elf(ddvm_machine *machine) {
+    if (!machine || machine->elf_entry == 0u ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC ||
+        !find_load_ram(machine, machine->elf_entry, 4u, true))
+        return false;
+
+    uint64_t stack_end = 0u;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->ram) {
+            stack_end = (uint64_t)region->base + region->size;
+            break;
+        }
+    }
+    if (stack_end == 0u || stack_end > UINT32_MAX)
+        return false;
+
+    const uint32_t stack_pointer = (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = machine->elf_entry,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff))
+        return false;
+
+    if (machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH ||
+        !ddvm_arm32_context_save(&machine->cpu,
+            &machine->caller_contexts[machine->caller_context_depth]))
+        return false;
+    machine->caller_context_exec[machine->caller_context_depth] = false;
+    ++machine->caller_context_depth;
+
+    /* SVC's SPSR slot is 3. Exception return performs the banked-register
+       switch correctly; assigning CPSR directly would corrupt the user SP. */
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point))
+        return false;
+    machine->cpu.r[13] = handoff.stack_pointer;
+    return true;
+}
+
+static bool guest_launch_bin(ddvm_machine *machine) {
+    if (!machine ||
+        machine->image_load_address != DDVM_BIN32_LOAD_ADDRESS ||
+        machine->image_size < 4u ||
+        !find_load_ram(machine, DDVM_BIN32_LOAD_ADDRESS,
+                       machine->image_size, true) ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+
+    ddvm_memory_region *bin_region =
+        find_load_ram(machine, DDVM_BIN32_LOAD_ADDRESS,
+                      machine->image_size, true);
+    if (!bin_region)
+        return false;
+
+    const uint64_t stack_end =
+        (uint64_t)bin_region->base + bin_region->size;
+    if (stack_end > UINT32_MAX)
+        return false;
+    const uint32_t stack_pointer =
+        (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = DDVM_BIN32_LOAD_ADDRESS,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff))
+        return false;
+
+    if (machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH ||
+        !ddvm_arm32_context_save(&machine->cpu,
+            &machine->caller_contexts[machine->caller_context_depth]))
+        return false;
+    machine->caller_context_exec[machine->caller_context_depth] = false;
+    ++machine->caller_context_depth;
+
+    /* Return from guest SVC into the BIN's User-mode entry point.
+       The machine bus and virtual devices remain untouched. */
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point))
+        return false;
+    machine->cpu.r[13] = handoff.stack_pointer;
+    return true;
+}
+
+
+static bool guest_launch_exec_elf(ddvm_machine *machine) {
+    if (!machine || machine->exec_entry == 0u || !machine->exec_ram ||
+        machine->exec_program_active ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+    const uint64_t stack_end = (uint64_t)machine->exec_ram_base +
+                               machine->exec_ram_size;
+    if (stack_end > UINT32_MAX) return false;
+    const uint32_t stack_pointer = (uint32_t)(stack_end & ~UINT64_C(7));
+    if (stack_pointer < 8u ||
+        !guest_ram_range(machine, stack_pointer - 8u, 8u, true))
+        return false;
+    const ddvm_arm32_handoff handoff = {
+        .entry_point = machine->exec_entry,
+        .stack_pointer = stack_pointer,
+        .r0 = DDVM_EXEC_ABI_VERSION,
+        .r1 = 0u,
+        .r2 = 0u,
+        .cpsr = DDVM_EXEC_INITIAL_CPSR
+    };
+    if (!ddvm_arm32_handoff_valid(&handoff) ||
+        machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH)
+        return false;
+    machine->cpu.r[0] = 0u;
+    const uint32_t slot = machine->caller_context_depth;
+    if (!ddvm_arm32_context_save(&machine->cpu,
+                                 &machine->caller_contexts[slot]))
+        return false;
+    machine->caller_context_exec[slot] = true;
+    ++machine->caller_context_depth;
+    machine->cpu.spsr[3] = handoff.cpsr;
+    machine->cpu.r[0] = handoff.r0;
+    machine->cpu.r[1] = handoff.r1;
+    machine->cpu.r[2] = handoff.r2;
+    if (!ddvm_arm32_exception_return(&machine->cpu, handoff.entry_point)) {
+        --machine->caller_context_depth;
+        machine->caller_context_exec[slot] = false;
+        return false;
+    }
+    machine->cpu.r[13] = handoff.stack_pointer;
+    machine->exec_program_active = true;
+    return true;
+}
+
+static bool guest_return_to_caller(ddvm_machine *machine) {
+    if (!machine || machine->caller_context_depth == 0u ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+    const ddvm_arm32_context *saved =
+        &machine->caller_contexts[machine->caller_context_depth - 1u];
+    const uint32_t return_pc = saved->r[14];
+    if (!ddvm_arm32_context_restore(&machine->cpu, saved))
+        return false;
+    /* The saved SVC SPSR contains the original caller mode and flags. */
+    if (!ddvm_arm32_exception_return(&machine->cpu, return_pc))
+        return false;
+    if (machine->caller_context_exec[machine->caller_context_depth - 1u])
+        machine->exec_program_active = false;
+    machine->caller_context_exec[machine->caller_context_depth - 1u] = false;
+    --machine->caller_context_depth;
+    return true;
+}
+
+static bool guest_exec_path(ddvm_machine *machine, const char *path) {
+    uint32_t inode_number = 0u;
+    ddvm_ext2_inode inode;
+    uint8_t *image;
+    size_t bytes_read = 0u;
+    bool loaded;
+    if (!machine || !machine->filesystem_mounted ||
+        machine->exec_program_active ||
+        !ddvm_fs_policy_execution_allowed(path) ||
+        !ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) ||
+        !ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode) ||
+        (inode.mode & DDVM_EXT2_MODE_TYPE) != DDVM_EXT2_MODE_REG ||
+        (inode.mode & 0111u) == 0u || inode.size < 52u ||
+        inode.size > DDVM_GUEST_EXEC_MAX_IMAGE_SIZE)
+        return false;
+    image = (uint8_t *)malloc(inode.size);
+    if (!image) return false;
+    loaded = ddvm_ext2_read_path(&machine->ext2_fs, path, 0u,
+                                 image, inode.size, &bytes_read) &&
+             bytes_read == inode.size &&
+             ddvm_machine_load_exec_elf32(machine, image, inode.size);
+    free(image);
+    return loaded && guest_launch_exec_elf(machine);
+}
+
+static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
+    uint32_t instruction;
+    if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
+        return false;
+    const uint32_t number = instruction & 0x00ffffffu;
+    uint32_t result = UINT32_MAX;
+    if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
+        if (!guest_launch_elf(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_RETURN) {
+        if (!guest_return_to_caller(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_EXEC_BIN) {
+        if (!guest_launch_bin(machine)) {
+            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_EXEC_PATH) {
+        char path[256];
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            guest_exec_path(machine, path)) return true;
+
+        /* Failed launches return -1 to the caller; they must not fall through
+         * to the unknown-syscall handler and stop the guest. */
+        machine->cpu.r[0] = UINT32_MAX;
+        if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+            machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            machine->running = false;
+            machine->cpu.halted = true;
+            return false;
+        }
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_EXIT) {
+        machine->exit_status = machine->cpu.r[0];
+        machine->stop_reason = DDVM_STOP_GUEST_EXIT;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return true;
+    }
+    if (number == DDVM_GUEST_SYSCALL_WRITE) {
+        const uint32_t fd = machine->cpu.r[0], address = machine->cpu.r[1];
+        const uint32_t length = machine->cpu.r[2];
+        uint8_t buffer[DDVM_GUEST_IO_MAX];
+        if ((fd == 1u || fd == 2u) && length <= sizeof(buffer) &&
+            guest_ram_range(machine, address, length, false) && machine->guest_write) {
+            bool copied = true;
+            for (uint32_t i = 0; i < length; ++i) {
+                uint32_t value = 0u;
+                if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) { copied = false; break; }
+                buffer[i] = (uint8_t)value;
+            }
+            if (copied) {
+                if (machine->guest_write(machine->guest_io_context, fd, buffer, length))
+                    result = length;
+                else {
+                    machine->stop_reason = DDVM_STOP_HOST_IO_ERROR;
+                    machine->running = false;
+                    machine->cpu.halted = true;
+                    return true;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_READ) {
+        const uint32_t fd = machine->cpu.r[0], address = machine->cpu.r[1];
+        const uint32_t length = machine->cpu.r[2];
+        if (fd == 0u && length != 0u && guest_ram_range(machine, address, 1u, true)) {
+            if (!machine->uart.rx_ready) result = 0u;
+            else {
+                uint32_t value = 0u;
+                if (!ddvm_bus_read(&machine->cpu.bus,
+                                   machine->uart_base + DDVM_UART_REG_DATA,
+                                   1u, DDVM_ACCESS_READ, &value) ||
+                    !ddvm_bus_write(&machine->cpu.bus, address, 1u, value))
+                    return false;
+                result = 1u;
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_READ) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        const uint32_t offset = machine->cpu.r[2];
+        const uint32_t length = machine->cpu.r[3];
+        char path[256];
+        uint8_t buffer[DDVM_GUEST_IO_MAX];
+        bool terminated = false;
+        if (machine->filesystem_mounted && length <= sizeof(buffer) &&
+            guest_ram_range(machine, destination, length, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value))
+                    break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
+                size_t count = 0u;
+                const bool read_ok = ddvm_ramfs_path(path)
+                    ? ddvm_ramfs_read(&machine->ramfs, path, offset, buffer, length, &count)
+                    : ddvm_ext2_read_path(&machine->ext2_fs, path, offset, buffer, length, &count);
+                if (read_ok) {
+                    bool copied = true;
+                    for (size_t i = 0; i < count; ++i) {
+                        if (!ddvm_bus_write(&machine->cpu.bus,
+                                            destination + (uint32_t)i,
+                                            1u, buffer[i])) {
+                            copied = false;
+                            break;
+                        }
+                    }
+                    if (copied) result = (uint32_t)count;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_DIR_LIST) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        const uint32_t capacity = machine->cpu.r[2];
+        char path[256];
+        char listing[DDVM_GUEST_IO_MAX];
+        bool terminated = false;
+        if (machine->filesystem_mounted && capacity <= sizeof(listing) &&
+            guest_ram_range(machine, destination, capacity, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
+                size_t count = 0u;
+                const bool list_ok = ddvm_ramfs_path(path)
+                    ? ddvm_ramfs_list(&machine->ramfs, path, listing, capacity, &count)
+                    : ddvm_ext2_list_path(&machine->ext2_fs, path, listing, capacity, &count);
+                bool listing_ready = list_ok;
+                if (listing_ready && strcmp(path, "/") == 0) {
+                    static const char tmp_entry[] = "tmp\n";
+                    if (count + sizeof(tmp_entry) - 1u > capacity) {
+                        listing_ready = false;
+                    } else {
+                        memcpy(listing + count, tmp_entry, sizeof(tmp_entry) - 1u);
+                        count += sizeof(tmp_entry) - 1u;
+                    }
+                }
+                if (listing_ready) {
+                    bool copied = true;
+                    for (size_t i = 0; i < count; ++i) {
+                        if (!ddvm_bus_write(&machine->cpu.bus,
+                                            destination + (uint32_t)i,
+                                            1u, (uint8_t)listing[i])) {
+                            copied = false; break;
+                        }
+                    }
+                    if (copied) result = (uint32_t)count;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_STAT) {
+        const uint32_t path_address = machine->cpu.r[0];
+        const uint32_t destination = machine->cpu.r[1];
+        char path[256]; bool terminated = false;
+        if (machine->filesystem_mounted &&
+            guest_ram_range(machine, destination, 20u, true)) {
+            for (uint32_t i = 0; i < sizeof(path); ++i) {
+                uint32_t value = 0u;
+                if (path_address > UINT32_MAX - i ||
+                    !guest_ram_range(machine, path_address + i, 1u, false) ||
+                    !ddvm_bus_read(&machine->cpu.bus, path_address + i, 1u,
+                                   DDVM_ACCESS_READ, &value)) break;
+                path[i] = (char)value;
+                if (path[i] == '\0') { terminated = true; break; }
+            }
+            if (terminated && ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_READ)) {
+                uint32_t fields[5] = {0u,0u,0u,0u,0u};
+                bool stat_ok = false;
+                if (ddvm_ramfs_path(path)) stat_ok = ddvm_ramfs_stat(&machine->ramfs, path, fields);
+                else {
+                    uint32_t inode_number; ddvm_ext2_inode inode;
+                    if (ddvm_ext2_lookup(&machine->ext2_fs, path, &inode_number) &&
+                        ddvm_ext2_read_inode(&machine->ext2_fs, inode_number, &inode)) {
+                        fields[0]=inode_number; fields[1]=inode.mode; fields[2]=inode.size;
+                        fields[3]=inode.links_count; fields[4]=inode.blocks_512; stat_ok=true;
+                    }
+                }
+                if (stat_ok) {
+                    bool copied = true;
+                    for (uint32_t field = 0; field < 5u && copied; ++field)
+                        for (uint32_t byte = 0; byte < 4u; ++byte)
+                            if (!ddvm_bus_write(&machine->cpu.bus,
+                                destination + field * 4u + byte, 1u,
+                                (fields[field] >> (byte * 8u)) & 0xffu)) {
+                                copied = false; break;
+                            }
+                    if (copied) result = 20u;
+                }
+            }
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+        /* Runtime USB block writes are categorically disabled. */
+    } else if (number == DDVM_GUEST_SYSCALL_BLOCK_READ) {
+        const uint32_t first_sector = machine->cpu.r[0];
+        const uint32_t address = machine->cpu.r[1];
+        const uint32_t sectors = machine->cpu.r[2];
+        uint8_t buffer[DDVM_GUEST_BLOCK_MAX_SECTORS * DDVM_BLOCK_SECTOR_SIZE];
+        if (machine->block_device.initialized && sectors != 0u &&
+            sectors <= DDVM_GUEST_BLOCK_MAX_SECTORS) {
+            const uint32_t length = sectors * DDVM_BLOCK_SECTOR_SIZE;
+            const bool guest_write = number == DDVM_GUEST_SYSCALL_BLOCK_READ;
+            if (guest_ram_range(machine, address, length, guest_write)) {
+                bool transferred = true;
+                if (number == DDVM_GUEST_SYSCALL_BLOCK_WRITE) {
+                    for (uint32_t i = 0; i < length; ++i) {
+                        uint32_t value = 0u;
+                        if (!ddvm_bus_read(&machine->cpu.bus, address + i, 1u,
+                                           DDVM_ACCESS_READ, &value)) {
+                            transferred = false;
+                            break;
+                        }
+                        buffer[i] = (uint8_t)value;
+                    }
+                    if (transferred)
+                        transferred = ddvm_block_write(&machine->block_device,
+                                                        first_sector, sectors, buffer);
+                } else {
+                    transferred = ddvm_block_read(&machine->block_device,
+                                                   first_sector, sectors, buffer);
+                    if (transferred) {
+                        for (uint32_t i = 0; i < length; ++i) {
+                            if (!ddvm_bus_write(&machine->cpu.bus, address + i,
+                                                1u, buffer[i])) {
+                                transferred = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (transferred) result = length;
+            }
+        }
+
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_WRITE) {
+        char path[256]; uint8_t buffer[DDVM_GUEST_IO_MAX];
+        size_t written = 0u; uint32_t inode_number = 0u;
+        const uint32_t length = machine->cpu.r[3];
+        if (length <= sizeof(buffer) &&
+            guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_MODIFY_FILE) &&
+            guest_copy_bytes(machine, machine->cpu.r[2], buffer, length) &&
+            ddvm_ramfs_write(&machine->ramfs, path, machine->cpu.r[1],
+                             buffer, length, &written) && written == length)
+            result = (uint32_t)written;
+        (void)inode_number;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_CREATE) {
+        char path[256], parent[256], name[256]; uint32_t inode_number = 0u;
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_CREATE_FILE) &&
+            ddvm_ramfs_create(&machine->ramfs, path, false, &inode_number))
+            result = inode_number;
+        (void)parent; (void)name;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_RENAME) {
+        char old_path[256], new_path[256];
+        if (guest_copy_string(machine, machine->cpu.r[0], old_path, sizeof(old_path)) &&
+            guest_copy_string(machine, machine->cpu.r[1], new_path, sizeof(new_path)) &&
+            ddvm_ramfs_path(old_path) && ddvm_ramfs_path(new_path) &&
+            ddvm_fs_policy_can_rename(old_path, new_path) &&
+            ddvm_ramfs_rename(&machine->ramfs, old_path, new_path))
+            result = 0u;
+    } else if (number == DDVM_GUEST_SYSCALL_FILE_DELETE) {
+        char path[256];
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_DELETE) &&
+            ddvm_ramfs_delete(&machine->ramfs, path))
+            result = 0u;
+    } else if (number == DDVM_GUEST_SYSCALL_DIR_CREATE) {
+        char path[256]; uint32_t inode_number = 0u;
+        if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
+            ddvm_ramfs_path(path) &&
+            ddvm_fs_policy_allows(path, DDVM_FS_ACCESS_CREATE_DIRECTORY) &&
+            ddvm_ramfs_create(&machine->ramfs, path, true, &inode_number))
+            result = inode_number;
+    } else {
+        machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return true;
+    }
+    machine->cpu.r[0] = result;
+    if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+        machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+        machine->running = false;
+        machine->cpu.halted = true;
+        return false;
+    }
+    return true;
+}
+
+bool ddvm_machine_step(ddvm_machine *machine) {
+    if (!machine || !machine->initialized || !machine->running)
+        return false;
+
+    sync_irq(machine);
+    const uint32_t old_mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
+    const uint32_t old_pc = machine->cpu.r[15];
+    const bool stepped = ddvm_arm32_step(&machine->cpu);
+    if (!stepped) {
+        machine->running = false;
+        return false;
+    }
+    capture_exception(machine, old_mode, old_pc);
+    if (machine->last_exception_address == old_pc &&
+        machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC) {
+        if (!guest_syscall(machine, old_pc)) {
+            machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            machine->running = false;
+            machine->cpu.halted = true;
+        }
+    } else if (machine->last_exception_address == old_pc &&
+               (machine->last_exception == DDVM_MACHINE_EXCEPTION_UNDEFINED ||
+                machine->last_exception == DDVM_MACHINE_EXCEPTION_PREFETCH_ABORT ||
+                machine->last_exception == DDVM_MACHINE_EXCEPTION_DATA_ABORT)) {
+        machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+        machine->running = false;
+        machine->cpu.halted = true;
+    }
+    if (!machine->running) ddvm_ramfs_init(&machine->ramfs);
+    return true;
+}
+
+ddvm_stop_reason ddvm_machine_run(ddvm_machine *machine, uint64_t instruction_limit) {
+    if (!machine || !machine->initialized || !machine->running || instruction_limit == 0u)
+        return DDVM_STOP_REQUESTED;
+    uint64_t steps = 0u;
+    while (machine->running && steps < instruction_limit) {
+        if (!ddvm_machine_step(machine)) {
+            if (machine->stop_reason == DDVM_STOP_NONE) machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            break;
+        }
+        ++steps;
+    }
+    if (machine->running) {
+        machine->running = false;
+        machine->cpu.halted = true;
+        machine->stop_reason = DDVM_STOP_INSTRUCTION_LIMIT;
+    }
+    if (!machine->running) ddvm_ramfs_init(&machine->ramfs);
+    return machine->stop_reason;
+}
+
+void ddvm_machine_tick(ddvm_machine *machine, uint32_t ticks) {
+    if (!machine || !machine->initialized)
+        return;
+
+    ddvm_timer_tick(&machine->timer, ticks);
+    sync_irq(machine);
+}
+
+bool ddvm_machine_uart_receive(ddvm_machine *machine, uint8_t value) {
+    if (!machine || !machine->initialized)
+        return false;
+
+    const bool accepted = ddvm_uart_receive(&machine->uart, value);
+    sync_irq(machine);
+    return accepted;
+}

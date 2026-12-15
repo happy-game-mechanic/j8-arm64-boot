@@ -1,0 +1,106 @@
+name: DroidDiag Android APK
+
+on:
+  push:
+    branches:
+      - feature/ddvm-arm32-core
+    paths:
+      - "android/**"
+      - "ddvm/**"
+      - "src/**"
+      - "linker32-raw.ld"
+      - ".github/workflows/android-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  android-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact triggering commit archive
+        env:
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api_sha="$(curl --fail --silent --show-error \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GH_REPOSITORY}/commits/${GH_SHA}" | jq -r '.sha')"
+          test "${api_sha}" = "${GH_SHA}"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GH_REPOSITORY}/tarball/${GH_SHA}" \
+            --output "${RUNNER_TEMP}/droiddiag-source.tar.gz"
+          tar -xzf "${RUNNER_TEMP}/droiddiag-source.tar.gz" \
+            --strip-components=1 --directory "${GITHUB_WORKSPACE}"
+          test -f android/settings.gradle.kts
+          grep -F 'putLinuxPartition(0, 2048L' \
+            android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+          grep -F 'putLinuxPartition(1, 2048L +' \
+            android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+          grep -F 'config.root_partition_index = 1u' \
+            android/app/src/main/cpp/native-lib.cpp
+          grep -F 'putU16LE(superblock, 56, 0xEF53)' \
+            android/app/src/main/java/org/droiddiag/app/UsbMassStorageTransport.kt
+      - name: Verify triggering commit identity
+        run: |
+          set -euo pipefail
+          printf 'Building GitHub commit: %s\n' "$GITHUB_SHA"
+      - name: Install ARM32 guest test toolchain
+        run: |
+          sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-"
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf e2fsprogs
+      - name: Run DDVM guest and filesystem integration tests
+        run: make -C ddvm clean guest-test real-ext2-test
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install pinned Android components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Build debug APK with DDVM ARM32 native engine and payloads
+        run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Verify APK contains both boot payloads and ARM32 native library
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+          required = {
+              "assets/DroidDiag.bin": 12 * 4096,
+              "assets/kernel.elf": 12 * 4096,
+          }
+          with zipfile.ZipFile(apk) as archive:
+              names = set(archive.namelist())
+              for name, maximum_size in required.items():
+                  if name not in names:
+                      raise SystemExit(f"Missing APK asset: {name}")
+                  size = archive.getinfo(name).file_size
+                  if size <= 0 or size > maximum_size:
+                      raise SystemExit(f"Invalid payload size for {name}: {size}")
+                  print(f"Verified {name}: {size} bytes")
+              if "lib/armeabi-v7a/libdroiddiag_native.so" not in names:
+                  raise SystemExit("Missing ARM32 native library")
+          PY
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: droiddiag-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -40,12 +40,13 @@ static void dir_entry(uint8_t*p,uint32_t ino,uint16_t rec,uint8_t nl,uint8_t typ
 }
 static void make_ext2_fixture(uint8_t*d){
  const uint32_t bs=1024u;uint8_t*s=d+1024u,*g=d+2048u;
- const char file[]="DDVM ext2 file read: PASS\n";memset(d,0,64u*512u);
- put32(s,16u);put32(s+4u,32u);put32(s+12u,23u);put32(s+16u,6u);put32(s+20u,1u);
+ const char file[]="DDVM ext2 file read: PASS\n";
+ const char script[]="# diagnostic script\nGREETING=Hello\nNAME=World\necho \"$GREETING $NAME\"\necho 'literal $NAME'\npwd\nreturn\necho after-return\n";memset(d,0,64u*512u);
+ put32(s,16u);put32(s+4u,32u);put32(s+12u,21u);put32(s+16u,6u);put32(s+20u,1u);
  put32(s+24u,0u);put32(s+28u,0u);put32(s+32u,31u);put32(s+36u,31u);put32(s+40u,16u);put16(s+56u,0xef53u);put16(s+58u,1u);put16(s+60u,1u);
  put32(s+76u,1u);put32(s+84u,11u);put16(s+88u,128u);put32(s+96u,2u);
- put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,23u);put16(g+14u,6u);put16(g+16u,2u);
- for(uint32_t block=3u;block<=8u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
+ put32(g,3u);put32(g+4u,4u);put32(g+8u,5u);put16(g+12u,21u);put16(g+14u,6u);put16(g+16u,2u);
+ for(uint32_t block=3u;block<=10u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t block=1u;block<=2u;block++){uint32_t bit=block-1u;d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t ino=1u;ino<=10u;ino++){uint32_t bit=ino-1u;d[4u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));}
  for(uint32_t bit=31u;bit<bs*8u;bit++)d[3u*bs+bit/8u]|=(uint8_t)(1u<<(bit%8u));
@@ -54,10 +55,17 @@ static void make_ext2_fixture(uint8_t*d){
  put16(d+5u*bs+128u+26u,3u);
  inode_set(d,4u,0100644u,(uint32_t)(sizeof(file)-1u),8u,bs);
  dir_entry(d+6u*bs,2u,12u,1u,2u,".");dir_entry(d+6u*bs+12u,2u,12u,2u,2u,"..");
- dir_entry(d+6u*bs+24u,3u,(uint16_t)(bs-24u),4u,2u,"docs");
+ dir_entry(d+6u*bs+24u,3u,12u,4u,2u,"docs");
+ dir_entry(d+6u*bs+36u,5u,(uint16_t)(bs-36u),6u,2u,"script");
  dir_entry(d+7u*bs,3u,12u,1u,2u,".");dir_entry(d+7u*bs+12u,2u,12u,2u,2u,"..");
  dir_entry(d+7u*bs+24u,4u,(uint16_t)(bs-24u),9u,1u,"hello.txt");
+ inode_set(d,5u,0040755u,bs,9u,bs);
+ inode_set(d,6u,0100755u,(uint32_t)(sizeof(script)-1u),10u,bs);
+ dir_entry(d+9u*bs,5u,12u,1u,2u,".");
+ dir_entry(d+9u*bs+12u,2u,12u,2u,2u,"..");
+ dir_entry(d+9u*bs+24u,6u,(uint16_t)(bs-24u),13u,1u,"diagnostic.sh");
  memcpy(d+8u*bs,file,sizeof(file)-1u);
+ memcpy(d+10u*bs,script,sizeof(script)-1u);
 }
 int main(int argc,char**argv){
  assert(argc==2);size_t elf_size=0u;uint8_t*elf=read_file(argv[1],&elf_size);assert(elf);
@@ -72,7 +80,7 @@ int main(int argc,char**argv){
  assert(m.reset_entry==((uint32_t)elf[24]|((uint32_t)elf[25]<<8)|
                          ((uint32_t)elf[26]<<16)|((uint32_t)elf[27]<<24)));
  assert(ddvm_machine_start(&m)&&m.cpu.r[13]==0x11000u);
- const char first[]="help\nversion\nexec\nexec ../docs/hello\nexec bad.name\nexec missing extra\nexec missing\npwd\nls /\ncd docs\npwd\nls\nstat hello.txt\nfile hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /tmp\npwd\nmkdir /tmp/logs\nfile /tmp/logs\nls /tmp\ncd /\nmkdir /docs/newdir\nfile /docs/newdir\nls /docs\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\nexit\n";
+ const char first[]="help\nversion\nbash diagnostic\npwd\nbash ../bad\nbash missing\nexec\nexec ../docs/hello\nexec bad.name\nexec missing extra\nexec missing\npwd\nls /\ncd docs\npwd\nls\nstat hello.txt\nfile hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /tmp\npwd\nmkdir /tmp/logs\nfile /tmp/logs\nls /tmp\ncd /\nmkdir /docs/newdir\nfile /docs/newdir\nls /docs\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
  assert(ddvm_machine_start(&m));const char second[]="touch /tmp/v4.tmp\nwrite /tmp/v4.tmp 0 V4\ncat /tmp/v4.tmp\nmv /tmp/v4.tmp /tmp/v4-renamed.tmp\nstat /tmp/v4-renamed.tmp\nrm /tmp/v4-renamed.tmp\ntouch /docs/v4.tmp\nwrite /docs/hello.txt 0 PERS\nrm /docs/hello.txt\nmkdir /docs/newdir\nexit\n";
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
@@ -87,6 +95,12 @@ int main(int argc,char**argv){
  assert(strstr(output.bytes,"File metadata: PASS\n"));
  assert(strstr(output.bytes,"File metadata: FAIL\n"));
  assert(strstr(output.bytes,"DroidDiag guest 0.1 (ARM32)\n"));
+ assert(strstr(output.bytes,"Script started.\n"));
+ assert(strstr(output.bytes,"Script returned.\n"));
+ assert(strstr(output.bytes,"Hello World\n"));
+ assert(strstr(output.bytes,"literal $NAME\n"));
+ assert(!strstr(output.bytes,"after-return"));
+ assert(strstr(output.bytes,"Script load failed: use /script/name.sh (maximum 4096 bytes).\n"));
  assert(strstr(output.bytes,"Usage: exec program\n"));
  assert(strstr(output.bytes,"Invalid program name. Use: exec program\n"));
  assert(strstr(output.bytes,"Execution failed: program not found or invalid.\n"));

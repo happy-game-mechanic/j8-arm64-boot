@@ -268,7 +268,8 @@ internal class UsbMassStorageTransport private constructor(
             val inodeBitmap = ByteArray(blockSize)
             inodeBitmap.fill(0xFF.toByte(), inodesPerGroup / 8, inodeBitmap.size)
             if (group == 0) {
-                for (bit in 0 until 10)
+                // Inodes 1-10 are reserved; preset directories occupy 11-25.
+                for (bit in 0 until (10 + presetDirectories.size))
                     inodeBitmap[bit / 8] = (inodeBitmap[bit / 8].toInt() or (1 shl (bit % 8))).toByte()
             }
 
@@ -369,15 +370,18 @@ internal class UsbMassStorageTransport private constructor(
             readU32LE(verifyDescriptor, 8) != firstGroup.inodeTable ||
             (verifyBlockBitmap[(firstGroup.rootBlock - firstGroup.start).toInt() / 8].toInt() and
                 (1 shl ((firstGroup.rootBlock - firstGroup.start).toInt() % 8))) == 0 ||
-            (verifyInodeBitmap[0].toInt() and 0x02) == 0 ||
-            verifyInodeTable[rootInodeOffset] != 0x6D.toByte() ||
-            verifyInodeTable[rootInodeOffset + 1] != 0x41.toByte() ||
-            (verifyInodeBitmap[1].toInt() and 0xF8) != 0xF8 ||
+            (0 until (10 + presetDirectories.size)).any { inodeBit ->
+                (verifyInodeBitmap[inodeBit / 8].toInt() and (1 shl (inodeBit % 8))) == 0
+            } ||
+            readU16LE(verifyInodeTable, rootInodeOffset) != 0x416D ||
             presetDirectories.indices.any { index ->
-                val offset = (11 + index - 1) * inodeSize
-                verifyAllInodes[offset] != 0x6D.toByte() ||
-                    verifyAllInodes[offset + 1] != 0x41.toByte() ||
-                    readU32LE(verifyAllInodes, offset + 40) != firstGroup.rootBlock + 1L + index
+                val inodeNumber = 11 + index
+                val offset = (inodeNumber - 1) * inodeSize
+                val blockNumber = firstGroup.rootBlock + 1L + index
+                val blockBit = (blockNumber - firstGroup.start).toInt()
+                readU16LE(verifyAllInodes, offset) != 0x416D ||
+                    readU32LE(verifyAllInodes, offset + 40) != blockNumber ||
+                    (verifyBlockBitmap[blockBit / 8].toInt() and (1 shl (blockBit % 8))) == 0
             } ||
             readU32LE(verifyInodeTable, rootInodeOffset + 40) != firstGroup.rootBlock ||
             verifyRootDirectory[8] != '.'.code.toByte() ||
@@ -507,6 +511,10 @@ internal class UsbMassStorageTransport private constructor(
             ((data[offset + 1].toLong() and 0xff) shl 8) or
             ((data[offset + 2].toLong() and 0xff) shl 16) or
             ((data[offset + 3].toLong() and 0xff) shl 24)
+
+    private fun readU16LE(data: ByteArray, offset: Int): Int =
+        (data[offset].toInt() and 0xff) or
+            ((data[offset + 1].toInt() and 0xff) shl 8)
 
     private fun putU16LE(data: ByteArray, offset: Int, value: Int) {
         data[offset] = value.toByte(); data[offset + 1] = (value ushr 8).toByte()

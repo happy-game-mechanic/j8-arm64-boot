@@ -281,3 +281,50 @@ bool ddvm_gpt_find_linux_partition(const ddvm_block_device *d,
     *count_out = count;
     return true;
 }
+
+
+bool ddvm_mbr_find_linux_partition_index(const ddvm_block_device *d,
+                                        uint32_t linux_index,
+                                        uint32_t *first_out,
+                                        uint32_t *count_out) {
+    uint8_t sector[DDVM_BLOCK_SECTOR_SIZE];
+    uint32_t starts[4] = {0u}, counts[4] = {0u};
+    uint32_t found = 0u, selected_first = 0u, selected_count = 0u;
+    if (!d || !d->initialized || !first_out || !count_out ||
+        d->sector_count < 2u || !ddvm_block_read(d, 0u, 1u, sector) ||
+        sector[510] != 0x55u || sector[511] != 0xaau)
+        return false;
+    for (unsigned i = 0; i < 4u; ++i) {
+        const uint8_t *e = sector + 446u + i * 16u;
+        const uint8_t boot = e[0], type = e[4];
+        const uint32_t first = le32(e + 8u), count = le32(e + 12u);
+        if (boot != 0u && boot != 0x80u) return false;
+        if (type == 0u) {
+            if (first != 0u || count != 0u) return false;
+            continue;
+        }
+        if (count == 0u || first == 0u ||
+            (uint64_t)first + count > d->sector_count ||
+            type == 0xeeu || type == 0x05u || type == 0x0fu || type == 0x85u)
+            return false;
+        starts[i] = first;
+        counts[i] = count;
+        for (unsigned j = 0; j < i; ++j) {
+            if (counts[j] &&
+                (uint64_t)starts[i] < (uint64_t)starts[j] + counts[j] &&
+                (uint64_t)starts[j] < (uint64_t)starts[i] + counts[i])
+                return false;
+        }
+        if (type == DDVM_MBR_PARTITION_LINUX) {
+            if (found == linux_index) {
+                selected_first = first;
+                selected_count = count;
+            }
+            ++found;
+        }
+    }
+    if (linux_index >= found || selected_count == 0u) return false;
+    *first_out = selected_first;
+    *count_out = selected_count;
+    return true;
+}

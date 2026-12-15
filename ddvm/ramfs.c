@@ -1,65 +1,164 @@
 #include "ramfs.h"
 #include <string.h>
-bool ddvm_ramfs_path(const char *p) {
-    return p && p[0]=='/' && p[1]=='t' && p[2]=='m' && (p[3]=='/' || p[3]=='\\0');
+
+bool ddvm_ramfs_path(const char *path) {
+    return path && path[0] == '/' && path[1] == 't' && path[2] == 'm' &&
+           (path[3] == '/' || path[3] == '\0');
 }
-static int lookup(ddvm_ramfs *f,const char *p) {
-    for(unsigned i=0;i<DDVM_RAMFS_ENTRIES;i++) if(f->entries[i].used && strcmp(f->entries[i].path,p)==0)return (int)i;
+
+static int lookup(ddvm_ramfs *fs, const char *path) {
+    for (unsigned i = 0; i < DDVM_RAMFS_ENTRIES; ++i) {
+        if (fs->entries[i].used && strcmp(fs->entries[i].path, path) == 0)
+            return (int)i;
+    }
     return -1;
 }
-static bool parent(ddvm_ramfs *f,const char *p) {
-    char q[DDVM_RAMFS_PATH]; size_t n=strlen(p),s=n;
-    while(s>1 && p[s-1]!='/')--s;
-    if(s<=1)strcpy(q,"/tmp"); else {memcpy(q,p,s-1);q[s-1]='\\0';}
-    int i=lookup(f,q);return i>=0 && (f->entries[i].mode&0170000u)==0040000u;
-}
-void ddvm_ramfs_init(ddvm_ramfs *f) {
-    if(!f)return;memset(f,0,sizeof(*f));strcpy(f->entries[0].path,"/tmp");
-    f->entries[0].mode=0040755u;f->entries[0].links=2;f->entries[0].used=true;f->initialized=true;
-}
-bool ddvm_ramfs_stat(ddvm_ramfs *f,const char *p,uint32_t v[5]) {
-    if(!f||!f->initialized||!ddvm_ramfs_path(p)||!v)return false;
-    int i=lookup(f,p);if(i<0)return false;
-    v[0]=(uint32_t)i+1;v[1]=f->entries[i].mode;v[2]=f->entries[i].size;
-    v[3]=f->entries[i].links;v[4]=(f->entries[i].size+511u)/512u;return true;
-}
-bool ddvm_ramfs_read(ddvm_ramfs *f,const char *p,uint32_t off,void *out,size_t len,size_t *count) {
-    if(count)*count=0;if(!f||!f->initialized||!ddvm_ramfs_path(p)||(!out&&len))return false;
-    int i=lookup(f,p);if(i<0||(f->entries[i].mode&0170000u)!=0100000u)return false;
-    if(off>=f->entries[i].size)return true;size_t n=f->entries[i].size-off;if(n>len)n=len;
-    if(n)memcpy(out,f->entries[i].data+off,n);if(count)*count=n;return true;
-}
-bool ddvm_ramfs_list(ddvm_ramfs *f,const char *p,char *out,size_t cap,size_t *count) {
-    if(count)*count=0;if(!f||!f->initialized||!ddvm_ramfs_path(p)||!out)return false;
-    int d=lookup(f,p);if(d<0||(f->entries[d].mode&0170000u)!=0040000u)return false;
-    size_t plen=strlen(p),used=0;
-    for(unsigned i=0;i<DDVM_RAMFS_ENTRIES;i++)if(f->entries[i].used&&i!=(unsigned)d){
-        const char *q=f->entries[i].path;if(strncmp(q,p,plen)||q[plen]!='/')continue;
-        const char *name=q+plen+1;if(!*name||strchr(name,'/'))continue;
-        size_t n=strlen(name);if(used+n+1>cap)return false;memcpy(out+used,name,n);used+=n;out[used++]='\\n';
+
+static bool parent_exists(ddvm_ramfs *fs, const char *path) {
+    char parent[DDVM_RAMFS_PATH];
+    size_t slash = strlen(path);
+    while (slash > 1 && path[slash - 1] != '/') --slash;
+    if (slash <= 1) {
+        strcpy(parent, "/tmp");
+    } else {
+        memcpy(parent, path, slash - 1);
+        parent[slash - 1] = '\0';
     }
-    if(count)*count=used;return true;
+    const int index = lookup(fs, parent);
+    return index >= 0 &&
+           (fs->entries[index].mode & 0170000u) == 0040000u;
 }
-bool ddvm_ramfs_create(ddvm_ramfs *f,const char *p,bool dir,uint32_t *ino) {
-    if(!f||!f->initialized||!ddvm_ramfs_path(p)||!strcmp(p,"/tmp")||lookup(f,p)>=0||!parent(f,p))return false;
-    int i=-1;for(unsigned j=0;j<DDVM_RAMFS_ENTRIES;j++)if(!f->entries[j].used){i=(int)j;break;}if(i<0)return false;
-    ddvm_ramfs_entry *e=&f->entries[i];memset(e,0,sizeof(*e));strcpy(e->path,p);
-    e->mode=(uint16_t)((dir?0040000u:0100000u)|(dir?0755u:0644u));e->links=dir?2u:1u;e->used=true;
-    if(ino)*ino=(uint32_t)i+1;return true;
+
+void ddvm_ramfs_init(ddvm_ramfs *fs) {
+    if (!fs) return;
+    memset(fs, 0, sizeof(*fs));
+    strcpy(fs->entries[0].path, "/tmp");
+    fs->entries[0].mode = 0040755u;
+    fs->entries[0].links = 2u;
+    fs->entries[0].used = true;
+    fs->initialized = true;
 }
-bool ddvm_ramfs_write(ddvm_ramfs *f,const char *p,uint32_t off,const void *data,size_t len,size_t *count) {
-    if(count)*count=0;if(!f||!f->initialized||!ddvm_ramfs_path(p)||(!data&&len))return false;
-    int i=lookup(f,p);if(i<0||(f->entries[i].mode&0170000u)!=0100000u||off>DDVM_RAMFS_DATA||len>DDVM_RAMFS_DATA-off)return false;
-    if(len)memcpy(f->entries[i].data+off,data,len);if(off+len>f->entries[i].size)f->entries[i].size=(uint32_t)(off+len);
-    if(count)*count=len;return true;
+
+bool ddvm_ramfs_stat(ddvm_ramfs *fs, const char *path, uint32_t fields[5]) {
+    if (!fs || !fs->initialized || !ddvm_ramfs_path(path) || !fields)
+        return false;
+    const int index = lookup(fs, path);
+    if (index < 0) return false;
+    const ddvm_ramfs_entry *entry = &fs->entries[index];
+    fields[0] = (uint32_t)index + 1u;
+    fields[1] = entry->mode;
+    fields[2] = entry->size;
+    fields[3] = entry->links;
+    fields[4] = (entry->size + 511u) / 512u;
+    return true;
 }
-bool ddvm_ramfs_rename(ddvm_ramfs *f,const char *a,const char *b) {
-    if(!f||!ddvm_ramfs_path(a)||!ddvm_ramfs_path(b)||!strcmp(a,"/tmp")||lookup(f,a)<0||lookup(f,b)>=0||!parent(f,b))return false;
-    int i=lookup(f,a);if((f->entries[i].mode&0170000u)==0040000u)return false;strcpy(f->entries[i].path,b);return true;
+
+bool ddvm_ramfs_read(ddvm_ramfs *fs, const char *path, uint32_t offset,
+                     void *out, size_t length, size_t *count) {
+    if (count) *count = 0u;
+    if (!fs || !fs->initialized || !ddvm_ramfs_path(path) ||
+        (!out && length)) return false;
+    const int index = lookup(fs, path);
+    if (index < 0 ||
+        (fs->entries[index].mode & 0170000u) != 0100000u) return false;
+    if (offset >= fs->entries[index].size) return true;
+    size_t amount = fs->entries[index].size - offset;
+    if (amount > length) amount = length;
+    if (amount) memcpy(out, fs->entries[index].data + offset, amount);
+    if (count) *count = amount;
+    return true;
 }
-bool ddvm_ramfs_delete(ddvm_ramfs *f,const char *p) {
-    if(!f||!ddvm_ramfs_path(p)||!strcmp(p,"/tmp"))return false;int i=lookup(f,p);if(i<0)return false;
-    if((f->entries[i].mode&0170000u)==0040000u){size_t n=strlen(p);for(unsigned j=0;j<DDVM_RAMFS_ENTRIES;j++)
-        if(f->entries[j].used&&strncmp(f->entries[j].path,p,n)==0&&f->entries[j].path[n]=='/')return false;}
-    memset(&f->entries[i],0,sizeof(f->entries[i]));return true;
+
+bool ddvm_ramfs_list(ddvm_ramfs *fs, const char *path, char *out,
+                     size_t capacity, size_t *count) {
+    if (count) *count = 0u;
+    if (!fs || !fs->initialized || !ddvm_ramfs_path(path) || !out)
+        return false;
+    const int directory = lookup(fs, path);
+    if (directory < 0 ||
+        (fs->entries[directory].mode & 0170000u) != 0040000u) return false;
+    const size_t prefix = strlen(path);
+    size_t used = 0u;
+    for (unsigned i = 0; i < DDVM_RAMFS_ENTRIES; ++i) {
+        if (!fs->entries[i].used || i == (unsigned)directory) continue;
+        const char *child = fs->entries[i].path;
+        if (strncmp(child, path, prefix) != 0 || child[prefix] != '/')
+            continue;
+        const char *name = child + prefix + 1u;
+        if (!*name || strchr(name, '/')) continue;
+        const size_t length = strlen(name);
+        if (used + length + 1u > capacity) return false;
+        memcpy(out + used, name, length);
+        used += length;
+        out[used++] = '\n';
+    }
+    if (count) *count = used;
+    return true;
+}
+
+bool ddvm_ramfs_create(ddvm_ramfs *fs, const char *path, bool directory,
+                       uint32_t *inode) {
+    if (!fs || !fs->initialized || !ddvm_ramfs_path(path) ||
+        strcmp(path, "/tmp") == 0 || lookup(fs, path) >= 0 ||
+        !parent_exists(fs, path)) return false;
+    int slot = -1;
+    for (unsigned i = 0; i < DDVM_RAMFS_ENTRIES; ++i) {
+        if (!fs->entries[i].used) { slot = (int)i; break; }
+    }
+    if (slot < 0) return false;
+    ddvm_ramfs_entry *entry = &fs->entries[slot];
+    memset(entry, 0, sizeof(*entry));
+    strcpy(entry->path, path);
+    entry->mode = (uint16_t)((directory ? 0040000u : 0100000u) |
+                             (directory ? 0755u : 0644u));
+    entry->links = directory ? 2u : 1u;
+    entry->used = true;
+    if (inode) *inode = (uint32_t)slot + 1u;
+    return true;
+}
+
+bool ddvm_ramfs_write(ddvm_ramfs *fs, const char *path, uint32_t offset,
+                      const void *data, size_t length, size_t *count) {
+    if (count) *count = 0u;
+    if (!fs || !fs->initialized || !ddvm_ramfs_path(path) ||
+        (!data && length)) return false;
+    const int index = lookup(fs, path);
+    if (index < 0 ||
+        (fs->entries[index].mode & 0170000u) != 0100000u ||
+        offset > DDVM_RAMFS_DATA || length > DDVM_RAMFS_DATA - offset)
+        return false;
+    if (length) memcpy(fs->entries[index].data + offset, data, length);
+    if (offset + length > fs->entries[index].size)
+        fs->entries[index].size = (uint32_t)(offset + length);
+    if (count) *count = length;
+    return true;
+}
+
+bool ddvm_ramfs_rename(ddvm_ramfs *fs, const char *old_path,
+                       const char *new_path) {
+    if (!fs || !ddvm_ramfs_path(old_path) || !ddvm_ramfs_path(new_path) ||
+        strcmp(old_path, "/tmp") == 0 || lookup(fs, old_path) < 0 ||
+        lookup(fs, new_path) >= 0 || !parent_exists(fs, new_path))
+        return false;
+    const int index = lookup(fs, old_path);
+    if ((fs->entries[index].mode & 0170000u) == 0040000u) return false;
+    strcpy(fs->entries[index].path, new_path);
+    return true;
+}
+
+bool ddvm_ramfs_delete(ddvm_ramfs *fs, const char *path) {
+    if (!fs || !ddvm_ramfs_path(path) || strcmp(path, "/tmp") == 0)
+        return false;
+    const int index = lookup(fs, path);
+    if (index < 0) return false;
+    if ((fs->entries[index].mode & 0170000u) == 0040000u) {
+        const size_t length = strlen(path);
+        for (unsigned i = 0; i < DDVM_RAMFS_ENTRIES; ++i) {
+            if (fs->entries[i].used &&
+                strncmp(fs->entries[i].path, path, length) == 0 &&
+                fs->entries[i].path[length] == '/') return false;
+        }
+    }
+    memset(&fs->entries[index], 0, sizeof(fs->entries[index]));
+    return true;
 }

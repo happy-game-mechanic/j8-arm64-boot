@@ -95,19 +95,33 @@ internal class UsbMassStorageTransport private constructor(
             blockSize.toInt(), lastLba + 1L).also { inspectedInfo = it }
     }
 
-    /** Creates one MBR Linux partition containing a clean ext2 filesystem. No bootloader is installed. */
+    /** Creates a 128 MiB boot ext2 partition and a second full-capacity guest-root ext2 partition. */
     fun formatExt2(info: DeviceInfo) {
         ensureOpen()
-        if (info.blockSize != 512 || info.blockCount < 2048L + 8192L)
-            throw IOException("USB is too small for the DDVM ext2 layout (minimum about 5 MiB)")
-        if (info.blockCount > 0xffffffffL)
-            throw IOException("USB exceeds the supported MBR 2 TiB address range")
+        if (info.blockSize != 512 || info.blockCount > 0xffffffffL)
+            throw IOException("USB capacity is outside the supported 512-byte MBR range")
+        val partition1Start = 2048L
+        val partition1Sectors = 128L * 1024L * 1024L / 512L
+        val partition2Start = partition1Start + partition1Sectors
+        val partition2Sectors = info.blockCount - partition2Start
+        if (partition2Sectors < 8192L || partition2Sectors > 0xffffffffL)
+            throw IOException("USB is too small for the 128 MiB boot partition and guest root partition")
 
-        val partitionStart = 2048L
-        val partitionSectors = info.blockCount - partitionStart
-        if (partitionSectors <= 0 || partitionSectors > 0xffffffffL)
-            throw IOException("USB capacity cannot be represented by the selected MBR layout")
+        // Preflight both ext2 layouts completely before the first destructive USB write.
+        formatExt2Partition(info, partition1Start, partition1Sectors, false, false)
+        formatExt2Partition(info, partition2Start, partition2Sectors, true, false)
+        formatExt2Partition(info, partition1Start, partition1Sectors, false, true)
+        formatExt2Partition(info, partition2Start, partition2Sectors, true, true)
+    }
 
+    private fun formatExt2Partition(
+        info: DeviceInfo,
+        partitionStart: Long,
+        partitionSectors: Long,
+        includeGuestDirectories: Boolean,
+        writeEnabled: Boolean
+    ) {
+        ensureOpen()
         // ext2 uses 4 KiB blocks, 32,768 blocks per group, and 128-byte inodes.
         // These conservative features match DDVM's ext2 reader: FILETYPE + SPARSE_SUPER only.
         val blockSize = 4096
@@ -152,7 +166,7 @@ internal class UsbMassStorageTransport private constructor(
             return false
         }
 
-        val presetDirectories = listOf("doc", "log", "conf", "resources", "sourcecode", "sourcecode/API", "script", "device", "dynamic", "host", "network", "www", "www/web", "www/cgi", "www/mail")
+        val presetDirectories = if (includeGuestDirectories) listOf("doc", "log", "conf", "resources", "sourcecode", "sourcecode/API", "script", "debug", "device", "dynamic", "host", "network", "www", "www/web", "www/cgi", "www/mail") else emptyList()
         val directoryParents = presetDirectories.associateWith { path ->
             val slash = path.lastIndexOf('/')
             if (slash < 0) "" else path.substring(0, slash)
@@ -232,21 +246,27 @@ internal class UsbMassStorageTransport private constructor(
         }
 
         val mbr = ByteArray(512)
-        val partitionEntry = 446
-        mbr[partitionEntry] = 0
-        mbr[partitionEntry + 1] = 0xFE.toByte()
-        mbr[partitionEntry + 2] = 0xFF.toByte()
-        mbr[partitionEntry + 3] = 0xFF.toByte()
-        mbr[partitionEntry + 4] = 0x83.toByte() // Linux partition
-        mbr[partitionEntry + 5] = 0xFE.toByte()
-        mbr[partitionEntry + 6] = 0xFF.toByte()
-        mbr[partitionEntry + 7] = 0xFF.toByte()
-        putU32LE(mbr, partitionEntry + 8, partitionStart)
-        putU32LE(mbr, partitionEntry + 12, partitionSectors)
+        fun putLinuxPartition(index: Int, start: Long, sectors: Long) {
+            val entry = 446 + index * 16
+            mbr[entry] = 0
+            mbr[entry + 1] = 0xFE.toByte()
+            mbr[entry + 2] = 0xFF.toByte()
+            mbr[entry + 3] = 0xFF.toByte()
+            mbr[entry + 4] = 0x83.toByte()
+            mbr[entry + 5] = 0xFE.toByte()
+            mbr[entry + 6] = 0xFF.toByte()
+            mbr[entry + 7] = 0xFF.toByte()
+            putU32LE(mbr, entry + 8, start)
+            putU32LE(mbr, entry + 12, sectors)
+        }
+        putLinuxPartition(0, 2048L, 128L * 1024L * 1024L / 512L)
+        putLinuxPartition(1, 2048L + 128L * 1024L * 1024L / 512L,
+            info.blockCount - (2048L + 128L * 1024L * 1024L / 512L))
         // 0x55AA is the MBR partition-table signature, not a filesystem boot sector.
         mbr[510] = 0x55.toByte()
         mbr[511] = 0xAA.toByte()
 
+        if (!writeEnabled) return
         writeSectors(0, 1, mbr)
         val primaryBlock = ByteArray(blockSize)
         makeSuperblock(0).copyInto(primaryBlock, 1024)
@@ -361,8 +381,12 @@ internal class UsbMassStorageTransport private constructor(
         val verifyAllInodes = readSectors(partitionStart + firstGroup.inodeTable * sectorsPerBlock,
             ((inodesPerGroup * inodeSize + blockSize - 1) / blockSize) * sectorsPerBlock)
         val rootInodeOffset = inodeSize
+        val expectedPartition2Start = 2048L + 128L * 1024L * 1024L / 512L
         if (verifyMbr[510] != 0x55.toByte() || verifyMbr[511] != 0xAA.toByte() ||
             (verifyMbr[450].toInt() and 0xff) != 0x83 ||
+            (verifyMbr[466].toInt() and 0xff) != 0x83 ||
+            readU32LE(verifyMbr, 454) != 2048L ||
+            readU32LE(verifyMbr, 470) != expectedPartition2Start ||
             verifySuper[56] != 0x53.toByte() || verifySuper[57] != 0xEF.toByte() ||
             verifySuper[96] != 0x02.toByte() || verifySuper[100] != 0x01.toByte() ||
             readU32LE(verifyDescriptor, 0) != firstGroup.blockBitmap ||

@@ -400,6 +400,7 @@ void _start(void) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor), *offset_text=next_word(&cursor);
             uint32_t offset=0u; char target[256]; cursor=skip_spaces(cursor);
+            restore_spaces(cursor);
             const uint32_t count=length_of(cursor);
             if(path && offset_text && count>0u &&
                parse_u32(offset_text,&offset) &&

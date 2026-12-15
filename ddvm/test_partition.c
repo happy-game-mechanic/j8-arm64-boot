@@ -223,6 +223,16 @@ int main(void) {
     assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
     put32(disk+446u+12u,20u); mbr_entry(disk,2,DDVM_MBR_PARTITION_LINUX,100u,10u);
     assert(!ddvm_mbr_find_linux_partition(&d,&first,&count));
+    memset(disk,0,sizeof(disk)); disk[510]=0x55u; disk[511]=0xaau;
+    mbr_entry(disk,0,DDVM_MBR_PARTITION_LINUX,2048u,262144u);
+    mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,264192u,100000u);
+    assert(ddvm_mbr_find_linux_partition_index(&d,0u,&first,&count));
+    assert(first==2048u&&count==262144u);
+    assert(ddvm_mbr_find_linux_partition_index(&d,1u,&first,&count));
+    assert(first==264192u&&count==100000u);
+    assert(!ddvm_mbr_find_linux_partition_index(&d,2u,&first,&count));
+    mbr_entry(disk,1,DDVM_MBR_PARTITION_LINUX,200000u,100000u);
+    assert(!ddvm_mbr_find_linux_partition_index(&d,1u,&first,&count));
     make_gpt(disk);
     assert(ddvm_gpt_find_linux_partition(&d,&first,&count)); assert(first==40u&&count==40u);
     gpt_protective_mbr_tests(&d,disk,&first,&count);

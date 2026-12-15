@@ -51,7 +51,7 @@ real-ext2-test: test_ext2_image
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
 guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h fs_policy.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c guest_runner.c -o $@
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c guest_runner.c -o $@
 
 $(RAW_BUILD):
 	mkdir -p $(RAW_BUILD)

@@ -21,6 +21,53 @@ static uint32_t get32(const uint8_t *m, unsigned a) {
            ((uint32_t)m[a + 2] << 16) | ((uint32_t)m[a + 3] << 24);
 }
 
+static void test_long_multiply_instructions(void) {
+    uint8_t memory[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* UMULL r2,r3,r4,r0: 0xcccccccd * 1234. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0832490u);
+    cpu.r[4] = 0xcccccccdu;
+    cpu.r[0] = 1234u;
+    assert(ddvm_arm32_step(&cpu));
+    {
+        const uint64_t expected = UINT64_C(0xcccccccd) * 1234u;
+        assert(cpu.r[2] == (uint32_t)expected);
+        assert(cpu.r[3] == (uint32_t)(expected >> 32));
+    }
+
+    /* UMLAL r2,r3,r4,r0 accumulates into the destination pair. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0a32490u);
+    cpu.r[4] = 7u; cpu.r[0] = 9u;
+    cpu.r[2] = 5u; cpu.r[3] = 1u;
+    assert(ddvm_arm32_step(&cpu));
+    assert((((uint64_t)cpu.r[3] << 32) | cpu.r[2]) ==
+           (UINT64_C(1) << 32) + 68u);
+
+    /* SMULL r2,r3,r4,r0 handles signed operands. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0c32490u);
+    cpu.r[4] = (uint32_t)-7;
+    cpu.r[0] = 9u;
+    assert(ddvm_arm32_step(&cpu));
+    assert((((uint64_t)cpu.r[3] << 32) | cpu.r[2]) ==
+           (uint64_t)(int64_t)-63);
+
+    /* SMLAL updates N/Z from the complete 64-bit result. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0e32490u);
+    cpu.r[4] = 0u; cpu.r[0] = 0u;
+    cpu.r[2] = 0u; cpu.r[3] = 0u;
+    cpu.cpsr |= DDVM_ARM32_C | DDVM_ARM32_V;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_Z) != 0u);
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           (DDVM_ARM32_C | DDVM_ARM32_V));
+}
+
 static void test_block_addressing(void) {
     static const struct {
         unsigned pre;
@@ -1160,6 +1207,7 @@ int main(void) {
     assert(get32(memory, 1200) == 6 && get32(memory, 1204) == 7);
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
+    test_long_multiply_instructions();
     test_count_leading_zeros();
     test_halfword_and_signed_load_store();
     test_branch_exchange();

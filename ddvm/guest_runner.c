@@ -72,9 +72,9 @@ int main(int argc,char**argv){
  assert(m.reset_entry==((uint32_t)elf[24]|((uint32_t)elf[25]<<8)|
                          ((uint32_t)elf[26]<<16)|((uint32_t)elf[27]<<24)));
  assert(ddvm_machine_start(&m)&&m.cpu.r[13]==0x11000u);
- const char first[]="help\nversion\npwd\ncd docs\npwd\nls\nstat hello.txt\nfile hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\nmkdir /docs/newdir\nfile /docs/newdir\nls /docs\ncd ..\npwd\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\nexit\n";
+ const char first[]="help\nversion\npwd\nls /\ncd docs\npwd\nls\nstat hello.txt\nfile hello.txt\ncat hello.txt\ncat /docs/hello.txt\ncat .\ncd ..\npwd\ncd /tmp\npwd\nmkdir /tmp/logs\nfile /tmp/logs\nls /tmp\ncd /\nmkdir /docs/newdir\nfile /docs/newdir\nls /docs\ncd /missing\npwd\ncat /missing\nls /docs\nls /docs/hello.txt\nstat /docs\nstat /missing\nexit\n";
  size_t first_count=run_guest_commands(&m,first,700000u);assert(first_count==sizeof(first)-1u);
- assert(ddvm_machine_start(&m));const char second[]="touch /docs/v4.tmp\ntouch /docs/hello.txt\nwrite /docs/hello.txt 0 V4\ncat /docs/hello.txt\nwrite /docs/hello.txt 0 DDVM\nwrite /docs/hello.txt 0 PERS\nwrite /docs/hello.txt 999 OUT\nwrite /docs/hello.txt 4294967296 OUT\nmv /docs/v4.tmp /docs/v4-renamed.tmp\nstat /docs/v4-renamed.tmp\nrm /docs/v4-renamed.tmp\nrm /docs/newdir\nexit\n";
+ assert(ddvm_machine_start(&m));const char second[]="touch /tmp/v4.tmp\nwrite /tmp/v4.tmp 0 V4\ncat /tmp/v4.tmp\nmv /tmp/v4.tmp /tmp/v4-renamed.tmp\nstat /tmp/v4-renamed.tmp\nrm /tmp/v4-renamed.tmp\ntouch /docs/v4.tmp\nwrite /docs/hello.txt 0 PERS\nrm /docs/hello.txt\nmkdir /docs/newdir\nexit\n";
  size_t second_count=run_guest_commands(&m,second,200000u);assert(second_count==sizeof(second)-1u);
  assert(output.fd==1u&&output.length<sizeof(output.bytes));output.bytes[output.length]='\0';
  assert(strstr(output.bytes,"DroidDiag DDVM console\n"));
@@ -101,7 +101,7 @@ int main(int argc,char**argv){
  assert(strstr(output.bytes,"Removed.\n"));
  assert(!strstr(output.bytes,"Guest filesystem syscalls: FAIL\n"));
  assert(!strstr(output.bytes,"Directory creation: FAIL\n"));
- printf("DDVM ARM32 guest working-directory navigation and block persistence: PASS (%zu + %zu input bytes)\n",first_count,second_count);
+ printf("DDVM ARM32 guest navigation, volatile /tmp and persistent USB read-only behavior: PASS (%zu + %zu input bytes)\n",first_count,second_count);
  output.length=0u;output.fd=0u;memset(output.bytes,0,sizeof(output.bytes));
  ddvm_machine rebooted;assert(ddvm_machine_init(&rebooted,&cfg,0x1000u));
  assert(rebooted.filesystem_mounted);ddvm_machine_stop(&rebooted);

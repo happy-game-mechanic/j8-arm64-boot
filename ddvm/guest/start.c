@@ -151,7 +151,8 @@ static int script_load(const char *name) {
     for (uint32_t i=0u;name[i];++i) path[used++]=name[i];
     for (uint32_t i=0u;i<sizeof(suffix);++i) path[used++]=suffix[i];
     if (ddvm_file_stat(path,metadata)!=20 ||
-        (metadata[1]&0170000u)!=0100000u || metadata[2]>DDVM_SCRIPT_MAX) return 0;
+        (metadata[1]&0170000u)!=0100000u || (metadata[1]&0111u)==0u ||
+        metadata[2]>DDVM_SCRIPT_MAX) return 0;
     script_size=metadata[2]; script_position=0u;
     if (script_size && ddvm_file_read(path,script_text,0u,script_size)!=(int32_t)script_size)
         return 0;
@@ -349,6 +350,7 @@ void _start(void) {
             char *cursor=argument?argument:(char *)"";
             char *path=next_word(&cursor), *offset_text=next_word(&cursor);
             uint32_t offset=0u; char target[256]; cursor=skip_spaces(cursor);
+            restore_spaces(cursor);
             const uint32_t count=length_of(cursor);
             if(path && offset_text && count>0u &&
                parse_u32(offset_text,&offset) &&
@@ -416,7 +418,9 @@ static int script_assign(char *line) {
     char *value=line+name_length+1u; restore_spaces(value);
     uint32_t slot=DDVM_SCRIPT_VARIABLES;
     for(uint32_t i=0u;i<DDVM_SCRIPT_VARIABLES;++i) {
-        if (equal(script_vars[i].name,line) || !script_vars[i].name[0]) { slot=i; break; }
+        if ((!script_vars[i].name[0]) ||
+            (length_of(script_vars[i].name)==name_length &&
+             __builtin_memcmp(script_vars[i].name,line,name_length)==0)) { slot=i; break; }
     }
     if(slot==DDVM_SCRIPT_VARIABLES || length_of(value)>=sizeof(script_vars[slot].value)) return -1;
     for(uint32_t i=0u;i<name_length;++i)script_vars[slot].name[i]=line[i];

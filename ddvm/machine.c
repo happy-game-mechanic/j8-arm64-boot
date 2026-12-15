@@ -99,9 +99,9 @@ bool ddvm_machine_init(ddvm_machine *machine,
                                                        &machine->block_device);
         if (!machine->filesystem_mounted) {
             uint32_t first_sector = 0u, sector_count = 0u;
-            bool found = ddvm_mbr_find_linux_partition(&machine->block_device,
-                                                               &first_sector, &sector_count);
-            if (!found)
+            bool found = ddvm_mbr_find_linux_partition_index(&machine->block_device,
+                config->root_partition_index, &first_sector, &sector_count);
+            if (!found && config->root_partition_index == 0u)
                 found = ddvm_gpt_find_linux_partition(&machine->block_device,
                                                        &first_sector, &sector_count);
             if (found) {

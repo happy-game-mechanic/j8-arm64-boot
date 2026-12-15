@@ -141,7 +141,7 @@ static void verify_dual_partition_root_mount(void) {
     mbr+=16u; mbr[4]=0x83u; put32(mbr+8u,ROOT_START); put32(mbr+12u,DUAL_PARTITION_SECTORS);
     const ddvm_machine_config config={
         .ram=ram,.ram_size=sizeof(ram),.block_storage=disk,
-        .block_storage_size=sizeof(disk),.block_sector_count=DUAL_SECTORS,
+        .block_storage_size=sizeof(disk),
         .root_partition_index=1u,.ram_base=0x1000u,
         .timer_base=0x4000u,.irqc_base=0x4100u,.uart_base=0x4200u,
         .timer_irq=4u,.uart_irq=5u

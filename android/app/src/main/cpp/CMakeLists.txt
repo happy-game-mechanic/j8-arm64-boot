@@ -10,6 +10,7 @@ add_library(droiddiag_native SHARED
     ${DDVM_ROOT}/blockdev.c
     ${DDVM_ROOT}/partition.c
     ${DDVM_ROOT}/ext2.c
+    ${DDVM_ROOT}/ramfs.c
     ${DDVM_ROOT}/machine.c
 )
 target_include_directories(droiddiag_native PRIVATE ${DDVM_ROOT})

@@ -22,6 +22,10 @@ static int script_active;
 typedef struct { char name[32]; char value[96]; } script_variable;
 
 
+static int equal_n(const char *left, const char *right, uint32_t count) {
+    for (uint32_t i=0u;i<count;++i) if (left[i]!=right[i]) return 0;
+    return 1;
+}
 static int equal(const char *left, const char *right) {
     while (*left && *right) {
         if (*left != *right) return 0;
@@ -420,7 +424,7 @@ static int script_assign(char *line) {
     for(uint32_t i=0u;i<DDVM_SCRIPT_VARIABLES;++i) {
         if ((!script_vars[i].name[0]) ||
             (length_of(script_vars[i].name)==name_length &&
-             __builtin_memcmp(script_vars[i].name,line,name_length)==0)) { slot=i; break; }
+             equal_n(script_vars[i].name,line,name_length))) { slot=i; break; }
     }
     if(slot==DDVM_SCRIPT_VARIABLES || length_of(value)>=sizeof(script_vars[slot].value)) return -1;
     for(uint32_t i=0u;i<name_length;++i)script_vars[slot].name[i]=line[i];

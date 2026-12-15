@@ -447,30 +447,6 @@ static bool guest_copy_bytes(ddvm_machine *machine, uint32_t address,
     }
     return true;
 }
-static bool guest_split_parent(const char *path, char *parent,
-                               size_t parent_capacity, char *name,
-                               size_t name_capacity) {
-    size_t length = 0u, slash = SIZE_MAX;
-    if (!path || path[0] != '/') return false;
-    while (path[length] != '\0') {
-        if (length >= 254u) return false;
-        if (path[length] == '/') slash = length;
-        ++length;
-    }
-    if (slash == SIZE_MAX || slash + 1u >= length ||
-        length - slash - 1u >= name_capacity) return false;
-    memcpy(name, path + slash + 1u, length - slash - 1u);
-    name[length - slash - 1u] = '\0';
-    if (slash == 0u) {
-        if (parent_capacity < 2u) return false;
-        parent[0] = '/'; parent[1] = '\0';
-    } else {
-        if (slash >= parent_capacity) return false;
-        memcpy(parent, path, slash); parent[slash] = '\0';
-    }
-    return true;
-}
-
 static bool guest_launch_elf(ddvm_machine *machine) {
     if (!machine || machine->elf_entry == 0u ||
         (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC ||

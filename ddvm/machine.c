@@ -718,6 +718,17 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
         char path[256];
         if (guest_copy_string(machine, machine->cpu.r[0], path, sizeof(path)) &&
             guest_exec_path(machine, path)) return true;
+
+        /* Failed launches return -1 to the caller; they must not fall through
+         * to the unknown-syscall handler and stop the guest. */
+        machine->cpu.r[0] = UINT32_MAX;
+        if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+            machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            machine->running = false;
+            machine->cpu.halted = true;
+            return false;
+        }
+        return true;
     }
     if (number == DDVM_GUEST_SYSCALL_EXIT) {
         machine->exit_status = machine->cpu.r[0];

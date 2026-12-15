@@ -4,6 +4,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -20,6 +21,7 @@ constexpr uint32_t kIrqControllerBase = 0x10000100u;
 constexpr uint32_t kUartBase = 0x10000200u;
 constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
 constexpr uint64_t kMaxSliceInstructions = 250000u;
+constexpr size_t kMaxPendingInput = 4096u;
 
 struct Engine {
     std::vector<uint8_t> ram;
@@ -27,6 +29,8 @@ struct Engine {
     std::vector<uint8_t> exec_ram;
     ddvm_machine machine{};
     std::string output;
+    std::vector<uint8_t> pending_input;
+    size_t pending_input_offset = 0u;
     bool initialized = false;
     JavaVM *java_vm = nullptr;
     jobject usb_activity = nullptr;
@@ -402,6 +406,18 @@ Java_org_droiddiag_app_MainActivity_nativeRunSlice(JNIEnv *env, jobject,
         static_cast<uint64_t>(instruction_limit), kMaxSliceInstructions);
     uint64_t steps = 0u;
     while (g_engine->machine.running && steps < limit) {
+        if (g_engine->pending_input_offset < g_engine->pending_input.size() &&
+            !g_engine->machine.uart.rx_ready) {
+            const uint8_t value =
+                g_engine->pending_input[g_engine->pending_input_offset];
+            if (ddvm_machine_uart_receive(&g_engine->machine, value)) {
+                ++g_engine->pending_input_offset;
+                if (g_engine->pending_input_offset == g_engine->pending_input.size()) {
+                    g_engine->pending_input.clear();
+                    g_engine->pending_input_offset = 0u;
+                }
+            }
+        }
         if (!ddvm_machine_step(&g_engine->machine)) break;
         ++steps;
     }
@@ -436,6 +452,8 @@ Java_org_droiddiag_app_MainActivity_nativeReset(JNIEnv *, jobject) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_engine || !g_engine->initialized) return JNI_FALSE;
     g_engine->output.clear();
+    g_engine->pending_input.clear();
+    g_engine->pending_input_offset = 0u;
     return ddvm_machine_start(&g_engine->machine) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -452,17 +470,28 @@ Java_org_droiddiag_app_MainActivity_nativeSendInput(JNIEnv *env, jobject,
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_engine || !g_engine->initialized || !g_engine->machine.running)
         return JNI_FALSE;
-    for (jsize i = 0; i < length; ++i) {
-        uint64_t wait_steps = 0u;
-        while (g_engine->machine.uart.rx_ready &&
-               g_engine->machine.running && wait_steps < 100000u) {
-            if (!ddvm_machine_step(&g_engine->machine)) break;
-            ++wait_steps;
+
+    if (g_engine->pending_input_offset != 0u) {
+        if (g_engine->pending_input_offset == g_engine->pending_input.size()) {
+            g_engine->pending_input.clear();
+        } else {
+            g_engine->pending_input.erase(
+                g_engine->pending_input.begin(),
+                g_engine->pending_input.begin() +
+                    static_cast<std::ptrdiff_t>(g_engine->pending_input_offset));
         }
-        if (g_engine->machine.uart.rx_ready || !g_engine->machine.running ||
-            !ddvm_machine_uart_receive(
-                &g_engine->machine, static_cast<uint8_t>(input[static_cast<size_t>(i)])))
-            return JNI_FALSE;
+        g_engine->pending_input_offset = 0u;
+    }
+    if (static_cast<size_t>(length) >
+        kMaxPendingInput - g_engine->pending_input.size())
+        return JNI_FALSE;
+    try {
+        g_engine->pending_input.insert(
+            g_engine->pending_input.end(),
+            reinterpret_cast<const uint8_t *>(input.data()),
+            reinterpret_cast<const uint8_t *>(input.data()) + length);
+    } catch (...) {
+        return JNI_FALSE;
     }
     return JNI_TRUE;
 }

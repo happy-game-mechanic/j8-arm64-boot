@@ -118,6 +118,8 @@ typedef struct {
     ddvm_stop_reason stop_reason;
     ddvm_machine_exception last_exception;
     bool filesystem_mounted;
+    /* Fractional Generic Timer ticks: (nanoseconds * frequency) mod 1e9. */
+    uint64_t generic_timer_fractional_numerator;
     bool initialized;
     bool running;
 } ddvm_machine;
@@ -137,6 +139,8 @@ void ddvm_machine_reset(ddvm_machine *);
 bool ddvm_machine_step(ddvm_machine *);
 ddvm_stop_reason ddvm_machine_run(ddvm_machine *, uint64_t instruction_limit);
 void ddvm_machine_tick(ddvm_machine *, uint32_t ticks);
+/* Advance the architectural Generic Timer from elapsed virtual nanoseconds. */
+void ddvm_machine_advance_time_ns(ddvm_machine *, uint64_t elapsed_ns);
 bool ddvm_machine_uart_receive(ddvm_machine *, uint8_t value);
 
 #endif

@@ -437,6 +437,7 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
     machine->last_exception_address = 0u;
     machine->exit_status = 0u;
+    machine->generic_timer_fractional_numerator = 0u;
     machine->stop_reason = DDVM_STOP_NONE;
     machine->running = true;
 }
@@ -1115,6 +1116,29 @@ void ddvm_machine_tick(ddvm_machine *machine, uint32_t ticks) {
     ddvm_timer_tick(&machine->timer, ticks);
     ddvm_arm32_generic_timer_tick(&machine->cpu, ticks);
     sync_irq(machine);
+}
+
+void ddvm_machine_advance_time_ns(ddvm_machine *machine, uint64_t elapsed_ns) {
+    if (!machine || !machine->initialized || !machine->running || elapsed_ns == 0u)
+        return;
+
+    const uint64_t frequency = machine->cpu.generic_timer_frequency;
+    if (frequency == 0u)
+        return;
+
+    const uint64_t whole_seconds = elapsed_ns / UINT64_C(1000000000);
+    const uint64_t remaining_ns = elapsed_ns % UINT64_C(1000000000);
+    const uint64_t fractional = remaining_ns * frequency +
+        machine->generic_timer_fractional_numerator;
+    const uint64_t ticks = whole_seconds * frequency +
+        fractional / UINT64_C(1000000000);
+    machine->generic_timer_fractional_numerator =
+        fractional % UINT64_C(1000000000);
+
+    if (ticks != 0u) {
+        machine->cpu.generic_timer_counter += ticks;
+        sync_irq(machine);
+    }
 }
 
 bool ddvm_machine_uart_receive(ddvm_machine *machine, uint8_t value) {

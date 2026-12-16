@@ -3,6 +3,7 @@ extern "C" {
 #include "machine.h"
 }
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstddef>
 #include <memory>
@@ -32,6 +33,8 @@ struct Engine {
     std::vector<uint8_t> pending_input;
     size_t pending_input_offset = 0u;
     bool initialized = false;
+    std::chrono::steady_clock::time_point last_timer_sample{};
+    bool timer_clock_started = false;
     JavaVM *java_vm = nullptr;
     jobject usb_activity = nullptr;
     jmethodID usb_read_method = nullptr;
@@ -39,6 +42,26 @@ struct Engine {
 
 std::mutex g_mutex;
 std::unique_ptr<Engine> g_engine;
+
+void reset_timer_clock(Engine *engine) {
+    if (!engine) return;
+    engine->last_timer_sample = std::chrono::steady_clock::now();
+    engine->timer_clock_started = true;
+}
+
+void advance_timer_clock(Engine *engine) {
+    if (!engine || !engine->initialized || !engine->machine.running) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (engine->timer_clock_started) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            now - engine->last_timer_sample).count();
+        if (elapsed > 0)
+            ddvm_machine_advance_time_ns(&engine->machine,
+                static_cast<uint64_t>(elapsed));
+    }
+    engine->last_timer_sample = now;
+    engine->timer_clock_started = true;
+}
 
 void release_usb_callback(JNIEnv *env, Engine *engine) {
     if (env && engine && engine->usb_activity) {
@@ -314,6 +337,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
         release_usb_callback(env, engine.get());
         return env->NewStringUTF("DDVM could not start the USB-loaded BIN primary payload");
     }
+    reset_timer_clock(engine.get());
     engine->output.append("DDVM initialized once · Partition 1 boot payloads loaded · Partition 2 mounted as guest root / · USB runtime read-only\n");
     g_engine = std::move(engine);
     return env->NewStringUTF("");
@@ -404,6 +428,7 @@ Java_org_droiddiag_app_MainActivity_nativeRunSlice(JNIEnv *env, jobject,
     if (instruction_limit <= 0) return -1;
     const uint64_t limit = std::min<uint64_t>(
         static_cast<uint64_t>(instruction_limit), kMaxSliceInstructions);
+    advance_timer_clock(g_engine.get());
     uint64_t steps = 0u;
     while (g_engine->machine.running && steps < limit) {
         if (g_engine->pending_input_offset < g_engine->pending_input.size() &&
@@ -420,7 +445,10 @@ Java_org_droiddiag_app_MainActivity_nativeRunSlice(JNIEnv *env, jobject,
         }
         if (!ddvm_machine_step(&g_engine->machine)) break;
         ++steps;
+        if ((steps & UINT64_C(0x0fff)) == 0u)
+            advance_timer_clock(g_engine.get());
     }
+    advance_timer_clock(g_engine.get());
     return g_engine->machine.running ? 1 : 0;
 }
 
@@ -436,8 +464,10 @@ Java_org_droiddiag_app_MainActivity_nativeDrainOutput(JNIEnv *env, jobject) {
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_droiddiag_app_MainActivity_nativeStart(JNIEnv *, jobject) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    return g_engine && g_engine->initialized &&
-           ddvm_machine_start(&g_engine->machine) ? JNI_TRUE : JNI_FALSE;
+    if (!g_engine || !g_engine->initialized ||
+        !ddvm_machine_start(&g_engine->machine)) return JNI_FALSE;
+    reset_timer_clock(g_engine.get());
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -454,7 +484,9 @@ Java_org_droiddiag_app_MainActivity_nativeReset(JNIEnv *, jobject) {
     g_engine->output.clear();
     g_engine->pending_input.clear();
     g_engine->pending_input_offset = 0u;
-    return ddvm_machine_start(&g_engine->machine) ? JNI_TRUE : JNI_FALSE;
+    if (!ddvm_machine_start(&g_engine->machine)) return JNI_FALSE;
+    reset_timer_clock(g_engine.get());
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

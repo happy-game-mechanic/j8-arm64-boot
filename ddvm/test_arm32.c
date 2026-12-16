@@ -932,6 +932,46 @@ static bool capture_uart_tx(void *context, uint8_t value) {
     capture->bytes[capture->count++] = value;
     return true;
 }
+static void test_machine_realtime_generic_timer_clock(void) {
+    uint8_t ram[4096] = {0};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .timer_base = 0x4000u, .irqc_base = 0x4100u, .uart_base = 0x4200u,
+        .timer_irq = 4u, .uart_irq = 5u
+    };
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+
+    machine.cpu.generic_timer_compare = 1u;
+    machine.cpu.generic_timer_control = 1u;
+    ddvm_machine_advance_time_ns(&machine, 999u);
+    assert(machine.cpu.generic_timer_counter == 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) == 0u);
+
+    /* Fractional sub-tick time is retained across calls. */
+    ddvm_machine_advance_time_ns(&machine, 1u);
+    assert(machine.cpu.generic_timer_counter == 1u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+
+    machine.cpu.generic_timer_control = 0u;
+    machine.cpu.generic_timer_compare = 3u;
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(1500));
+    assert(machine.cpu.generic_timer_counter == 2u);
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(500));
+    assert(machine.cpu.generic_timer_counter == 3u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+
+    /* Stopped machines do not accrue elapsed time; restart resets the clock. */
+    ddvm_machine_stop(&machine);
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(1000000));
+    assert(machine.cpu.generic_timer_counter == 3u);
+    assert(ddvm_machine_start(&machine));
+    assert(machine.cpu.generic_timer_counter == 0u);
+    assert(machine.generic_timer_fractional_numerator == 0u);
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(2000));
+    assert(machine.cpu.generic_timer_counter == 2u);
+}
+
 static void test_uart_mmio_console_and_irq(void) {
     uint8_t memory[256] = {0};
     ddvm_arm32 cpu;
@@ -1728,6 +1768,7 @@ int main(void) {
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
     test_machine_integration();
+    test_machine_realtime_generic_timer_clock();
     test_machine_guest_runtime_abi();
     test_machine_elf32_loader();
     test_machine_flat_image_loader();

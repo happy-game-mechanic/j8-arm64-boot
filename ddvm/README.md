@@ -673,3 +673,19 @@ The Android JNI bridge accepts an optional disk image alongside the guest ELF an
 ## C4.0.6 — ARM Generic Timer counter access and virtual channel
 
 The VB1 Generic Timer exposes the 64-bit physical and virtual count registers through AArch32 MRRC, plus the physical and virtual timer value/control registers through CP15. The deterministic 1 MHz counter is shared by both channels; the VB1 profile fixes CNTVOFF at zero. CNTKCTL independently gates PL0 physical/virtual counter reads and physical/virtual timer register reads. The virtual timer interrupt is routed to GICv2 PPI 27 and the physical timer remains on PPI 30. Counter rollover uses modular signed-difference expiry, and reset clears both timer channels. Autonomous wall-clock scheduling and a programmable CNTVOFF remain outside this deterministic machine-tick profile.
+
+
+## C4.0.7 — ARM Generic Timer real-time integration
+
+The machine exposes `ddvm_machine_advance_time_ns`, which converts elapsed
+virtual nanoseconds into the configured Generic Timer frequency while
+preserving fractional ticks across calls. Counter updates synchronize the
+physical and virtual timer level interrupts with GICv2. The Android runtime
+samples a monotonic host clock during bounded instruction slices and feeds
+elapsed time into this machine API, so timer progress follows elapsed runtime
+rather than instruction count. Starting or resetting the machine resets the
+clock baseline and fractional remainder; stopped machines ignore elapsed-time
+updates. The legacy compatibility timer remains explicitly tick-driven.
+Deterministic tests cover fractional accumulation, compare expiry, GIC pending
+state, stop behavior, and restart reset. This is elapsed-time integration, not
+cycle-accurate CPU timing or a real-time execution-speed guarantee.

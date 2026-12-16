@@ -1,6 +1,7 @@
 #include <jni.h>
 extern "C" {
 #include "machine.h"
+#include "display_render.h"
 }
 #include <algorithm>
 #include <cstdint>
@@ -427,6 +428,32 @@ Java_org_droiddiag_app_MainActivity_nativeRunSlice(JNIEnv *env, jobject,
         ++steps;
     }
     return g_engine->machine.running ? 1 : 0;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_droiddiag_app_MainActivity_nativeCopyDisplayFrame(JNIEnv *env, jobject,
+                                                            jobject target) {
+    if (!target) return 0;
+    void *pixels = env->GetDirectBufferAddress(target);
+    const jlong capacity = env->GetDirectBufferCapacity(target);
+    if (!pixels || capacity <= 0 ||
+        (capacity % static_cast<jlong>(sizeof(uint32_t))) != 0)
+        return 0;
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized) return 0;
+    const ddvm_display &display = g_engine->machine.display;
+    const size_t pixel_capacity =
+        static_cast<size_t>(capacity) / sizeof(uint32_t);
+    if (!ddvm_display_render_argb(&display,
+            g_engine->machine.framebuffer,
+            g_engine->machine.framebuffer_size,
+            static_cast<uint32_t *>(pixels), pixel_capacity))
+        return 0;
+
+    const uint64_t dimensions =
+        (static_cast<uint64_t>(display.width) << 32) | display.height;
+    return static_cast<jlong>(dimensions);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

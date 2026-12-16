@@ -22,6 +22,9 @@
 #define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
 #define DDVM_MACHINE_DISPLAY_BASE UINT32_C(0x10000300)
 #define DDVM_MACHINE_DISPLAY_SIZE DDVM_DISPLAY_MMIO_SIZE
+#define DDVM_MACHINE_FRAMEBUFFER_BASE UINT32_C(0x82000000)
+#define DDVM_MACHINE_FRAMEBUFFER_SIZE DDVM_DISPLAY_MAX_FRAMEBUFFER_SIZE
+#define DDVM_MACHINE_FRAMEBUFFER_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE)
 #define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
 #define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
 #define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
@@ -60,6 +63,9 @@ typedef struct {
     void *exec_ram;
     size_t exec_ram_size;
     uint32_t exec_ram_base;
+    void *framebuffer;
+    size_t framebuffer_size;
+    uint32_t framebuffer_base;
     void *block_storage;
     size_t block_storage_size;
     uint32_t block_sector_count;
@@ -98,6 +104,9 @@ typedef struct {
     void *exec_ram;
     uint32_t exec_ram_base;
     uint32_t exec_ram_size;
+    void *framebuffer;
+    uint32_t framebuffer_base;
+    uint32_t framebuffer_size;
     uint32_t exec_entry;
     ddvm_block_device block_device;
     ddvm_block_device partition_device;

@@ -1730,6 +1730,56 @@ static void test_adc_sbc_rsc_instructions(void) {
     assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
 }
 
+static void test_firmware_boot_device_discovery(void) {
+    uint8_t *ram = (uint8_t *)malloc(DDVM_MACHINE_VB1_RAM_SIZE);
+    assert(ram != NULL);
+    ddvm_machine_config config;
+    assert(ddvm_machine_config_init_vb1(&config, ram,
+        DDVM_MACHINE_VB1_RAM_SIZE));
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config,
+        DDVM_MACHINE_VB1_RESET_ENTRY));
+    ddvm_firmware_diagnostics diagnostics;
+    assert(machine.firmware.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_NOT_SCANNED);
+    assert(ddvm_machine_firmware_discover_boot_device(&machine));
+    assert(machine.firmware.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_NONE);
+    assert(machine.firmware.boot_target == DDVM_FIRMWARE_BOOT_TARGET_SETUP);
+    assert(machine.firmware.boot_partition_scheme ==
+           DDVM_FIRMWARE_BOOT_PARTITION_NONE);
+    assert(ddvm_machine_firmware_get_diagnostics(&machine, &diagnostics));
+    assert(diagnostics.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_NONE);
+    assert(diagnostics.boot_target == DDVM_FIRMWARE_BOOT_TARGET_SETUP);
+    ddvm_machine_reset(&machine);
+    assert(machine.firmware.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_NOT_SCANNED);
+    free(ram);
+
+    uint8_t invalid_media[4u * DDVM_BLOCK_SECTOR_SIZE] = {0};
+    invalid_media[510] = 0x55u;
+    invalid_media[511] = 0xaau;
+    ram = (uint8_t *)malloc(DDVM_MACHINE_VB1_RAM_SIZE);
+    assert(ram != NULL);
+    assert(ddvm_machine_config_init_vb1(&config, ram,
+        DDVM_MACHINE_VB1_RAM_SIZE));
+    config.block_storage = invalid_media;
+    config.block_storage_size = sizeof(invalid_media);
+    assert(ddvm_machine_init(&machine, &config,
+        DDVM_MACHINE_VB1_RESET_ENTRY));
+    assert(ddvm_machine_firmware_discover_boot_device(&machine));
+    assert(machine.firmware.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_INVALID);
+    assert(machine.firmware.boot_target == DDVM_FIRMWARE_BOOT_TARGET_SETUP);
+    assert(machine.firmware.boot_partition_scheme ==
+           DDVM_FIRMWARE_BOOT_PARTITION_NONE);
+    assert(ddvm_machine_firmware_get_diagnostics(&machine, &diagnostics));
+    assert(diagnostics.boot_device_status ==
+           DDVM_FIRMWARE_BOOT_DEVICE_INVALID);
+    free(ram);
+}
+
 static char post_log[512];
 static size_t post_log_length;
 
@@ -1961,6 +2011,7 @@ int main(void) {
     test_uart_mmio_console_and_irq();
     test_machine_integration();
     test_vb1_canonical_board_profile();
+    test_firmware_boot_device_discovery();
     test_machine_realtime_generic_timer_clock();
     test_machine_guest_runtime_abi();
     test_machine_elf32_loader();

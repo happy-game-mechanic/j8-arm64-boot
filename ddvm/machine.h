@@ -135,6 +135,25 @@ typedef enum {
     DDVM_FIRMWARE_POST_FAILURE_TIMER = 5
 } ddvm_firmware_post_failure;
 
+typedef enum {
+    DDVM_FIRMWARE_BOOT_DEVICE_NOT_SCANNED = 0,
+    DDVM_FIRMWARE_BOOT_DEVICE_NONE,
+    DDVM_FIRMWARE_BOOT_DEVICE_INVALID,
+    DDVM_FIRMWARE_BOOT_DEVICE_READY
+} ddvm_firmware_boot_device_status;
+
+typedef enum {
+    DDVM_FIRMWARE_BOOT_PARTITION_NONE = 0,
+    DDVM_FIRMWARE_BOOT_PARTITION_MBR,
+    DDVM_FIRMWARE_BOOT_PARTITION_GPT
+} ddvm_firmware_boot_partition_scheme;
+
+typedef enum {
+    DDVM_FIRMWARE_BOOT_TARGET_NONE = 0,
+    DDVM_FIRMWARE_BOOT_TARGET_USB,
+    DDVM_FIRMWARE_BOOT_TARGET_SETUP
+} ddvm_firmware_boot_target;
+
 typedef struct {
     ddvm_firmware_status status;
     ddvm_firmware_failure failure;
@@ -144,6 +163,11 @@ typedef struct {
     uint32_t handoff_entry;
     uint32_t initial_stack;
     uint32_t boot_attempts;
+    ddvm_firmware_boot_device_status boot_device_status;
+    ddvm_firmware_boot_partition_scheme boot_partition_scheme;
+    ddvm_firmware_boot_target boot_target;
+    uint32_t boot_partition_first_sector;
+    uint32_t boot_partition_sector_count;
 } ddvm_firmware_state;
 
 typedef struct {
@@ -162,6 +186,11 @@ typedef struct {
     ddvm_firmware_post_failure post_failure;
     uint32_t post_checks;
     uint32_t boot_attempts;
+    ddvm_firmware_boot_device_status boot_device_status;
+    ddvm_firmware_boot_partition_scheme boot_partition_scheme;
+    ddvm_firmware_boot_target boot_target;
+    uint32_t boot_partition_first_sector;
+    uint32_t boot_partition_sector_count;
 } ddvm_firmware_diagnostics;
 
 typedef struct {
@@ -227,6 +256,8 @@ bool ddvm_machine_firmware_get_board_info(const ddvm_machine *,
 bool ddvm_machine_firmware_get_diagnostics(const ddvm_machine *,
                                            ddvm_firmware_diagnostics *);
 bool ddvm_machine_firmware_run_post(ddvm_machine *);
+/* Read-only discovery of the already attached boot block device. */
+bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *);
 bool ddvm_machine_firmware_report_failure(ddvm_machine *,
                                           ddvm_firmware_failure);
 bool ddvm_machine_step(ddvm_machine *);

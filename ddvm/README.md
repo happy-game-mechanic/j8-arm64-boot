@@ -789,3 +789,25 @@ UART logging is best-effort and does not turn an otherwise successful hardware
 check into a POST failure. Regression tests verify structured success/failure
 records and the emitted serial transcript. This remains a host-integrated POST
 service, not yet ARM BIOS code implementing diagnostics itself.
+
+
+## C4.0.14 — BIOS boot manager and boot-device discovery
+
+The VB1 firmware now performs a read-only discovery pass after POST against
+the block device explicitly attached to the machine. It validates a bounded
+primary MBR Linux partition or a CRC-validated GPT Linux filesystem partition,
+mounts the candidate through a temporary read-only ext2 view, and requires
+both regular, non-empty `/DroidDiag.bin` and `/kernel.elf` files before
+marking the medium boot-ready. Discovery reports no-device, invalid-media,
+and ready states, records the selected partition scheme and sector bounds,
+and selects USB as the preferred target only for a validated candidate.
+Missing or invalid media selects the firmware-setup fallback. Structured
+diagnostics expose the result, and PL011 reports the decision when configured.
+
+This is a discovery and boot-policy foundation for the already attached
+block device; it does not enumerate Android storage, implement a USB host
+controller, load the images, execute a boot menu, or transfer control from
+the ROM bootstrap to the selected medium. The USB runtime contract remains
+read-only. The Core tests cover absent media, malformed/unsupported media,
+and reset clearing the discovery result; a complete bootable-media image
+integration test and physical Android USB enumeration remain later work.

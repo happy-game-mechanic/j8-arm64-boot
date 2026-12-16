@@ -498,6 +498,13 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     machine->firmware.post_status = DDVM_FIRMWARE_POST_NOT_RUN;
     machine->firmware.post_checks = 0u;
     machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_NONE;
+    machine->firmware.boot_device_status =
+        DDVM_FIRMWARE_BOOT_DEVICE_NOT_SCANNED;
+    machine->firmware.boot_partition_scheme =
+        DDVM_FIRMWARE_BOOT_PARTITION_NONE;
+    machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_NONE;
+    machine->firmware.boot_partition_first_sector = 0u;
+    machine->firmware.boot_partition_sector_count = 0u;
     machine->firmware.handoff_entry = machine->vb1_firmware_enabled
         ? DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY : 0u;
     machine->firmware.initial_stack = machine->vb1_firmware_enabled
@@ -1149,6 +1156,75 @@ static const char *firmware_post_failure_name(ddvm_firmware_post_failure failure
     }
 }
 
+static bool firmware_boot_file_valid(const ddvm_ext2_fs *filesystem,
+                                       const char *path) {
+    uint32_t inode_number = 0u;
+    ddvm_ext2_inode inode;
+    return ddvm_ext2_lookup(filesystem, path, &inode_number) &&
+           ddvm_ext2_read_inode(filesystem, inode_number, &inode) &&
+           (inode.mode & DDVM_EXT2_MODE_TYPE) == DDVM_EXT2_MODE_REG &&
+           inode.size >= 4u;
+}
+
+bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *machine) {
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        (machine->firmware.status != DDVM_FIRMWARE_RESET &&
+         machine->firmware.status != DDVM_FIRMWARE_EXECUTING))
+        return false;
+
+    machine->firmware.boot_device_status =
+        DDVM_FIRMWARE_BOOT_DEVICE_NOT_SCANNED;
+    machine->firmware.boot_partition_scheme =
+        DDVM_FIRMWARE_BOOT_PARTITION_NONE;
+    machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_NONE;
+    machine->firmware.boot_partition_first_sector = 0u;
+    machine->firmware.boot_partition_sector_count = 0u;
+
+    if (!machine->block_device.initialized) {
+        machine->firmware.boot_device_status = DDVM_FIRMWARE_BOOT_DEVICE_NONE;
+        machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_SETUP;
+        firmware_post_uart_text(machine,
+            "DDVM BIOS: NO USB BOOT DEVICE; SETUP FALLBACK\r\n");
+        return true;
+    }
+
+    uint32_t first_sector = 0u, sector_count = 0u;
+    ddvm_firmware_boot_partition_scheme scheme =
+        DDVM_FIRMWARE_BOOT_PARTITION_NONE;
+    if (ddvm_mbr_find_linux_partition_index(&machine->block_device, 0u,
+                                             &first_sector, &sector_count)) {
+        scheme = DDVM_FIRMWARE_BOOT_PARTITION_MBR;
+    } else if (ddvm_gpt_find_linux_partition(&machine->block_device,
+                                              &first_sector, &sector_count)) {
+        scheme = DDVM_FIRMWARE_BOOT_PARTITION_GPT;
+    }
+
+    ddvm_block_device partition = {0};
+    ddvm_ext2_fs filesystem = {0};
+    if (scheme == DDVM_FIRMWARE_BOOT_PARTITION_NONE ||
+        !ddvm_block_device_init_view(&partition, &machine->block_device,
+                                     first_sector, sector_count) ||
+        !ddvm_ext2_mount(&filesystem, &partition) ||
+        !firmware_boot_file_valid(&filesystem, "/DroidDiag.bin") ||
+        !firmware_boot_file_valid(&filesystem, "/kernel.elf")) {
+        machine->firmware.boot_device_status =
+            DDVM_FIRMWARE_BOOT_DEVICE_INVALID;
+        machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_SETUP;
+        firmware_post_uart_text(machine,
+            "DDVM BIOS: USB MEDIA NOT BOOTABLE; SETUP FALLBACK\r\n");
+        return true;
+    }
+
+    machine->firmware.boot_device_status = DDVM_FIRMWARE_BOOT_DEVICE_READY;
+    machine->firmware.boot_partition_scheme = scheme;
+    machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_USB;
+    machine->firmware.boot_partition_first_sector = first_sector;
+    machine->firmware.boot_partition_sector_count = sector_count;
+    firmware_post_uart_text(machine,
+        "DDVM BIOS: USB BOOT DEVICE READY\r\n");
+    return true;
+}
+
 bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
     if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
         machine->firmware.post_status != DDVM_FIRMWARE_POST_NOT_RUN ||
@@ -1278,6 +1354,13 @@ bool ddvm_machine_firmware_get_diagnostics(
         (ddvm_firmware_post_failure)machine->firmware.post_failure;
     diagnostics->post_checks = machine->firmware.post_checks;
     diagnostics->boot_attempts = machine->firmware.boot_attempts;
+    diagnostics->boot_device_status = machine->firmware.boot_device_status;
+    diagnostics->boot_partition_scheme = machine->firmware.boot_partition_scheme;
+    diagnostics->boot_target = machine->firmware.boot_target;
+    diagnostics->boot_partition_first_sector =
+        machine->firmware.boot_partition_first_sector;
+    diagnostics->boot_partition_sector_count =
+        machine->firmware.boot_partition_sector_count;
     return true;
 }
 
@@ -1313,6 +1396,8 @@ bool ddvm_machine_step(ddvm_machine *machine) {
             return false;
         }
         if (!ddvm_machine_firmware_run_post(machine))
+            return false;
+        if (!ddvm_machine_firmware_discover_boot_device(machine))
             return false;
         machine->firmware.status = DDVM_FIRMWARE_EXECUTING;
     }

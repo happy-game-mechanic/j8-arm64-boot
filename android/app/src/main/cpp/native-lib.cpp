@@ -13,13 +13,9 @@ extern "C" {
 #include <vector>
 
 namespace {
-constexpr uint32_t kRamBase = DDVM_MACHINE_VB1_RAM_BASE;
 constexpr size_t kRamSize = DDVM_MACHINE_VB1_RAM_SIZE;
 constexpr uint32_t kBinRamBase = DDVM_MACHINE_BIN_RAM_BASE;
 constexpr size_t kBinRamSize = DDVM_MACHINE_BIN_RAM_SIZE;
-constexpr uint32_t kTimerBase = DDVM_MACHINE_VB1_COMPAT_TIMER_BASE;
-constexpr uint32_t kIrqControllerBase = DDVM_MACHINE_VB1_COMPAT_IRQC_BASE;
-constexpr uint32_t kUartBase = DDVM_MACHINE_VB1_COMPAT_UART_BASE;
 constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
 constexpr uint64_t kMaxSliceInstructions = 250000u;
 constexpr size_t kMaxPendingInput = 4096u;

@@ -87,6 +87,18 @@ for token in ('"model" to "Device-tree model"',
 for token in ('"serial-number"', '"bootargs"', '"chosen"', '"memory"'):
     require(token not in source, f"Sensitive/unapproved device-tree node present: {token}")
 
+# Android logical storage-volume inventory must use public metadata only.
+for token in ("StorageManager::class.java", "manager.storageVolumes",
+              "volume.getDescription(activity)", "volume.isPrimary",
+              "volume.isRemovable", "Android-visible storage volumes"):
+    require(token in source, f"Android logical-volume metadata inspection missing: {token}")
+require("volume.uuid" not in source and "volume.getUuid" not in source,
+        "Storage-volume UUIDs must not be collected.")
+require("getDirectory()" not in source and "getPath()" not in source,
+        "Storage-volume filesystem paths must not be collected.")
+require("Android logical storage volumes, not a physical partition map" in source,
+        "Logical volumes must not be represented as a physical partition map.")
+
 # Export: explicit Downloads collection, scoped storage, unique names, pending publish.
 for token in ("MediaStore.Downloads.EXTERNAL_CONTENT_URI",
               "Environment.DIRECTORY_DOWNLOADS", "MediaStore.MediaColumns.RELATIVE_PATH",

@@ -400,7 +400,7 @@ internal data class PartitionInventoryResult(
  * RDA.4: reads only the kernel's textual /proc/partitions metadata.
  *
  * The kernel reports capacity in 1 KiB blocks. This inspector never opens
- * /dev/block entries, sysfs block-device data nodes, mount tables, or
+ * raw block-device nodes, sysfs block-device data nodes, mount tables, or
  * partition contents. It performs no storage discovery or modification.
  */
 internal object PartitionInventoryInspector {

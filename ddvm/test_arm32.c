@@ -1299,6 +1299,66 @@ static void test_vb1_reset_and_exception_profile(void) {
     assert(!cpu.fiq_pending && cpu.exception_vector_base == 0u);
 }
 
+
+static void test_adc_sbc_rsc_instructions(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* ADCS r2,r0,r1: signed overflow at INT32_MAX + carry-in. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0b02001u);
+    cpu.r[0] = 0x7fffffffu; cpu.r[1] = 0u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == 0x80000000u);
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_V | DDVM_ARM32_C)) ==
+           (DDVM_ARM32_N | DDVM_ARM32_V));
+
+    /* ADCS carry-out and zero result at 0xffffffff + 1. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0b02001u);
+    cpu.r[0] = UINT32_MAX; cpu.r[1] = 0u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == 0u);
+    assert((cpu.cpsr & (DDVM_ARM32_Z | DDVM_ARM32_C)) ==
+           (DDVM_ARM32_Z | DDVM_ARM32_C));
+
+    /* SBCS r2,r0,r1: 5 - 3 - 1 = 1, no borrow. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d02001u);
+    cpu.r[0] = 5u; cpu.r[1] = 3u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == 1u);
+    assert((cpu.cpsr & DDVM_ARM32_C) != 0u);
+
+    /* SBCS with C=1: 5 - 3 = 2. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d02001u);
+    cpu.r[0] = 5u; cpu.r[1] = 3u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == 2u);
+
+    /* RSCS r2,r0,r1: 3 - 5 - 1 = -3, borrow set. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0f02001u);
+    cpu.r[0] = 5u; cpu.r[1] = 3u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == UINT32_C(0xfffffffd));
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C)) == DDVM_ARM32_N);
+
+    /* RSC with carry-in: 3 - 5 = -2. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0f02001u);
+    cpu.r[0] = 5u; cpu.r[1] = 3u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == UINT32_C(0xfffffffe));
+    assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -1353,6 +1413,7 @@ int main(void) {
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
     test_long_multiply_instructions();
+    test_adc_sbc_rsc_instructions();
     test_count_leading_zeros();
     test_halfword_and_signed_load_store();
     test_branch_exchange();

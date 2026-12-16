@@ -280,6 +280,46 @@ static void test_unaligned_ram_bus_access(void) {
     assert(!ddvm_bus_read_unaligned_ram(&bus, 0x100fu, 4u, &value));
 }
 
+static void test_exclusive_word_accesses(void) {
+    uint8_t memory[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* LDREX r1,[r0]; STREX r2,r3,[r0]. */
+    put32(memory, 0u, 0xe1901f9fu);
+    put32(memory, 4u, 0xe1802f93u);
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 64u;
+    cpu.r[3] = 0x12345678u;
+    memory[64] = 0xabu; memory[65] = 0x89u;
+    memory[66] = 0x67u; memory[67] = 0x45u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0x456789abu);
+    assert(cpu.bus.exclusive_valid && cpu.bus.exclusive_address == 64u);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 0u);
+    assert(!cpu.bus.exclusive_valid);
+    assert(memory[64] == 0x78u && memory[65] == 0x56u &&
+           memory[66] == 0x34u && memory[67] == 0x12u);
+
+    /* A store without a fresh reservation fails without modifying RAM. */
+    cpu.r[15] = 4u; cpu.r[3] = 0xfeedfaceu;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 1u);
+    assert(memory[64] == 0x78u && memory[67] == 0x12u);
+
+    /* Any overlapping ordinary bus write invalidates the reservation. */
+    cpu.r[15] = 0u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.bus.exclusive_valid);
+    assert(ddvm_bus_write(&cpu.bus, 66u, 1u, 0u));
+    cpu.r[15] = 4u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 1u);
+
+    /* Exclusive accesses reject unaligned addresses and MMIO. */
+    cpu.r[15] = 0u; cpu.r[0] = 65u;
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_ABT);
+    assert(cpu.mmu_dfar == 65u);
+}
+
 static void test_sctlr_alignment_faults(void) {
     uint8_t ram[128] = {0};
     ddvm_arm32 cpu;
@@ -1554,6 +1594,7 @@ int main(void) {
     test_cpu_bus_faults_enter_abort();
     test_sctlr_alignment_faults();
     test_unaligned_ram_bus_access();
+    test_exclusive_word_accesses();
     test_sctlr_m_enables_mmu_for_block_transfers();
     test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_ap_permission_matrix();

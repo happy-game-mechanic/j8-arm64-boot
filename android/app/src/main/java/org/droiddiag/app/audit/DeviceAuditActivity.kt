@@ -458,8 +458,8 @@ internal object PartitionInventoryInspector {
             )
         } catch (_: java.io.FileNotFoundException) {
             PartitionInventoryResult(
-                emptyList(), "NOT_SUPPORTED", SOURCE,
-                "This metadata source is not present on this device."
+                emptyList(), "NOT_PRESENT_OR_HIDDEN", SOURCE,
+                "The source could not be opened. It may be absent or hidden by the Android environment; this does not establish that the device has no partitions."
             )
         } catch (_: java.io.IOException) {
             PartitionInventoryResult(
@@ -520,7 +520,7 @@ internal object KernelDeviceTreeInspector {
         node: String,
         label: String
     ): KernelDeviceTreeField {
-        var lastStatus = "NOT_SUPPORTED"
+        var lastStatus = "NOT_PRESENT_OR_HIDDEN"
         var lastSource = deviceTreeRoots.first() + "/" + node
         for (root in deviceTreeRoots) {
             val path = "$root/$node"
@@ -546,9 +546,19 @@ internal object KernelDeviceTreeInspector {
     ): KernelDeviceTreeField {
         return try {
             val file = java.io.File(path)
-            if (!file.exists() || !file.isFile) {
+            if (!file.exists()) {
                 return KernelDeviceTreeField(
-                    label, "Unavailable", "NOT_SUPPORTED", path
+                    label, "Unavailable", "NOT_PRESENT_OR_HIDDEN", path
+                )
+            }
+            if (!file.isFile) {
+                return KernelDeviceTreeField(
+                    label, "Unavailable", "NOT_A_FILE", path
+                )
+            }
+            if (!file.canRead()) {
+                return KernelDeviceTreeField(
+                    label, "Unavailable", "PERMISSION_DENIED", path
                 )
             }
             val bytes = java.io.FileInputStream(file).use { input ->
@@ -594,7 +604,7 @@ internal object KernelDeviceTreeInspector {
             )
         } catch (_: java.io.FileNotFoundException) {
             KernelDeviceTreeField(
-                label, "Unavailable", "NOT_SUPPORTED", path
+                label, "Unavailable", "NOT_PRESENT_OR_HIDDEN", path
             )
         } catch (_: java.io.IOException) {
             KernelDeviceTreeField(

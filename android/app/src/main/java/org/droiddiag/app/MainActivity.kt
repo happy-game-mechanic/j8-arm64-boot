@@ -346,12 +346,27 @@ class MainActivity : Activity() {
         controlsCard.addView(controlRow)
         vmPage.addView(controlsCard)
 
-        vmPage.addView(sectionHeading("VIRTUAL DISPLAY"))
+        vmPage.addView(sectionHeading("OUTPUT"))
         val displayCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(10, 10, 10, 10)
             setBackgroundColor(0xff0f172a.toInt())
         }
+        val outputTabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val displayTabButton = actionButton("Virtual Display") { selectOutputTab(false) }
+        val consoleTabButton = actionButton("Android Console") { selectOutputTab(true) }
+        outputTabs.addView(displayTabButton, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginEnd = 4 })
+        outputTabs.addView(consoleTabButton, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginStart = 4 })
+        displayCard.addView(outputTabs)
+
+        val outputWorkspace = FrameLayout(this)
         displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         displaySurface.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: android.view.View) {
@@ -382,11 +397,52 @@ class MainActivity : Activity() {
         displaySurface.addView(displayPlaceholder, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
-        val displayHeight = (180f * resources.displayMetrics.density).toInt()
-        displayCard.addView(displaySurface, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, displayHeight
+        outputWorkspace.addView(displaySurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
-        vmPage.addView(displayCard)
+
+        consoleLabel = TextView(this).apply {
+            textSize = 13f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setTextColor(0xffe2e8f0.toInt())
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xff0f172a.toInt())
+        }
+        consoleScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(consoleLabel)
+            visibility = android.view.View.GONE
+        }
+        outputWorkspace.addView(consoleScroll, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        displayCard.addView(outputWorkspace, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        vmPage.addView(displayCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        fun updateOutputTab(showConsole: Boolean) {
+            displaySurface.visibility = if (showConsole) android.view.View.GONE else android.view.View.VISIBLE
+            consoleScroll.visibility = if (showConsole) android.view.View.VISIBLE else android.view.View.GONE
+            displayTabButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (showConsole) 0xff334155.toInt() else 0xff1d4ed8.toInt()
+            )
+            consoleTabButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (showConsole) 0xff1d4ed8.toInt() else 0xff334155.toInt()
+            )
+            if (showConsole) {
+                consoleScroll.post { consoleScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+            } else {
+                refreshDisplayFrame()
+            }
+        }
+        fun selectOutputTab(showConsole: Boolean) = updateOutputTab(showConsole)
+        displayTabButton.setOnClickListener { updateOutputTab(false) }
+        consoleTabButton.setOnClickListener { updateOutputTab(true) }
+        updateOutputTab(false)
 
         vmPage.addView(sectionHeading("GUEST INPUT"))
         commandInput = EditText(this).apply {
@@ -399,22 +455,6 @@ class MainActivity : Activity() {
         vmPage.addView(commandInput)
         vmPage.addView(actionButton("Send to guest") { sendGuestInput() })
 
-        vmPage.addView(sectionHeading("CONSOLE"))
-        consoleLabel = TextView(this).apply {
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setTextColor(0xffe2e8f0.toInt())
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(0xff0f172a.toInt())
-        }
-        consoleScroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(consoleLabel)
-        }
-        vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
         pageFlipper.addView(vmPage,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 

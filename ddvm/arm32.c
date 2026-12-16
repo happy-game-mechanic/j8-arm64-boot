@@ -891,10 +891,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         (insn & 0x0ff00fffu) == 0x01b00f9fu) {
         const unsigned rn = (insn >> 16) & 15u;
         const unsigned rt = (insn >> 12) & 15u;
-        const unsigned kind = (insn >> 20) & 3u;
-        const unsigned width = kind == 1u ? 1u :
-                               kind == 3u ? 2u :
-                               kind == 0u ? 4u : 8u;
+        const unsigned opcode = (insn >> 20) & 15u;
+        const unsigned width = opcode == 0xdu ? 1u :
+                               opcode == 0xfu ? 2u :
+                               opcode == 0x9u ? 4u : 8u;
         if (rn == 15u || rt == 15u ||
             (width == 8u && ((rt & 1u) != 0u || rt >= 14u)))
             return ddvm_arm32_raise_undefined(c, pc);
@@ -924,10 +924,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         const unsigned rn = (insn >> 16) & 15u;
         const unsigned rd = (insn >> 12) & 15u;
         const unsigned rt = insn & 15u;
-        const unsigned kind = (insn >> 20) & 3u;
-        const unsigned width = kind == 1u ? 1u :
-                               kind == 3u ? 2u :
-                               kind == 0u ? 4u : 8u;
+        const unsigned opcode = (insn >> 20) & 15u;
+        const unsigned width = opcode == 0xdu ? 1u :
+                               opcode == 0xfu ? 2u :
+                               opcode == 0x9u ? 4u : 8u;
         if (rn == 15u || rd == 15u || rt == 15u ||
             rd == rn || rd == rt ||
             (width == 8u && ((rt & 1u) != 0u || rt >= 14u ||

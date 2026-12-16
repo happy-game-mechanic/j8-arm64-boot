@@ -6,10 +6,11 @@
 #include <string.h>
 
 static const uint32_t ddvm_vb1_firmware_rom[DDVM_MACHINE_VB1_FIRMWARE_SIZE / 4u] = {
-    [0] = UINT32_C(0xea000006), [1] = UINT32_C(0xea000005),
-    [2] = UINT32_C(0xea000004), [3] = UINT32_C(0xea000003),
-    [4] = UINT32_C(0xea000002), [5] = UINT32_C(0xea000001),
-    [6] = UINT32_C(0xeafffffe), [7] = UINT32_C(0xeafffffd),
+    [0] = UINT32_C(0xea000006),
+    [1] = UINT32_C(0xeafffffe), [2] = UINT32_C(0xeafffffe),
+    [3] = UINT32_C(0xeafffffe), [4] = UINT32_C(0xeafffffe),
+    [5] = UINT32_C(0xeafffffe), [6] = UINT32_C(0xeafffffe),
+    [7] = UINT32_C(0xeafffffe),
     [8] = UINT32_C(0xe59fd008), /* LDR sp, [pc, #8] */
     [9] = UINT32_C(0xe59f0008), /* LDR r0, [pc, #8] */
     [10] = UINT32_C(0xe12fff10), /* BX r0 */

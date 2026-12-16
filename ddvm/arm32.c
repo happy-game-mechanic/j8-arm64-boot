@@ -159,10 +159,12 @@ bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
 }
 
 bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
-                             unsigned width, uint32_t *value) {
-    if (!bus || !value || width != 4u) return false;
+                             unsigned width, uint64_t *value) {
+    if (!bus || !value ||
+        (width != 1u && width != 2u && width != 4u && width != 8u))
+        return false;
     bus->exclusive_valid = false;
-    if (address & 3u) {
+    if ((address & (width - 1u)) != 0u) {
         bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, DDVM_ACCESS_READ,
                                       address, width};
         return false;
@@ -174,10 +176,9 @@ bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
         return false;
     }
     const uint32_t offset = address - region->base;
-    *value = (uint32_t)region->ram[offset] |
-             ((uint32_t)region->ram[offset + 1u] << 8) |
-             ((uint32_t)region->ram[offset + 2u] << 16) |
-             ((uint32_t)region->ram[offset + 3u] << 24);
+    *value = 0u;
+    for (unsigned i = 0; i < width; ++i)
+        *value |= (uint64_t)region->ram[offset + i] << (8u * i);
     bus->exclusive_valid = true;
     bus->exclusive_address = address;
     bus->exclusive_width = width;
@@ -185,9 +186,11 @@ bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
 }
 
 bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
-                              unsigned width, uint32_t value, bool *stored) {
-    if (!bus || !stored || width != 4u) return false;
-    if (address & 3u) {
+                              unsigned width, uint64_t value, bool *stored) {
+    if (!bus || !stored ||
+        (width != 1u && width != 2u && width != 4u && width != 8u))
+        return false;
+    if ((address & (width - 1u)) != 0u) {
         bus->exclusive_valid = false;
         bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, DDVM_ACCESS_WRITE,
                                       address, width};
@@ -206,10 +209,8 @@ bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
     bus->exclusive_valid = false;
     if (!match) return true;
     const uint32_t offset = address - region->base;
-    region->ram[offset] = (uint8_t)value;
-    region->ram[offset + 1u] = (uint8_t)(value >> 8);
-    region->ram[offset + 2u] = (uint8_t)(value >> 16);
-    region->ram[offset + 3u] = (uint8_t)(value >> 24);
+    for (unsigned i = 0; i < width; ++i)
+        region->ram[offset + i] = (uint8_t)(value >> (8u * i));
     *stored = true;
     return true;
 }
@@ -882,48 +883,72 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return true;
     }
 
-    /* ARMv7 word exclusive load/store (Normal RAM only). */
-    if ((insn & 0x0ff00fffu) == 0x01900f9fu) { /* LDREX Rd,[Rn] */
+    /* ARMv7 exclusive byte, halfword, word and doubleword accesses.
+       These operations are supported only for normal, contiguous RAM. */
+    if ((insn & 0x0ff00fffu) == 0x01d00f9fu ||
+        (insn & 0x0ff00fffu) == 0x01f00f9fu ||
+        (insn & 0x0ff00fffu) == 0x01900f9fu ||
+        (insn & 0x0ff00fffu) == 0x01b00f9fu) {
         const unsigned rn = (insn >> 16) & 15u;
-        const unsigned rd = (insn >> 12) & 15u;
-        if (rn == 15u || rd == 15u)
+        const unsigned rt = (insn >> 12) & 15u;
+        const unsigned kind = (insn >> 20) & 3u;
+        const unsigned width = kind == 1u ? 1u :
+                               kind == 3u ? 2u :
+                               kind == 0u ? 4u : 8u;
+        if (rn == 15u || rt == 15u ||
+            (width == 8u && ((rt & 1u) != 0u || rt >= 14u)))
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
-        if ((address & 3u) != 0u) {
-            (void)raise_alignment_abort(c, address, 4u, DDVM_ACCESS_READ, pc);
+        if ((address & (width - 1u)) != 0u) {
+            (void)raise_alignment_abort(c, address, width,
+                                        DDVM_ACCESS_READ, pc);
             return true;
         }
-        uint32_t physical, value;
+        uint32_t physical;
         if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical)) {
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;
         }
-        if (!ddvm_bus_load_exclusive(&c->bus, physical, 4u, &value)) {
-            record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, 4u);
+        uint64_t value;
+        if (!ddvm_bus_load_exclusive(&c->bus, physical, width, &value)) {
+            record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, width);
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;
         }
-        c->r[rd] = value;
+        c->r[rt] = (uint32_t)value;
+        if (width == 8u) c->r[rt + 1u] = (uint32_t)(value >> 32);
         return true;
     }
-    if ((insn & 0x0ff00ff0u) == 0x01800f90u) { /* STREX Rd,Rm,[Rn] */
+    if ((insn & 0x0ff00ff0u) == 0x01c00f90u ||
+        (insn & 0x0ff00ff0u) == 0x01e00f90u ||
+        (insn & 0x0ff00ff0u) == 0x01800f90u ||
+        (insn & 0x0ff00ff0u) == 0x01a00f90u) {
         const unsigned rn = (insn >> 16) & 15u;
         const unsigned rd = (insn >> 12) & 15u;
-        const unsigned rm = insn & 15u;
-        if (rn == 15u || rd == 15u || rm == 15u ||
-            rd == rn || rd == rm)
+        const unsigned rt = insn & 15u;
+        const unsigned kind = (insn >> 20) & 3u;
+        const unsigned width = kind == 1u ? 1u :
+                               kind == 3u ? 2u :
+                               kind == 0u ? 4u : 8u;
+        if (rn == 15u || rd == 15u || rt == 15u ||
+            rd == rn || rd == rt ||
+            (width == 8u && ((rt & 1u) != 0u || rt >= 14u ||
+                             rd == rt + 1u)))
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
-        if ((address & 3u) != 0u) {
-            (void)raise_alignment_abort(c, address, 4u, DDVM_ACCESS_WRITE, pc);
+        if ((address & (width - 1u)) != 0u) {
+            (void)raise_alignment_abort(c, address, width,
+                                        DDVM_ACCESS_WRITE, pc);
             return true;
         }
         uint32_t physical;
         if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical)) {
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;
         }
+        uint64_t value = c->r[rt];
+        if (width == 8u) value |= (uint64_t)c->r[rt + 1u] << 32;
         bool stored = false;
-        if (!ddvm_bus_store_exclusive(&c->bus, physical, 4u, c->r[rm],
+        if (!ddvm_bus_store_exclusive(&c->bus, physical, width, value,
                                       &stored)) {
-            record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, 4u);
+            record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, width);
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;
         }
         c->r[rd] = stored ? 0u : 1u;

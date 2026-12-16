@@ -1777,9 +1777,10 @@ static void test_vb1_canonical_board_profile(void) {
     assert(ddvm_bus_read(&machine.cpu.bus, 0u, 4u, DDVM_ACCESS_READ, &rom_word));
     assert(rom_word == UINT32_C(0xea000006));
     assert(!ddvm_bus_write(&machine.cpu.bus, 0u, 4u, 0u));
-    assert(ddvm_machine_step(&machine));
-    assert(ddvm_machine_step(&machine));
-    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine)); /* reset vector branch */
+    assert(ddvm_machine_step(&machine)); /* establish stack */
+    assert(ddvm_machine_step(&machine)); /* load RAM handoff */
+    assert(ddvm_machine_step(&machine)); /* branch to RAM */
     assert(machine.cpu.r[13] == DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP);
     assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY);
     ddvm_machine_reset(&machine);

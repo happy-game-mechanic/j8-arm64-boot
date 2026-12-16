@@ -162,7 +162,7 @@ class DeviceAuditActivity : Activity() {
                 }
                 partitionInventory.note?.let { appendLine("Note: $it") }
                 appendLine()
-                appendLine("RDA.8 · ANDROID-VISIBLE STORAGE VOLUMES")
+                appendLine("RDA.9 · ANDROID-VISIBLE STORAGE VOLUMES")
                 appendLine("These are Android logical storage volumes, not a physical partition map.")
                 val storageVolumes = AndroidStorageVolumeInspector.collect(this)
                 appendLine("Status: ${storageVolumes.status}")
@@ -644,7 +644,7 @@ internal data class AndroidStorageVolumeResult(
 )
 
 /**
- * RDA.8: enumerates only Android's public logical-storage-volume API.
+ * RDA.9: enumerates only Android's public logical-storage-volume API.
  * This is not a physical partition inventory. No paths, UUIDs, file contents,
  * mount operations, raw block devices, or storage writes are performed.
  */

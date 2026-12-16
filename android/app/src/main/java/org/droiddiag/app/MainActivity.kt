@@ -10,6 +10,10 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +22,8 @@ import android.widget.Button
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.text.InputType
 import android.widget.LinearLayout
@@ -26,6 +32,8 @@ import android.widget.TextView
 import android.widget.ViewFlipper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class MainActivity : Activity() {
     companion object {
@@ -39,6 +47,7 @@ class MainActivity : Activity() {
     private external fun nativeInstallPayloads(bin: ByteArray, elf: ByteArray, sectorCount: Long): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
+    private external fun nativeCopyDisplayFrame(target: ByteBuffer): Long
     private external fun nativeStart(): Boolean
     private external fun nativeStop()
     private external fun nativeReset(): Boolean
@@ -90,6 +99,19 @@ class MainActivity : Activity() {
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var consoleScroll: ScrollView
+    private lateinit var displayImage: ImageView
+    private lateinit var displayPlaceholder: TextView
+    private var displayBitmap: Bitmap? = null
+    private val displayBuffer = ByteBuffer.allocateDirect(1920 * 1080 * 4).order(ByteOrder.nativeOrder())
+    private val displayHandler = Handler(Looper.getMainLooper())
+    @Volatile private var displayRefreshActive = false
+    private val displayRefreshTask = object : Runnable {
+        override fun run() {
+            if (!displayRefreshActive) return
+            refreshDisplayFrame()
+            displayHandler.postDelayed(this, 33L)
+        }
+    }
     private lateinit var commandInput: EditText
     private lateinit var pageFlipper: ViewFlipper
     private lateinit var pageIndicator: TextView
@@ -312,6 +334,36 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 6 })
         controlsCard.addView(controlRow)
         vmPage.addView(controlsCard)
+
+        vmPage.addView(sectionHeading("VIRTUAL DISPLAY"))
+        val displayCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 10, 10, 10)
+            setBackgroundColor(0xff0f172a.toInt())
+        }
+        val displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        displayImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = android.view.View.GONE
+            contentDescription = "DDVM guest virtual display"
+        }
+        displayPlaceholder = TextView(this).apply {
+            text = "640 × 480 RGB565 · waiting for guest display output"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(0xffcbd5e1.toInt())
+        }
+        displaySurface.addView(displayImage, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        displaySurface.addView(displayPlaceholder, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val displayHeight = (180f * resources.displayMetrics.density).toInt()
+        displayCard.addView(displaySurface, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, displayHeight
+        ))
+        vmPage.addView(displayCard)
 
         vmPage.addView(sectionHeading("GUEST INPUT"))
         commandInput = EditText(this).apply {
@@ -542,6 +594,7 @@ class MainActivity : Activity() {
 
     private fun launchExecution() {
         executionRequested = true
+        startDisplayRefresh()
         statusLabel.text = "DDVM running · ARM32"
         executionThread = Thread({
             var state = 1
@@ -566,6 +619,7 @@ class MainActivity : Activity() {
 
     private fun stopExecution() {
         executionRequested = false
+        stopDisplayRefresh()
         if (engineReady) nativeStop()
         val thread = executionThread
         if (thread != null && thread !== Thread.currentThread()) {
@@ -574,6 +628,41 @@ class MainActivity : Activity() {
             }
         }
         executionThread = null
+    }
+
+    private fun startDisplayRefresh() {
+        if (displayRefreshActive) return
+        displayRefreshActive = true
+        displayHandler.post(displayRefreshTask)
+    }
+
+    private fun stopDisplayRefresh() {
+        displayRefreshActive = false
+        displayHandler.removeCallbacks(displayRefreshTask)
+    }
+
+    private fun refreshDisplayFrame() {
+        if (!engineReady || !::displayImage.isInitialized || !displayImage.isAttachedToWindow) return
+        val dimensions = nativeCopyDisplayFrame(displayBuffer)
+        if (dimensions == 0L) {
+            displayImage.visibility = android.view.View.GONE
+            displayPlaceholder.text = "Virtual display disabled · waiting for guest output"
+            displayPlaceholder.visibility = android.view.View.VISIBLE
+            return
+        }
+        val width = (dimensions ushr 32).toInt()
+        val height = dimensions.toInt()
+        if (width !in 1..1920 || height !in 1..1080 ||
+            width.toLong() * height.toLong() * 4L > displayBuffer.capacity().toLong()) return
+        if (displayBitmap == null || displayBitmap?.width != width || displayBitmap?.height != height) {
+            displayBitmap?.recycle()
+            displayBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        displayBuffer.position(0)
+        displayBitmap?.copyPixelsFromBuffer(displayBuffer)
+        displayImage.setImageBitmap(displayBitmap)
+        displayImage.visibility = android.view.View.VISIBLE
+        displayPlaceholder.visibility = android.view.View.GONE
     }
 
     private fun sendGuestInput() {
@@ -870,6 +959,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopDisplayRefresh()
+        displayBitmap?.recycle()
+        displayBitmap = null
         stopExecution()
         destroyEngine()
         super.onDestroy()

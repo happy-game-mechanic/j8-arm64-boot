@@ -80,6 +80,15 @@ int main(void) {
     write32(&bus, GICD_BASE + GICD_ISENABLER + 4u, 1u << 8);
     assert(ddvm_gicv2_irq_asserted(&gic));
 
+    /* SPI target routing honors the single implemented CPU target bit. */
+    assert(ddvm_bus_write(&bus, GICD_BASE + GICD_ITARGETSR + 40u,
+                          1u, 0u));
+    assert(!ddvm_gicv2_irq_asserted(&gic));
+    assert(ddvm_bus_write(&bus, GICD_BASE + GICD_ITARGETSR + 40u,
+                          1u, 1u));
+    assert(ddvm_gicv2_irq_asserted(&gic));
+    assert(read32(&bus, GICD_BASE + 0xc00u) == UINT32_C(0x55555555));
+
     puts("DDVM GICv2 distributor, CPU interface, priority and EOI: PASS");
     return 0;
 }

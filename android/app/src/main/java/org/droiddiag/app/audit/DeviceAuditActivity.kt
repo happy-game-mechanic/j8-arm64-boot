@@ -79,41 +79,48 @@ class DeviceAuditActivity : Activity() {
         renderAudit()
     }
 
+    private var auditRequestId = 0
+
     private fun renderAudit() {
-        val timestamp = SimpleDateFormat(
-            "yyyy-MM-dd HH:mm:ss Z", Locale.US
-        ).format(Date())
-        val fields = DeviceIdentityInspector.collect()
-        reportView.text = buildString {
-            appendLine("READ-ONLY DEVICE IDENTIFICATION")
-            appendLine("Collected: $timestamp")
-            appendLine("Collection status: completed for this milestone")
-            appendLine()
-            fields.forEach { field ->
-                appendLine("${field.label}: ${field.value}")
-                appendLine("  Status: ${field.status}")
+        val requestId = ++auditRequestId
+        reportView.text = "Collecting read-only device and boot-security information…"
+        Thread({
+            val timestamp = SimpleDateFormat(
+                "yyyy-MM-dd HH:mm:ss Z", Locale.US
+            ).format(Date())
+            val identityFields = DeviceIdentityInspector.collect()
+            val securityFields = BootSecurityInspector.collect(this)
+            val report = buildString {
+                appendLine("READ-ONLY DEVICE AUDIT")
+                appendLine("Collected: $timestamp")
+                appendLine()
+                appendLine("RDA.2 · DEVICE AND BUILD IDENTIFICATION")
+                identityFields.forEach { field ->
+                    appendLine("${field.label}: ${field.value}")
+                    appendLine("  Status: ${field.status}")
+                }
+                appendLine()
+                appendLine("RDA.3 · BOOT SECURITY INSPECTION")
+                securityFields.forEach { field ->
+                    appendLine("${field.label}: ${field.value}")
+                    appendLine("  Status: ${field.status}")
+                    appendLine("  Source: ${field.source}")
+                }
+                appendLine()
+                appendLine("SAFETY")
+                appendLine("- Read-only inspection; no settings changed")
+                appendLine("- No serial number, IMEI, Android ID, or account data")
+                appendLine("- No root access, hidden APIs, or security bypass")
+                appendLine("- No partition reads, firmware dumps, USB, or storage access")
+                appendLine("- OEM unlocking permission, bootloader lock, and Verified Boot are separate")
+                appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
+                appendLine()
+                appendLine("Later audit milestones are not included in this result.")
             }
-            appendLine()
-            appendLine("RDA.2 · DEVICE AND BUILD IDENTIFICATION")
-            appendLine("- Public Android Build and runtime properties only")
-            appendLine("- No serial number, IMEI, Android ID, or account data")
-            appendLine()
-            appendLine("RDA.3 · BOOT SECURITY INSPECTION")
-            BootSecurityInspector.collect(this).forEach { field ->
-                appendLine("${field.label}: ${field.value}")
-                appendLine("  Status: ${field.status}")
-                appendLine("  Source: ${field.source}")
+            runOnUiThread {
+                if (!isFinishing && requestId == auditRequestId) reportView.text = report
             }
-            appendLine()
-            appendLine("SAFETY")
-            appendLine("- Read-only inspection; no settings changed")
-            appendLine("- No root access, hidden APIs, or security bypass")
-            appendLine("- No partition reads, firmware dumps, USB, or storage access")
-            appendLine("- Bootloader lock and Verified Boot are separate observations")
-            appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
-            appendLine()
-            appendLine("Later audit milestones are not included in this result.")
-        }
+        }, "RDA-Device-Audit").start()
     }
 }
 

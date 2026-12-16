@@ -1,0 +1,107 @@
+name: DroidDiag RDA Debug APK (Non-Destructive)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rda-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-rda-debug-apk:
+    if: github.ref == 'refs/heads/feature/read-only-device-audit-rda'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout RDA branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/read-only-device-audit-rda
+
+      - name: Verify selected source branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/feature/read-only-device-audit-rda"
+          printf 'Building RDA branch commit: %s\\n' "$GITHUB_SHA"
+
+      - name: Run RDA static safety checks
+        run: python3 android/tools/verify_rda_safety.py
+
+      - name: Install ARM32 guest build toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf
+
+      - name: Generate required DDVM payloads without cleaning
+        run: make -C ddvm raw-bin guest.elf
+
+      - name: Verify generated payloads before Android packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s ddvm/build/DroidDiag.bin
+          test -s ddvm/guest.elf
+          test "$(stat -c %s ddvm/build/DroidDiag.bin)" -le 49152
+          test "$(stat -c %s ddvm/guest.elf)" -le 49152
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Assemble RDA-enabled debug APK
+        run: gradle --no-daemon -p android :app:assembleDebug
+
+      - name: Verify APK payloads and ARM32 native library
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          python3 - "$APK" <<'PY'
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+          required = {
+              "assets/DroidDiag.bin": 12 * 4096,
+              "assets/kernel.elf": 12 * 4096,
+          }
+          with zipfile.ZipFile(apk) as archive:
+              names = set(archive.namelist())
+              for name, maximum_size in required.items():
+                  if name not in names:
+                      raise SystemExit(f"Missing APK asset: {name}")
+                  size = archive.getinfo(name).file_size
+                  if size <= 0 or size > maximum_size:
+                      raise SystemExit(f"Invalid payload size for {name}: {size}")
+                  print(f"Verified {name}: {size} bytes")
+              native_lib = "lib/armeabi-v7a/libdroiddiag_native.so"
+              if native_lib not in names:
+                  raise SystemExit(f"Missing ARM32 native library: {native_lib}")
+              print(f"Verified {native_lib}")
+          PY
+
+      - name: Upload verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: droiddiag-rda-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

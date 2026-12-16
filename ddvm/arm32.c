@@ -100,6 +100,18 @@ bool ddvm_bus_read(ddvm_memory_bus *bus, uint32_t address, unsigned width,
     return true;
 }
 
+static void invalidate_exclusive_on_write(ddvm_memory_bus *bus,
+                                             uint32_t address,
+                                             unsigned width) {
+    if (!bus || !bus->exclusive_valid) return;
+    const uint64_t write_end = (uint64_t)address + width;
+    const uint64_t exclusive_end =
+        (uint64_t)bus->exclusive_address + bus->exclusive_width;
+    if ((uint64_t)address < exclusive_end &&
+        (uint64_t)bus->exclusive_address < write_end)
+        bus->exclusive_valid = false;
+}
+
 bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
                     uint32_t value) {
     if (!bus || (width != 1u && width != 2u && width != 4u)) return false;
@@ -111,10 +123,7 @@ bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
     ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_WRITE);
     if (!region) return false;
     const uint32_t offset = address - region->base;
-    const uint64_t write_end = (uint64_t)address + width;
-    const uint64_t exclusive_end = (uint64_t)bus->exclusive_address + bus->exclusive_width;
-    if (bus->exclusive_valid && address < exclusive_end && bus->exclusive_address < write_end)
-        bus->exclusive_valid = false;
+    invalidate_exclusive_on_write(bus, address, width);
     if (region->ram) {
         region->ram[offset] = (uint8_t)value;
         if (width >= 2u) region->ram[offset + 1u] = (uint8_t)(value >> 8);
@@ -202,6 +211,7 @@ bool ddvm_bus_write_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
             DDVM_ACCESS_WRITE, address, width};
         return false;
     }
+    invalidate_exclusive_on_write(bus, address, width);
     const uint32_t offset = address - region->base;
     for (unsigned i = 0; i < width; ++i)
         region->ram[offset + i] = (uint8_t)(value >> (8u * i));
@@ -422,6 +432,7 @@ static bool exception_entry(ddvm_arm32 *c, uint32_t mode,
                             uint32_t vector_offset, uint32_t return_address) {
     const int bank = mode_bank(mode);
     if (bank <= 0) return false;
+    c->bus.exclusive_valid = false;
     c->spsr[bank] = c->cpsr;
     switch_mode(c, mode);
     c->r[14] = return_address;
@@ -480,6 +491,9 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     memset(&c->mmu_fault, 0, sizeof(c->mmu_fault));
     c->mmu_dfsr = c->mmu_ifsr = c->mmu_dfar = c->mmu_ifar = 0;
     memset(&c->bus.fault, 0, sizeof(c->bus.fault));
+    c->bus.exclusive_valid = false;
+    c->bus.exclusive_address = 0u;
+    c->bus.exclusive_width = 0u;
     c->cpsr = DDVM_ARM32_MODE_USR;
     c->exception_vector_base = 0u;
     c->fiq_pending = false;

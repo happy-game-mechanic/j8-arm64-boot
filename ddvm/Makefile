@@ -10,10 +10,12 @@ ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linke
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
-.PHONY: all test test_display test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
-all: test_display test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+.PHONY: all test test_display test_display_render test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
+all: test_display test_display_render test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 test_display: arm32.c mmu.c display.c test_display.c display.h arm32.h mmu.h
 	$(CC) $(CFLAGS) arm32.c mmu.c display.c test_display.c -o $@
+test_display_render: display.c display_render.c test_display_render.c display.h display_render.h arm32.h mmu.h
+	$(CC) $(CFLAGS) arm32.c mmu.c display.c display_render.c test_display_render.c -o $@
 test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
@@ -38,8 +40,9 @@ test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_display test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+test: test_display test_display_render test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 	./test_display
+	./test_display_render
 	./test_ramfs
 	./test_fs_policy
 	./test_arm32

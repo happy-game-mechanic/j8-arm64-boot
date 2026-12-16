@@ -33,14 +33,14 @@ int main(void) {
     assert(ddvm_gicv2_map(&bus, &gic, GICD_BASE, GICC_BASE));
     assert(bus.region_count == 2u);
 
-    /* No interrupt is delivered until both interfaces are enabled. */
+    /* Pending interrupts remain masked until the individual IRQ is enabled. */
     assert(read32(&bus, GICD_BASE + 4u) == 1u);
     assert(ddvm_gicv2_raise(&gic, 40u));
     assert(!ddvm_gicv2_irq_asserted(&gic));
     write32(&bus, GICD_BASE + GICD_CTLR, 1u);
     assert(!ddvm_gicv2_irq_asserted(&gic));
     write32(&bus, GICC_BASE + GICC_CTLR, 1u);
-    assert(ddvm_gicv2_irq_asserted(&gic));
+    assert(!ddvm_gicv2_irq_asserted(&gic));
 
     /* Enable IRQs 40 and 41; lower numeric priority wins arbitration. */
     write32(&bus, GICD_BASE + GICD_ISENABLER + 4u,

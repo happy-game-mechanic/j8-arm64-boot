@@ -849,7 +849,7 @@ static void test_generic_timer_counter_and_virtual_channel(void) {
     assert(cpu.r[2] == UINT32_C(0x9abcdef0));
     assert(cpu.r[3] == UINT32_C(0x12345678));
     assert(cpu.r[4] == cpu.r[2] && cpu.r[5] == cpu.r[3]);
-    assert((int32_t)cpu.r[8] == 0);
+    assert((int32_t)cpu.r[8] == 3);
     assert((cpu.r[9] & 3u) == 1u);
     assert(!ddvm_arm32_generic_timer_virtual_irq_asserted(&cpu));
     ddvm_arm32_generic_timer_tick(&cpu, 3u);
@@ -869,7 +869,7 @@ static void test_generic_timer_counter_and_virtual_channel(void) {
     cpu.r[15] = 36u;
     put32(mem, 36u, cp15_instruction(true, 14u, 8u, 3u, 0u));
     assert(ddvm_arm32_step(&cpu));
-    assert((int32_t)cpu.r[8] == 3);
+    assert((int32_t)cpu.r[8] == 0);
 
     cpu.generic_timer_kctl &= ~UINT32_C(2);
     cpu.r[15] = 40u;

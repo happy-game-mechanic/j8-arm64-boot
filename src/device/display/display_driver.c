@@ -1,4 +1,5 @@
 #include "display_driver.h"
+#include "display_graphics.h"
 
 #define DISPLAY_REG_ID          0u
 #define DISPLAY_REG_CONTROL     1u
@@ -13,32 +14,51 @@
 #define DISPLAY_ID              UINT32_C(0x44445644)
 #define DISPLAY_CONTROL_ENABLE  UINT32_C(1)
 #define DISPLAY_STATUS_ACTIVE   UINT32_C(1)
-#define DISPLAY_FORMAT_RGB565   UINT32_C(1)
+#define DISPLAY_FORMAT_RGB565   DDVM_GRAPHICS_FORMAT_RGB565
 #define DISPLAY_WIDTH           640u
 #define DISPLAY_HEIGHT          480u
 #define DISPLAY_STRIDE          (DISPLAY_WIDTH * 2u)
 #define DISPLAY_FRAME_BYTES     (DISPLAY_STRIDE * DISPLAY_HEIGHT)
 
-static uint16_t test_pattern_pixel(uint32_t x, uint32_t y)
+static int draw_startup_screen(ddvm_graphics *graphics)
 {
-    if (x < 8u || y < 8u || x >= DISPLAY_WIDTH - 8u ||
-        y >= DISPLAY_HEIGHT - 8u)
-        return UINT16_C(0xffff);
-    if (x < 80u) return UINT16_C(0xf800);
-    if (x < 160u) return UINT16_C(0x07e0);
-    if (x < 240u) return UINT16_C(0x001f);
-    if (x < 320u) return UINT16_C(0xffff);
-    if (x < 400u) return UINT16_C(0xffe0);
-    if (x < 480u) return UINT16_C(0xf81f);
-    if (x < 560u) return UINT16_C(0x07ff);
-    return UINT16_C(0x0000);
+    static const uint32_t bar_colors[8] = {
+        UINT32_C(0xffff0000), UINT32_C(0xff00ff00),
+        UINT32_C(0xff0000ff), UINT32_C(0xffffff00),
+        UINT32_C(0xff00ffff), UINT32_C(0xffff00ff),
+        UINT32_C(0xffffffff), UINT32_C(0xff808080)
+    };
+
+    if (!ddvm_graphics_clear(graphics, UINT32_C(0xff101820)) ||
+        !ddvm_graphics_fill_rect(graphics, 0, 0, DISPLAY_WIDTH, 64,
+                                 UINT32_C(0xff202c3a)) ||
+        !ddvm_graphics_draw_text(graphics, 24, 16, "DROIDDIAG",
+                                 UINT32_C(0xffffffff), 4u) ||
+        !ddvm_graphics_draw_text(graphics, 26, 78, "VIRTUAL DISPLAY",
+                                 UINT32_C(0xffb8c7d9), 2u) ||
+        !ddvm_graphics_fill_rect(graphics, 0, 120, DISPLAY_WIDTH, 200,
+                                 UINT32_C(0xff080c12)))
+        return 0;
+
+    for (uint32_t i = 0u; i < 8u; ++i) {
+        if (!ddvm_graphics_fill_rect(graphics, (int32_t)(i * 80u), 140,
+                                     80u, 160u, bar_colors[i]))
+            return 0;
+    }
+
+    if (!ddvm_graphics_draw_text(graphics, 24, 356, "GUEST GRAPHICS READY",
+                                 UINT32_C(0xffe6edf5), 2u) ||
+        !ddvm_graphics_draw_text(graphics, 24, 390, "RGB565 640X480",
+                                 UINT32_C(0xff8fa6bd), 2u))
+        return 0;
+    return 1;
 }
 
 int ddvm_builtin_display_initialize(void)
 {
     volatile uint32_t *registers =
         (volatile uint32_t *)DDVM_BUILTIN_DISPLAY_MMIO_BASE;
-    volatile uint16_t *framebuffer;
+    ddvm_graphics graphics;
     uint32_t framebuffer_address;
     uint32_t framebuffer_size;
 
@@ -57,17 +77,11 @@ int ddvm_builtin_display_initialize(void)
     registers[DISPLAY_REG_STRIDE] = DISPLAY_STRIDE;
     registers[DISPLAY_REG_FORMAT] = DISPLAY_FORMAT_RGB565;
 
-    /*
-     * Paint a 640x120 diagnostic band. The rest of the zeroed framebuffer
-     * remains black. Incrementing a row pointer avoids compiler-generated
-     * multiply/carry sequences unsupported by the current ARM32 interpreter.
-     */
-    framebuffer = (volatile uint16_t *)framebuffer_address;
-    for (uint32_t y = 0u; y < 120u; ++y) {
-        for (uint32_t x = 0u; x < DISPLAY_WIDTH; ++x)
-            framebuffer[x] = test_pattern_pixel(x, y);
-        framebuffer += DISPLAY_WIDTH;
-    }
+    if (!ddvm_graphics_init(&graphics, (volatile void *)framebuffer_address,
+                            framebuffer_size, DISPLAY_WIDTH, DISPLAY_HEIGHT,
+                            DISPLAY_STRIDE, DISPLAY_FORMAT_RGB565) ||
+        !draw_startup_screen(&graphics))
+        return 0;
 
     registers[DISPLAY_REG_CONTROL] = DISPLAY_CONTROL_ENABLE;
     return registers[DISPLAY_REG_STATUS] == DISPLAY_STATUS_ACTIVE;

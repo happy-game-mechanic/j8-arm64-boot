@@ -160,7 +160,13 @@ bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
 
 bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
                              unsigned width, uint32_t *value) {
-    if (!bus || !value || width != 4u || (address & 3u)) return false;
+    if (!bus || !value || width != 4u) return false;
+    bus->exclusive_valid = false;
+    if (address & 3u) {
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, DDVM_ACCESS_READ,
+                                      address, width};
+        return false;
+    }
     ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_READ);
     if (!region || !region->ram) {
         if (region) bus->fault = (ddvm_bus_fault){DDVM_FAULT_DEVICE,
@@ -180,7 +186,13 @@ bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
 
 bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
                               unsigned width, uint32_t value, bool *stored) {
-    if (!bus || !stored || width != 4u || (address & 3u)) return false;
+    if (!bus || !stored || width != 4u) return false;
+    if (address & 3u) {
+        bus->exclusive_valid = false;
+        bus->fault = (ddvm_bus_fault){DDVM_FAULT_ALIGNMENT, DDVM_ACCESS_WRITE,
+                                      address, width};
+        return false;
+    }
     *stored = false;
     ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_WRITE);
     if (!region || !region->ram) {
@@ -279,12 +291,9 @@ static bool translate_cpu_address(ddvm_arm32 *c, uint32_t address,
     return false;
 }
 
-static bool check_data_alignment(ddvm_arm32 *c, uint32_t address,
-                                  unsigned width, ddvm_access access,
-                                  uint32_t instruction_address) {
-    if (width <= 1u || !(c->mmu_sctlr & DDVM_ARM32_SCTLR_A) ||
-        (address & (width - 1u)) == 0u)
-        return true;
+static bool raise_alignment_abort(ddvm_arm32 *c, uint32_t address,
+                                    unsigned width, ddvm_access access,
+                                    uint32_t instruction_address) {
     const bool write = access == DDVM_ACCESS_WRITE;
     c->mmu_fault.kind = DDVM_MMU_FAULT_ALIGNMENT;
     c->mmu_fault.access = write ? DDVM_MMU_WRITE : DDVM_MMU_READ;
@@ -296,6 +305,16 @@ static bool check_data_alignment(ddvm_arm32 *c, uint32_t address,
                                     address, width};
     (void)ddvm_arm32_raise_data_abort(c, instruction_address);
     return false;
+}
+
+static bool check_data_alignment(ddvm_arm32 *c, uint32_t address,
+                                  unsigned width, ddvm_access access,
+                                  uint32_t instruction_address) {
+    if (width <= 1u || !(c->mmu_sctlr & DDVM_ARM32_SCTLR_A) ||
+        (address & (width - 1u)) == 0u)
+        return true;
+    return raise_alignment_abort(c, address, width, access,
+                                 instruction_address);
 }
 
 static bool read32(ddvm_arm32 *c, uint32_t address, uint32_t *value,
@@ -870,8 +889,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         if (rn == 15u || rd == 15u)
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
-        if (!check_data_alignment(c, address, 4u, DDVM_ACCESS_READ, pc))
+        if ((address & 3u) != 0u) {
+            (void)raise_alignment_abort(c, address, 4u, DDVM_ACCESS_READ, pc);
             return true;
+        }
         uint32_t physical, value;
         if (!translate_cpu_address(c, address, DDVM_MMU_READ, &physical)) {
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;
@@ -891,8 +912,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             rd == rn || rd == rm)
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
-        if (!check_data_alignment(c, address, 4u, DDVM_ACCESS_WRITE, pc))
+        if ((address & 3u) != 0u) {
+            (void)raise_alignment_abort(c, address, 4u, DDVM_ACCESS_WRITE, pc);
             return true;
+        }
         uint32_t physical;
         if (!translate_cpu_address(c, address, DDVM_MMU_WRITE, &physical)) {
             (void)ddvm_arm32_raise_data_abort(c, pc); return true;

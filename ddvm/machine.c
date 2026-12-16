@@ -1191,8 +1191,7 @@ bool ddvm_machine_step(ddvm_machine *machine) {
         }
         if (machine->cpu.r[15] == machine->firmware.handoff_entry) {
             machine->firmware.status = DDVM_FIRMWARE_HANDED_OFF;
-        } else if (machine->cpu.r[15] < DDVM_MACHINE_VB1_FIRMWARE_BASE ||
-                   machine->cpu.r[15] >= DDVM_MACHINE_VB1_FIRMWARE_BASE +
+        } else if (machine->cpu.r[15] >= DDVM_MACHINE_VB1_FIRMWARE_BASE +
                                            DDVM_MACHINE_VB1_FIRMWARE_SIZE) {
             firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
             return true;

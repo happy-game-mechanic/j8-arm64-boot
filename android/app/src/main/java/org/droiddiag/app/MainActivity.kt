@@ -612,6 +612,7 @@ class MainActivity : Activity() {
                     statusLabel.text = "DDVM stopped · $finalStatus"
                     appendConsole("Execution finished: $finalStatus")
                 }
+                stopDisplayRefresh()
                 executionRequested = false
             }
         }, "DDVM-ARM32").apply { start() }

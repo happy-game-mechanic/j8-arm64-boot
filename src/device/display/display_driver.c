@@ -21,16 +21,17 @@
 
 static uint16_t test_pattern_pixel(uint32_t x, uint32_t y)
 {
-    static const uint16_t bars[8] = {
-        UINT16_C(0xf800), UINT16_C(0x07e0),
-        UINT16_C(0x001f), UINT16_C(0xffff),
-        UINT16_C(0xffe0), UINT16_C(0xf81f),
-        UINT16_C(0x07ff), UINT16_C(0x0000)
-    };
     if (x < 8u || y < 8u || x >= DISPLAY_WIDTH - 8u ||
         y >= DISPLAY_HEIGHT - 8u)
         return UINT16_C(0xffff);
-    return bars[(x * 8u) / DISPLAY_WIDTH];
+    if (x < 80u) return UINT16_C(0xf800);
+    if (x < 160u) return UINT16_C(0x07e0);
+    if (x < 240u) return UINT16_C(0x001f);
+    if (x < 320u) return UINT16_C(0xffff);
+    if (x < 400u) return UINT16_C(0xffe0);
+    if (x < 480u) return UINT16_C(0xf81f);
+    if (x < 560u) return UINT16_C(0x07ff);
+    return UINT16_C(0x0000);
 }
 
 int ddvm_builtin_display_initialize(void)

@@ -356,8 +356,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val displayTabButton = actionButton("Virtual Display") { selectOutputTab(false) }
-        val consoleTabButton = actionButton("Android Console") { selectOutputTab(true) }
+        val displayTabButton = actionButton("Virtual Display") { }
+        val consoleTabButton = actionButton("Android Console") { }
         outputTabs.addView(displayTabButton, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         ).apply { marginEnd = 4 })
@@ -439,7 +439,6 @@ class MainActivity : Activity() {
                 refreshDisplayFrame()
             }
         }
-        fun selectOutputTab(showConsole: Boolean) = updateOutputTab(showConsole)
         displayTabButton.setOnClickListener { updateOutputTab(false) }
         consoleTabButton.setOnClickListener { updateOutputTab(true) }
         updateOutputTab(false)

@@ -1,6 +1,5 @@
 #include "display_graphics.h"
 
-#include <limits.h>
 
 #define DDVM_GRAPHICS_MAX_WIDTH UINT32_C(1920)
 #define DDVM_GRAPHICS_MAX_HEIGHT UINT32_C(1080)

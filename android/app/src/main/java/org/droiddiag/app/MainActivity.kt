@@ -941,6 +941,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
         if (!usbReceiverRegistered) {
             val filter = android.content.IntentFilter().apply {
                 addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -952,11 +953,6 @@ class MainActivity : Activity() {
             usbReceiverRegistered = true
         }
         refreshUsbStatus()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        activityStarted = true
         if (executionRequested && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
             refreshDisplayFrame()
             startDisplayRefresh()

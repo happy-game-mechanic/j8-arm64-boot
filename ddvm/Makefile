@@ -10,9 +10,9 @@ ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linke
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
-.PHONY: all test test_display test_display_render test_guest_graphics test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
-all: test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
-test_display: arm32.c mmu.c display.c test_display.c display.h arm32.h mmu.h
+.PHONY: all test test_guest_output test_display test_display_render test_guest_graphics test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
+all: test_guest_output test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+test_guest_output: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_guest_output.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h\n\t$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_guest_output.c -o $@\ntest_display: arm32.c mmu.c display.c test_display.c display.h arm32.h mmu.h
 	$(CC) $(CFLAGS) arm32.c mmu.c display.c test_display.c -o $@
 test_display_render: display.c display_render.c test_display_render.c display.h display_render.h arm32.h mmu.h
 	$(CC) $(CFLAGS) arm32.c mmu.c display.c display_render.c test_display_render.c -o $@
@@ -42,7 +42,7 @@ test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+test: test_guest_output test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 	./test_display
 	./test_display_render
 	./test_guest_graphics
@@ -98,4 +98,4 @@ guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot t
 	./test_elf_to_bin guest.elf $(RAW_BIN)
 	./test_single_init_handoff guest.elf $(RAW_BIN)
 clean:
-	rm -f test_display test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_BUILD)/display_graphics.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_guest_output test_display test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_BUILD)/display_graphics.o $(RAW_ELF) $(RAW_BIN)

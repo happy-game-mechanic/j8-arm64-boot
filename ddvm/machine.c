@@ -71,8 +71,6 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
                  DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
         overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
-                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
-        overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
                  DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE) ||
         overlaps(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE,
                  DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||

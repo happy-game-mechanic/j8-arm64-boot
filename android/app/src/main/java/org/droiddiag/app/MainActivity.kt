@@ -127,6 +127,7 @@ class MainActivity : Activity() {
     private lateinit var usbChoices: RadioGroup
     private lateinit var nextButton: Button
     @Volatile private var executionRequested = false
+    @Volatile private var executionGeneration = 0
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
     private var usbReceiverRegistered = false
@@ -637,6 +638,7 @@ class MainActivity : Activity() {
 
     private fun launchExecution() {
         setVmUiLocked(true)
+        val generation = ++executionGeneration
         executionRequested = true
         if (activityStarted && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
             refreshDisplayFrame()
@@ -645,7 +647,7 @@ class MainActivity : Activity() {
         statusLabel.text = "DDVM running · ARM32"
         executionThread = Thread({
             var state = 1
-            while (executionRequested && state == 1) {
+            while (executionRequested && generation == executionGeneration && state == 1) {
                 state = nativeRunSlice(RUN_SLICE)
                 val output = nativeDrainOutput()
                 if (output.isNotEmpty()) runOnUiThread { appendConsoleText(output) }
@@ -655,19 +657,22 @@ class MainActivity : Activity() {
             val finalStatus = nativeStatus()
             if (finalOutput.isNotEmpty()) runOnUiThread { appendConsoleText(finalOutput) }
             runOnUiThread {
-                if (executionRequested) {
-                    statusLabel.text = "DDVM stopped · $finalStatus"
-                    appendConsole("Execution finished: $finalStatus")
+                if (generation == executionGeneration) {
+                    if (executionRequested) {
+                        statusLabel.text = "DDVM stopped · $finalStatus"
+                        appendConsole("Execution finished: $finalStatus")
+                    }
+                    stopDisplayRefresh()
+                    executionRequested = false
+                    setVmUiLocked(false)
                 }
-                stopDisplayRefresh()
-                executionRequested = false
-                setVmUiLocked(false)
             }
         }, "DDVM-ARM32").apply { start() }
     }
 
     private fun stopExecution() {
         executionRequested = false
+        ++executionGeneration
         stopDisplayRefresh()
         if (engineReady) nativeStop()
         val thread = executionThread

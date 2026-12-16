@@ -61,6 +61,7 @@ typedef bool (*ddvm_guest_write_fn)(void *context, uint32_t fd, const uint8_t *d
 typedef struct {
     void *ram;
     size_t ram_size;
+    bool vb1_firmware_enabled;
     void *bin_ram;
     size_t bin_ram_size;
     uint32_t bin_ram_base;
@@ -130,10 +131,17 @@ typedef struct {
     uint64_t generic_timer_fractional_numerator;
     bool initialized;
     bool running;
+    bool vb1_firmware_enabled;
 } ddvm_machine;
 
 /* RAM storage is caller-owned and must outlive the machine. */
 /* Initialize the canonical DDVM-VB1 board configuration (256 MiB RAM). */
+#define DDVM_MACHINE_VB1_FIRMWARE_BASE UINT32_C(0x00000000)
+#define DDVM_MACHINE_VB1_FIRMWARE_SIZE UINT32_C(0x00001000)
+#define DDVM_MACHINE_VB1_RESET_ENTRY UINT32_C(0x00000000)
+#define DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY DDVM_MACHINE_VB1_RAM_BASE
+#define DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP (DDVM_MACHINE_VB1_RAM_BASE + DDVM_MACHINE_VB1_RAM_SIZE)
+
 bool ddvm_machine_config_init_vb1(ddvm_machine_config *, void *ram, size_t ram_size);
 bool ddvm_machine_init(ddvm_machine *, const ddvm_machine_config *, uint32_t reset_entry);
 bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,

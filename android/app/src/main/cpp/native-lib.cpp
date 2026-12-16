@@ -265,7 +265,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.guest_io_context = engine.get();
     config.guest_write = capture_guest_output;
 
-    if (!ddvm_machine_init(&engine->machine, &config, kRamBase)) {
+    if (!ddvm_machine_init(&engine->machine, &config, DDVM_MACHINE_VB1_RESET_ENTRY)) {
         release_usb_callback(env, engine.get());
         return env->NewStringUTF("DDVM machine initialization failed");
     }

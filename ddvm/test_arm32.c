@@ -1746,8 +1746,9 @@ static void test_vb1_canonical_board_profile(void) {
     assert(config.uart_base == UINT32_C(0x10000200));
 
     ddvm_machine machine;
-    assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RAM_BASE));
-    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RAM_BASE);
+    assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RESET_ENTRY));
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RESET_ENTRY);
+    assert(machine.cpu.cpsr == (DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F));
     bool ram_found = false, gicd_found = false, gicc_found = false;
     bool pl011_found = false;
     for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
@@ -1762,7 +1763,27 @@ static void test_vb1_canonical_board_profile(void) {
         if (region->base == DDVM_MACHINE_VB1_PL011_BASE && !region->ram)
             pl011_found = true;
     }
-    assert(ram_found && gicd_found && gicc_found && pl011_found);
+    bool firmware_found = false;
+    for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine.cpu.bus.regions[i];
+        if (region->base == DDVM_MACHINE_VB1_FIRMWARE_BASE &&
+            region->size == DDVM_MACHINE_VB1_FIRMWARE_SIZE && region->ram &&
+            (region->permissions & DDVM_MEM_WRITE) == 0u &&
+            (region->permissions & DDVM_MEM_EXEC) != 0u)
+            firmware_found = true;
+    }
+    assert(ram_found && gicd_found && gicc_found && pl011_found && firmware_found);
+    uint32_t rom_word = 0u;
+    assert(ddvm_bus_read(&machine.cpu.bus, 0u, 4u, DDVM_ACCESS_READ, &rom_word));
+    assert(rom_word == UINT32_C(0xea000006));
+    assert(!ddvm_bus_write(&machine.cpu.bus, 0u, 4u, 0u));
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(machine.cpu.r[13] == DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP);
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY);
+    ddvm_machine_reset(&machine);
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RESET_ENTRY);
     uint32_t value = 0u;
     assert(!ddvm_bus_read(&machine.cpu.bus, UINT32_C(0x0a000000),
                           4u, DDVM_ACCESS_READ, &value));

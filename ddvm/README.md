@@ -718,3 +718,21 @@ board RAM size. Core regression tests validate the profile, mapped hardware
 windows, rejected overlapping RAM, and an unmapped address. The reset entry
 remains the start of the RAM image in this milestone; a ROM/firmware mapping
 and reset-vector implementation at address zero are separate future work.
+
+
+## C4.0.10 — Firmware ROM, reset vector and BIOS boot foundation
+
+The canonical DDVM-VB1 profile now maps a 4 KiB read/execute firmware ROM at
+physical address `0x00000000`. Its ARM reset vector branches into a minimal
+A32 bootstrap that establishes the initial stack at the top of 256 MiB RAM and
+branches to the RAM firmware handoff at `0x40000000`. ROM is not writable by
+the guest. The VB1 machine resets in privileged SVC mode with IRQ and FIQ
+masked, and machine reset returns to the ROM reset vector. The Android runtime
+starts at the architectural reset vector instead of entering guest RAM
+directly. Regression coverage checks the reset vector contents, ROM permissions,
+bootstrap execution, stack setup, RAM handoff, and reset behavior.
+
+This is the first firmware execution path, not yet a complete U-Boot port,
+interactive BIOS menu, device discovery implementation, or USB boot selector.
+The handoff address is presently a fixed RAM entry point; subsequent firmware
+milestones will load and validate a boot image before transferring control.

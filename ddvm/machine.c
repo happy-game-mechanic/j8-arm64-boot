@@ -5,6 +5,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const uint32_t ddvm_vb1_firmware_rom[DDVM_MACHINE_VB1_FIRMWARE_SIZE / 4u] = {
+    [0] = UINT32_C(0xea000006), [1] = UINT32_C(0xea000005),
+    [2] = UINT32_C(0xea000004), [3] = UINT32_C(0xea000003),
+    [4] = UINT32_C(0xea000002), [5] = UINT32_C(0xea000001),
+    [6] = UINT32_C(0xeafffffe), [7] = UINT32_C(0xeafffffd),
+    [8] = UINT32_C(0xe59fd008), /* LDR sp, [pc, #8] */
+    [9] = UINT32_C(0xe59f0008), /* LDR r0, [pc, #8] */
+    [10] = UINT32_C(0xe12fff10), /* BX r0 */
+    [12] = DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP,
+    [13] = DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY
+};
+
 static bool valid_irq(unsigned irq) {
     return irq < 32u;
 }
@@ -51,8 +63,12 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         !valid_region(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
         !valid_irq(config->timer_irq) || !valid_irq(config->uart_irq) ||
         config->timer_irq == config->uart_irq || (entry & 3u) != 0u ||
-        entry < config->ram_base ||
-        (uint64_t)entry + 4u > (uint64_t)config->ram_base + config->ram_size)
+        (config->vb1_firmware_enabled
+             ? (entry != DDVM_MACHINE_VB1_RESET_ENTRY ||
+                config->ram_base != DDVM_MACHINE_VB1_RAM_BASE ||
+                config->ram_size != DDVM_MACHINE_VB1_RAM_SIZE)
+             : (entry < config->ram_base ||
+                (uint64_t)entry + 4u > (uint64_t)config->ram_base + config->ram_size)))
         return false;
 
     /* The VB1 GIC windows are reserved even while legacy devices coexist. */
@@ -141,6 +157,7 @@ bool ddvm_machine_config_init_vb1(ddvm_machine_config *config,
     memset(config, 0, sizeof(*config));
     config->ram = ram;
     config->ram_size = ram_size;
+    config->vb1_firmware_enabled = true;
     config->ram_base = DDVM_MACHINE_VB1_RAM_BASE;
     /* Legacy diagnostic MMIO remains isolated in a compatibility window. */
     config->timer_base = DDVM_MACHINE_VB1_COMPAT_TIMER_BASE;
@@ -189,6 +206,11 @@ bool ddvm_machine_init(ddvm_machine *machine,
         }
     }
     if (!ddvm_bus_init(&machine->cpu.bus) ||
+        (config->vb1_firmware_enabled &&
+         !ddvm_bus_map_ram(&machine->cpu.bus, DDVM_MACHINE_VB1_FIRMWARE_BASE,
+                           (void *)ddvm_vb1_firmware_rom,
+                           DDVM_MACHINE_VB1_FIRMWARE_SIZE,
+                           DDVM_MEM_READ | DDVM_MEM_EXEC)) ||
         !ddvm_bus_map_ram(&machine->cpu.bus, config->ram_base, config->ram,
                           (uint32_t)config->ram_size,
                           DDVM_MACHINE_RAM_PERMISSIONS))
@@ -225,6 +247,7 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->exec_ram_base = config->exec_ram_base;
     machine->exec_ram_size = (uint32_t)config->exec_ram_size;
     machine->reset_entry = entry;
+    machine->vb1_firmware_enabled = config->vb1_firmware_enabled;
     machine->timer_base = config->timer_base;
     machine->irqc_base = config->irqc_base;
     machine->uart_base = config->uart_base;
@@ -235,7 +258,10 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->guest_io_context = config->guest_io_context;
     machine->guest_write = config->guest_write;
     machine->initialized = true;
-    ddvm_arm32_reset(&machine->cpu, entry);
+    if (machine->vb1_firmware_enabled)
+        ddvm_arm32_reset_vb1(&machine->cpu);
+    else
+        ddvm_arm32_reset(&machine->cpu, entry);
     machine->running = true;
     return true;
 }
@@ -438,7 +464,10 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
-    ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
+    if (machine->vb1_firmware_enabled)
+        ddvm_arm32_reset_vb1(&machine->cpu);
+    else
+        ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
     /* Establish an 8-byte-aligned AAPCS stack at the top of mapped RAM. */
     uint64_t stack_end = 0u;
     for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {

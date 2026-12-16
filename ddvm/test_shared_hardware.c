@@ -113,6 +113,26 @@ int main(void) {
     ddvm_machine_tick(&machine, 0u);
     assert(!machine.cpu.irq_pending);
 
-    puts("DDVM shared UART aliases, timer, interrupt controller and CPU IRQ: PASS");
+    /* Reset returns the same machine to its BIN entry and resets display state. */
+    framebuffer[0] = 0xffu;
+    framebuffer[1] = 0xffu;
+    write32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL,
+            DDVM_DISPLAY_CONTROL_ENABLE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) ==
+           DDVM_DISPLAY_STATUS_ACTIVE);
+    ddvm_machine_reset(&machine);
+    assert(machine.running);
+    assert(machine.cpu.r[15] == 0x1000u);
+    assert(machine.caller_context_depth == 0u);
+    assert(!machine.exec_program_active);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL) == 0u);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) == 0u);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_ADDRESS) ==
+           DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_SIZE) ==
+           sizeof(framebuffer));
+    assert(framebuffer[0] == 0u && framebuffer[1] == 0u);
+
+    puts("DDVM shared hardware reset restores BIN CPU, devices and framebuffer: PASS");
     return 0;
 }

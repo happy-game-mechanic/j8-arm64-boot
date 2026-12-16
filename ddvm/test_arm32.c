@@ -1780,7 +1780,7 @@ static void test_firmware_boot_device_discovery(void) {
     free(ram);
 }
 
-static char post_log[512];
+static char post_log[4096];
 static size_t post_log_length;
 
 static bool test_firmware_post_uart_tx(void *context, uint8_t value) {

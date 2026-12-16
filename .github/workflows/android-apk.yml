@@ -1,15 +1,6 @@
 name: DroidDiag Android APK
 
 on:
-  push:
-    branches:
-      - feature/ddvm-arm32-core
-    paths:
-      - "android/**"
-      - "ddvm/**"
-      - "src/**"
-      - "linker32-raw.ld"
-      - ".github/workflows/android-apk.yml"
   workflow_dispatch:
 
 jobs:
@@ -47,7 +38,7 @@ jobs:
       - name: Verify triggering commit identity
         run: |
           set -euo pipefail
-          printf 'Building GitHub commit: %s\n' "$GITHUB_SHA"
+          printf 'Building GitHub commit: %s\\n' "$GITHUB_SHA"
       - name: Install ARM32 guest test toolchain
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-"

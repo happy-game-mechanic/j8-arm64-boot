@@ -4,6 +4,7 @@
 #include "arm32.h"
 #include "boot_contract.h"
 #include "devices.h"
+#include "display.h"
 #include "blockdev.h"
 #include "ext2.h"
 #include "partition.h"
@@ -19,6 +20,11 @@
 #define DDVM_MACHINE_EXEC_RAM_SIZE (4u * 1024u * 1024u)
 #define DDVM_MACHINE_EXEC_STACK_SIZE (64u * 1024u)
 #define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
+#define DDVM_MACHINE_DISPLAY_BASE UINT32_C(0x10000300)
+#define DDVM_MACHINE_DISPLAY_SIZE DDVM_DISPLAY_MMIO_SIZE
+#define DDVM_MACHINE_FRAMEBUFFER_BASE UINT32_C(0x82000000)
+#define DDVM_MACHINE_FRAMEBUFFER_SIZE DDVM_DISPLAY_MAX_FRAMEBUFFER_SIZE
+#define DDVM_MACHINE_FRAMEBUFFER_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE)
 #define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
 #define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
 #define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
@@ -57,6 +63,9 @@ typedef struct {
     void *exec_ram;
     size_t exec_ram_size;
     uint32_t exec_ram_base;
+    void *framebuffer;
+    size_t framebuffer_size;
+    uint32_t framebuffer_base;
     void *block_storage;
     size_t block_storage_size;
     uint32_t block_sector_count;
@@ -95,6 +104,9 @@ typedef struct {
     void *exec_ram;
     uint32_t exec_ram_base;
     uint32_t exec_ram_size;
+    void *framebuffer;
+    uint32_t framebuffer_base;
+    uint32_t framebuffer_size;
     uint32_t exec_entry;
     ddvm_block_device block_device;
     ddvm_block_device partition_device;
@@ -103,7 +115,8 @@ typedef struct {
     ddvm_irq_controller irqc;
     ddvm_virtual_timer timer;
     ddvm_uart uart;
-    uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base;
+    ddvm_display display;
+    uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base, display_base;
     uint32_t image_load_address, image_size;
     uint32_t last_exception_address;
     unsigned timer_irq, uart_irq;

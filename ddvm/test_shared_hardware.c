@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+static uint8_t framebuffer[DDVM_MACHINE_FRAMEBUFFER_SIZE];
+
 typedef struct {
     uint8_t bytes[8];
     size_t length;
@@ -43,13 +45,44 @@ int main(void) {
     uart_capture output = {{0}, 0u};
     const ddvm_machine_config config = {
         .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .framebuffer = framebuffer,
+        .framebuffer_size = sizeof(framebuffer),
+        .framebuffer_base = DDVM_MACHINE_FRAMEBUFFER_BASE,
         .timer_base = 0x20000u, .irqc_base = 0x20100u,
         .uart_base = 0x20200u, .timer_irq = 4u, .uart_irq = 5u,
         .uart_tx_context = &output, .uart_tx = capture_tx
     };
     ddvm_machine machine;
+    uint32_t framebuffer_word = 0u;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 5u);
+    assert(machine.cpu.bus.region_count == 7u);
+    assert(machine.framebuffer == framebuffer);
+    assert(machine.framebuffer_base == DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(machine.framebuffer_size == sizeof(framebuffer));
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_ADDRESS) ==
+           DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_SIZE) ==
+           sizeof(framebuffer));
+    assert(ddvm_bus_write(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
+                          4u, UINT32_C(0x12345678)));
+    assert(ddvm_bus_read(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
+                         4u, DDVM_ACCESS_READ, &framebuffer_word));
+    assert(framebuffer_word == UINT32_C(0x12345678));
+    write32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL,
+            DDVM_DISPLAY_CONTROL_ENABLE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) ==
+           DDVM_DISPLAY_STATUS_ACTIVE);
+
+    ddvm_machine_config invalid = config;
+    invalid.framebuffer_base = config.ram_base;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
+    assert(machine.display_base == DDVM_MACHINE_DISPLAY_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_ID) ==
+           DDVM_DISPLAY_ID);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_WIDTH) ==
+           DDVM_DISPLAY_DEFAULT_WIDTH);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_HEIGHT) ==
+           DDVM_DISPLAY_DEFAULT_HEIGHT);
 
     /* Both guest-visible UART mappings share one device instance. */
     write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');
@@ -80,6 +113,26 @@ int main(void) {
     ddvm_machine_tick(&machine, 0u);
     assert(!machine.cpu.irq_pending);
 
-    puts("DDVM shared UART aliases, timer, interrupt controller and CPU IRQ: PASS");
+    /* Reset returns the same machine to its BIN entry and resets display state. */
+    framebuffer[0] = 0xffu;
+    framebuffer[1] = 0xffu;
+    write32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL,
+            DDVM_DISPLAY_CONTROL_ENABLE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) ==
+           DDVM_DISPLAY_STATUS_ACTIVE);
+    ddvm_machine_reset(&machine);
+    assert(machine.running);
+    assert(machine.cpu.r[15] == 0x1000u);
+    assert(machine.caller_context_depth == 0u);
+    assert(!machine.exec_program_active);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL) == 0u);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) == 0u);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_ADDRESS) ==
+           DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_SIZE) ==
+           sizeof(framebuffer));
+    assert(framebuffer[0] == 0u && framebuffer[1] == 0u);
+
+    puts("DDVM shared hardware reset restores BIN CPU, devices and framebuffer: PASS");
     return 0;
 }

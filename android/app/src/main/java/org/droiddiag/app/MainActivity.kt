@@ -10,6 +10,10 @@ import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
@@ -18,6 +22,8 @@ import android.widget.Button
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.text.InputType
 import android.widget.LinearLayout
@@ -26,6 +32,8 @@ import android.widget.TextView
 import android.widget.ViewFlipper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class MainActivity : Activity() {
     companion object {
@@ -39,6 +47,7 @@ class MainActivity : Activity() {
     private external fun nativeInstallPayloads(bin: ByteArray, elf: ByteArray, sectorCount: Long): String
     private external fun nativeRunSlice(instructionLimit: Long): Int
     private external fun nativeDrainOutput(): String
+    private external fun nativeCopyDisplayFrame(target: ByteBuffer): Long
     private external fun nativeStart(): Boolean
     private external fun nativeStop()
     private external fun nativeReset(): Boolean
@@ -85,17 +94,40 @@ class MainActivity : Activity() {
         engineReady = false
     }
 
+    private lateinit var usbPage: LinearLayout
     private lateinit var usbLabel: TextView
     private lateinit var usbPrepareButton: Button
+    private lateinit var usbRefreshButton: Button
+    private lateinit var startVmButton: Button
+    private lateinit var stopVmButton: Button
+    private lateinit var resetVmButton: Button
+    private lateinit var backButton: Button
+    @Volatile private var vmUiLocked = false
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var consoleScroll: ScrollView
+    private lateinit var displaySurface: FrameLayout
+    private lateinit var displayImage: ImageView
+    private lateinit var displayPlaceholder: TextView
+    private var displayBitmap: Bitmap? = null
+    private val displayBuffer = ByteBuffer.allocateDirect(1920 * 1080 * 4).order(ByteOrder.nativeOrder())
+    private val displayHandler = Handler(Looper.getMainLooper())
+    @Volatile private var displayRefreshActive = false
+    private var activityStarted = false
+    private val displayRefreshTask = object : Runnable {
+        override fun run() {
+            if (!displayRefreshActive) return
+            refreshDisplayFrame()
+            displayHandler.postDelayed(this, 33L)
+        }
+    }
     private lateinit var commandInput: EditText
     private lateinit var pageFlipper: ViewFlipper
     private lateinit var pageIndicator: TextView
     private lateinit var usbChoices: RadioGroup
     private lateinit var nextButton: Button
     @Volatile private var executionRequested = false
+    @Volatile private var executionGeneration = 0
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
     private var usbReceiverRegistered = false
@@ -179,7 +211,7 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_MOVE -> {
                         val dx = kotlin.math.abs(event.x - downX)
                         val dy = kotlin.math.abs(event.y - downY)
-                        if (dx > 60f && dx > dy) return true
+                        if (!vmUiLocked && dx > 60f && dx > dy) return true
                     }
                 }
                 return super.onInterceptTouchEvent(event)
@@ -187,8 +219,8 @@ class MainActivity : Activity() {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.action == MotionEvent.ACTION_UP) {
                     val delta = event.x - downX
-                    if (delta < -60f && displayedChild == 0) showPage(1)
-                    else if (delta > 60f && displayedChild == 1) showPage(0)
+                    if (!vmUiLocked && delta < -60f && displayedChild == 0) showPage(1)
+                    else if (!vmUiLocked && delta > 60f && displayedChild == 1) showPage(0)
                 }
                 return true
             }
@@ -204,7 +236,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
-        val usbPage = LinearLayout(this).apply {
+        usbPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(8, 12, 8, 12)
         }
@@ -251,9 +283,10 @@ class MainActivity : Activity() {
         val usbActions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        usbActions.addView(actionButton("Refresh USB devices") {
+        usbRefreshButton = actionButton("Refresh USB devices") {
             refreshUsbStatus("Manual USB refresh", true)
-        })
+        }
+        usbActions.addView(usbRefreshButton)
         usbPrepareButton = actionButton("Make DroidDiag Bootable USB") {
             confirmMakeBootableUsb()
         }.apply {
@@ -304,14 +337,131 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        controlRow.addView(controlCard("START", "Run guest", 0xff15803d.toInt()) { startVm() },
+        controlRow.addView(controlCard("START", "Run guest", 0xff15803d.toInt()) { startVm() }.also { startVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
-        controlRow.addView(controlCard("STOP", "Pause guest", 0xffb91c1c.toInt()) { stopVm() },
+        controlRow.addView(controlCard("STOP", "Pause guest", 0xffb91c1c.toInt()) { stopVm() }.also { stopVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 3; marginEnd = 3 })
-        controlRow.addView(controlCard("RESET", "Restart guest", 0xff1d4ed8.toInt()) { resetVm() },
+        controlRow.addView(controlCard("RESET", "Restart guest", 0xff1d4ed8.toInt()) { resetVm() }.also { resetVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 6 })
         controlsCard.addView(controlRow)
         vmPage.addView(controlsCard)
+
+        val displayCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10, 8, 10, 10)
+            setBackgroundColor(0xff0f172a.toInt())
+        }
+        val outputHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        outputHeader.addView(TextView(this).apply {
+            text = "OUTPUT"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xffe2e8f0.toInt())
+            setPadding(2, 0, 10, 0)
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val displayTabButton = actionButton("Virtual Display") { }.apply {
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 40
+            textSize = 12f
+            setPadding(6, 0, 6, 0)
+        }
+        val consoleTabButton = actionButton("Android Console") { }.apply {
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 40
+            textSize = 12f
+            setPadding(6, 0, 6, 0)
+        }
+        outputHeader.addView(displayTabButton, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginEnd = 3 })
+        outputHeader.addView(consoleTabButton, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { marginStart = 3 })
+        displayCard.addView(outputHeader)
+
+        val outputWorkspace = FrameLayout(this)
+        displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        displaySurface.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: android.view.View) {
+                if (activityStarted && executionRequested) {
+                    refreshDisplayFrame()
+                    startDisplayRefresh()
+                }
+            }
+
+            override fun onViewDetachedFromWindow(view: android.view.View) {
+                stopDisplayRefresh()
+            }
+        })
+        displayImage = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = android.view.View.GONE
+            contentDescription = "DDVM guest virtual display"
+        }
+        displayPlaceholder = TextView(this).apply {
+            text = "640 × 480 RGB565 · waiting for guest display output"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(0xffcbd5e1.toInt())
+        }
+        displaySurface.addView(displayImage, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        displaySurface.addView(displayPlaceholder, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        outputWorkspace.addView(displaySurface, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+
+        consoleLabel = TextView(this).apply {
+            textSize = 13f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setTextColor(0xffe2e8f0.toInt())
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xff0f172a.toInt())
+        }
+        consoleScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(consoleLabel)
+            visibility = android.view.View.GONE
+        }
+        outputWorkspace.addView(consoleScroll, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        displayCard.addView(outputWorkspace, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        vmPage.addView(displayCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        fun updateOutputTab(showConsole: Boolean) {
+            displaySurface.visibility = if (showConsole) android.view.View.GONE else android.view.View.VISIBLE
+            consoleScroll.visibility = if (showConsole) android.view.View.VISIBLE else android.view.View.GONE
+            displayTabButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (showConsole) 0xff334155.toInt() else 0xff1d4ed8.toInt()
+            )
+            consoleTabButton.backgroundTintList = android.content.res.ColorStateList.valueOf(
+                if (showConsole) 0xff1d4ed8.toInt() else 0xff334155.toInt()
+            )
+            if (showConsole) {
+                consoleScroll.post { consoleScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+            } else {
+                refreshDisplayFrame()
+            }
+        }
+        displayTabButton.setOnClickListener { updateOutputTab(false) }
+        consoleTabButton.setOnClickListener { updateOutputTab(true) }
+        updateOutputTab(false)
 
         vmPage.addView(sectionHeading("GUEST INPUT"))
         commandInput = EditText(this).apply {
@@ -324,22 +474,6 @@ class MainActivity : Activity() {
         vmPage.addView(commandInput)
         vmPage.addView(actionButton("Send to guest") { sendGuestInput() })
 
-        vmPage.addView(sectionHeading("CONSOLE"))
-        consoleLabel = TextView(this).apply {
-            textSize = 13f
-            typeface = android.graphics.Typeface.MONOSPACE
-            setTextIsSelectable(true)
-            setTextColor(0xffe2e8f0.toInt())
-            setPadding(14, 14, 14, 14)
-            setBackgroundColor(0xff0f172a.toInt())
-        }
-        consoleScroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(consoleLabel)
-        }
-        vmPage.addView(consoleScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
         pageFlipper.addView(vmPage,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -348,7 +482,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 10, 0, 0)
         }
-        val backButton = actionButton("‹  USB") { showPage(0) }
+        backButton = actionButton("‹  USB") { showPage(0) }
         navigation.addView(backButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         pageIndicator = TextView(this).apply {
             text = "PAGE 1 / 2"
@@ -365,6 +499,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(navigation)
         setContentView(root)
+        setVmUiLocked(false)
         showPage(0)
     }
 
@@ -451,7 +586,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
-        if (operationInProgress) return
+        if (operationInProgress || (vmUiLocked && index != 1)) return
         if (index == 1 && (usbDevice == null || usbDeviceInfo == null)) {
             statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
             return
@@ -535,17 +670,43 @@ class MainActivity : Activity() {
                     statusLabel.text = "Start failed"
                     appendConsole("ERROR: ${failure.message ?: "unknown error"}")
                     finishOperationProgress()
+                    setVmUiLocked(false)
                 }
             }
         }, "DDVM-USB-Startup").start()
     }
 
+    private fun setDescendantsEnabled(view: android.view.View, enabled: Boolean) {
+        view.isEnabled = enabled
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount)
+                setDescendantsEnabled(view.getChildAt(index), enabled)
+        }
+    }
+
+    private fun setVmUiLocked(locked: Boolean) {
+        vmUiLocked = locked
+        setDescendantsEnabled(usbPage, !locked)
+        usbRefreshButton.isEnabled = !locked
+        backButton.isEnabled = !locked
+        nextButton.isEnabled = !locked
+        startVmButton.isEnabled = !locked
+        stopVmButton.isEnabled = locked
+        resetVmButton.isEnabled = locked
+    }
+
     private fun launchExecution() {
+        setVmUiLocked(true)
+        val generation = ++executionGeneration
         executionRequested = true
+        if (activityStarted && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
+            refreshDisplayFrame()
+            startDisplayRefresh()
+        }
         statusLabel.text = "DDVM running · ARM32"
         executionThread = Thread({
             var state = 1
-            while (executionRequested && state == 1) {
+            while (executionRequested && generation == executionGeneration && state == 1) {
                 state = nativeRunSlice(RUN_SLICE)
                 val output = nativeDrainOutput()
                 if (output.isNotEmpty()) runOnUiThread { appendConsoleText(output) }
@@ -555,17 +716,23 @@ class MainActivity : Activity() {
             val finalStatus = nativeStatus()
             if (finalOutput.isNotEmpty()) runOnUiThread { appendConsoleText(finalOutput) }
             runOnUiThread {
-                if (executionRequested) {
-                    statusLabel.text = "DDVM stopped · $finalStatus"
-                    appendConsole("Execution finished: $finalStatus")
+                if (generation == executionGeneration) {
+                    if (executionRequested) {
+                        statusLabel.text = "DDVM stopped · $finalStatus"
+                        appendConsole("Execution finished: $finalStatus")
+                    }
+                    stopDisplayRefresh()
+                    executionRequested = false
+                    setVmUiLocked(false)
                 }
-                executionRequested = false
             }
         }, "DDVM-ARM32").apply { start() }
     }
 
     private fun stopExecution() {
         executionRequested = false
+        ++executionGeneration
+        stopDisplayRefresh()
         if (engineReady) nativeStop()
         val thread = executionThread
         if (thread != null && thread !== Thread.currentThread()) {
@@ -574,6 +741,43 @@ class MainActivity : Activity() {
             }
         }
         executionThread = null
+    }
+
+    private fun startDisplayRefresh() {
+        if (!activityStarted || !::displaySurface.isInitialized || !displaySurface.isAttachedToWindow) return
+        if (displayRefreshActive) return
+        displayRefreshActive = true
+        displayHandler.post(displayRefreshTask)
+    }
+
+    private fun stopDisplayRefresh() {
+        displayRefreshActive = false
+        displayHandler.removeCallbacks(displayRefreshTask)
+    }
+
+    private fun refreshDisplayFrame() {
+        if (!engineReady || !activityStarted || !::displaySurface.isInitialized ||
+            !displaySurface.isAttachedToWindow || !::displayImage.isInitialized) return
+        val dimensions = nativeCopyDisplayFrame(displayBuffer)
+        if (dimensions == 0L) {
+            displayImage.visibility = android.view.View.GONE
+            displayPlaceholder.text = "Virtual display disabled · waiting for guest output"
+            displayPlaceholder.visibility = android.view.View.VISIBLE
+            return
+        }
+        val width = (dimensions ushr 32).toInt()
+        val height = dimensions.toInt()
+        if (width !in 1..1920 || height !in 1..1080 ||
+            width.toLong() * height.toLong() * 4L > displayBuffer.capacity().toLong()) return
+        if (displayBitmap == null || displayBitmap?.width != width || displayBitmap?.height != height) {
+            displayBitmap?.recycle()
+            displayBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
+        displayBuffer.position(0)
+        displayBitmap?.copyPixelsFromBuffer(displayBuffer)
+        displayImage.setImageBitmap(displayBitmap)
+        displayImage.visibility = android.view.View.VISIBLE
+        displayPlaceholder.visibility = android.view.View.GONE
     }
 
     private fun sendGuestInput() {
@@ -606,22 +810,34 @@ class MainActivity : Activity() {
         stopExecution()
         statusLabel.text = "DDVM stopped · ${nativeStatus()}"
         appendConsole("VM stopped.")
+        setVmUiLocked(false)
     }
 
     private fun resetVm() {
-        if (operationInProgress) return
-        if (!engineReady) {
-            startVm()
-            return
-        }
-        stopExecution()
-        if (!nativeReset()) {
-            statusLabel.text = "Reset failed"
-            appendConsole("ERROR: DDVM reset failed")
-            return
-        }
-        appendConsole("VM reset.")
-        launchExecution()
+        if (operationInProgress || !engineReady || !executionRequested) return
+        AlertDialog.Builder(this)
+            .setTitle("Reset DDVM?")
+            .setMessage("Stop the current guest execution and restart the existing VM from its primary BIN entry? The selected USB session remains attached; no USB storage will be unmounted, reopened, or modified.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset VM") { _, _ ->
+                if (!beginOperationProgress("Resetting DDVM", "Stopping the current guest safely…")) return@setPositiveButton
+                Thread({
+                    stopExecution()
+                    val resetOk = nativeReset()
+                    runOnUiThread {
+                        finishOperationProgress()
+                        if (resetOk) {
+                            appendConsole("VM reset · existing machine and USB session preserved.")
+                            launchExecution()
+                        } else {
+                            statusLabel.text = "Reset failed"
+                            appendConsole("ERROR: DDVM reset failed")
+                            setVmUiLocked(false)
+                        }
+                    }
+                }, "DDVM-Reset").start()
+            }
+            .show()
     }
 
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {
@@ -832,6 +1048,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
         if (!usbReceiverRegistered) {
             val filter = android.content.IntentFilter().apply {
                 addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -843,6 +1060,10 @@ class MainActivity : Activity() {
             usbReceiverRegistered = true
         }
         refreshUsbStatus()
+        if (executionRequested && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
+            refreshDisplayFrame()
+            startDisplayRefresh()
+        }
     }
 
     override fun onResume() {
@@ -851,6 +1072,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        activityStarted = false
+        stopDisplayRefresh()
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false
@@ -870,6 +1093,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopDisplayRefresh()
+        displayBitmap?.recycle()
+        displayBitmap = null
         stopExecution()
         destroyEngine()
         super.onDestroy()

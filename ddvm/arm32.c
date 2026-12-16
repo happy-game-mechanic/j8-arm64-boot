@@ -935,8 +935,38 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         case 0x3: result = op2 - a; arithmetic = true; carry = op2 >= a;
                   overflow = (((op2 ^ a) & (op2 ^ result)) >> 31) != 0; break; /* RSB */
         case 0x4: result = a + op2; arithmetic = true;
-                  carry = (uint64_t)a + op2 > 0xffffffffu;
+                  carry = (uint64_t)a + op2 > UINT32_MAX;
                   overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0; break;
+        case 0x5: { /* ADC */
+            const uint32_t cin = (c->cpsr & DDVM_ARM32_C) != 0u;
+            const uint64_t wide = (uint64_t)a + op2 + cin;
+            const int64_t signed_wide = (int64_t)(int32_t)a +
+                                        (int64_t)(int32_t)op2 + cin;
+            result = (uint32_t)wide; arithmetic = true;
+            carry = (wide >> 32) != 0u;
+            overflow = signed_wide > INT32_MAX || signed_wide < INT32_MIN;
+            break;
+        }
+        case 0x6: { /* SBC */
+            const uint32_t borrow = (c->cpsr & DDVM_ARM32_C) ? 0u : 1u;
+            const uint64_t subtrahend = (uint64_t)op2 + borrow;
+            const int64_t signed_wide = (int64_t)(int32_t)a -
+                                        (int64_t)(int32_t)op2 - borrow;
+            result = (uint32_t)((uint64_t)a - subtrahend);
+            arithmetic = true; carry = (uint64_t)a >= subtrahend;
+            overflow = signed_wide > INT32_MAX || signed_wide < INT32_MIN;
+            break;
+        }
+        case 0x7: { /* RSC */
+            const uint32_t borrow = (c->cpsr & DDVM_ARM32_C) ? 0u : 1u;
+            const uint64_t subtrahend = (uint64_t)a + borrow;
+            const int64_t signed_wide = (int64_t)(int32_t)op2 -
+                                        (int64_t)(int32_t)a - borrow;
+            result = (uint32_t)((uint64_t)op2 - subtrahend);
+            arithmetic = true; carry = (uint64_t)op2 >= subtrahend;
+            overflow = signed_wide > INT32_MAX || signed_wide < INT32_MIN;
+            break;
+        }
         case 0x8: result = a & op2; write_result = false; break; /* TST */
         case 0x9: result = a ^ op2; write_result = false; break; /* TEQ */
         case 0xa: result = a - op2; write_result = false; arithmetic = true;

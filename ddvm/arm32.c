@@ -867,7 +867,7 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     if ((insn & 0x0ff00fffu) == 0x01900f9fu) { /* LDREX Rd,[Rn] */
         const unsigned rn = (insn >> 16) & 15u;
         const unsigned rd = (insn >> 12) & 15u;
-        if (rn == 15u || rd == 15u || rn == rd)
+        if (rn == 15u || rd == 15u)
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
         if (!check_data_alignment(c, address, 4u, DDVM_ACCESS_READ, pc))
@@ -888,7 +888,7 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         const unsigned rd = (insn >> 12) & 15u;
         const unsigned rm = insn & 15u;
         if (rn == 15u || rd == 15u || rm == 15u ||
-            rd == rn || rd == rm || rn == rm)
+            rd == rn || rd == rm)
             return ddvm_arm32_raise_undefined(c, pc);
         const uint32_t address = c->r[rn];
         if (!check_data_alignment(c, address, 4u, DDVM_ACCESS_WRITE, pc))

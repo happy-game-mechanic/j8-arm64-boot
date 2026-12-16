@@ -27,6 +27,7 @@ struct Engine {
     std::vector<uint8_t> ram;
     std::vector<uint8_t> bin_ram;
     std::vector<uint8_t> exec_ram;
+    std::vector<uint8_t> framebuffer;
     ddvm_machine machine{};
     std::string output;
     std::vector<uint8_t> pending_input;
@@ -203,6 +204,7 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
         engine->ram.resize(kRamSize);
         engine->bin_ram.resize(kBinRamSize);
         engine->exec_ram.resize(DDVM_MACHINE_EXEC_RAM_SIZE);
+        engine->framebuffer.resize(DDVM_MACHINE_FRAMEBUFFER_SIZE);
     } catch (...) {
         return env->NewStringUTF("Unable to allocate guest RAM");
     }
@@ -231,6 +233,9 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.exec_ram = engine->exec_ram.data();
     config.exec_ram_size = engine->exec_ram.size();
     config.exec_ram_base = DDVM_MACHINE_EXEC_RAM_BASE;
+    config.framebuffer = engine->framebuffer.data();
+    config.framebuffer_size = engine->framebuffer.size();
+    config.framebuffer_base = DDVM_MACHINE_FRAMEBUFFER_BASE;
     config.block_sector_count = static_cast<uint32_t>(sector_count);
     config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
     config.block_read_context = engine.get();

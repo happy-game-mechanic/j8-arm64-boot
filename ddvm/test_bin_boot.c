@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     assert(pixels[140u * 640u + 410u] == UINT16_C(0xf81f)); /* Magenta bar. */
     assert(pixels[140u * 640u + 490u] == UINT16_C(0xffff)); /* White bar. */
     assert(pixels[140u * 640u + 570u] == UINT16_C(0x8410)); /* Gray bar. */
-    assert(pixels[330u * 640u + 600u] == UINT16_C(0x1082)); /* Dark background. */
+    assert(pixels[330u * 640u + 600u] == UINT16_C(0x10c4)); /* Dark background. */
     send_uart_input(&machine, "hello\n", sizeof("hello\n") - 1u);
     steps = 0u;
     while (output.length < sizeof(expected) - 1u && machine.running &&

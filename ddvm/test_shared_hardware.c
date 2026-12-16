@@ -80,6 +80,8 @@ int main(void) {
     ddvm_machine_tick(&machine, 0u);
     assert(!machine.cpu.irq_pending);
 
+    /* CP15 timer registers are privileged; hold IRQs masked during this test. */
+    machine.cpu.cpsr = DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F;
     /* ARM Generic Timer CP15 access: frequency, TVAL, control and GIC PPI 30. */
     assert(ddvm_bus_write(&machine.cpu.bus, 0x1000u, 4u, UINT32_C(0xee1e0f10)));
     assert(ddvm_machine_step(&machine));

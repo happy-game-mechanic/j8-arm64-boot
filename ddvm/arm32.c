@@ -625,7 +625,7 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
             return true;
         }
         if(crn==14u&&crm==1u&&opc2==0u) {
-            c->generic_timer_kctl=value&UINT32_C(0x00000303);
+            c->generic_timer_kctl=value&UINT32_C(0x00000201);
             return true;
         }
         if(crn==14u&&crm==2u&&opc2==0u) {

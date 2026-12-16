@@ -119,7 +119,7 @@ int main(int argc, char **argv) {
     assert(machine.framebuffer == framebuffer);
     const uint16_t *pixels = (const uint16_t *)framebuffer;
     assert(pixels[16u * 640u + 24u] == UINT16_C(0xffff)); /* D glyph. */
-    assert(pixels[10u * 640u + 10u] == UINT16_C(0x2167)); /* Header. */
+    assert(pixels[10u * 640u + 10u] == UINT16_C(0x0000)); /* Black framebuffer background. */
     assert(pixels[140u * 640u + 10u] == UINT16_C(0xf800)); /* Red bar. */
     assert(pixels[140u * 640u + 90u] == UINT16_C(0x07e0)); /* Green bar. */
     assert(pixels[140u * 640u + 170u] == UINT16_C(0x001f)); /* Blue bar. */

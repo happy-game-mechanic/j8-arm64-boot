@@ -862,9 +862,34 @@ static void test_generic_timer_counter_and_virtual_channel(void) {
     put32(mem, 28u, cp15_mrrc_counter(0u, 2u, 3u));
     assert(ddvm_arm32_step(&cpu));
     assert(cpu.r[2] == (uint32_t)cpu.generic_timer_counter);
-    cpu.generic_timer_kctl &= ~UINT32_C(1);
     cpu.r[15] = 32u;
-    put32(mem, 32u, cp15_mrrc_counter(0u, 2u, 3u));
+    put32(mem, 32u, cp15_mrrc_counter(1u, 4u, 5u));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[4] == (uint32_t)cpu.generic_timer_counter);
+    cpu.r[15] = 36u;
+    put32(mem, 36u, cp15_instruction(true, 14u, 8u, 3u, 0u));
+    assert(ddvm_arm32_step(&cpu));
+    assert((int32_t)cpu.r[8] == 3);
+
+    cpu.generic_timer_kctl &= ~UINT32_C(2);
+    cpu.r[15] = 40u;
+    put32(mem, 40u, cp15_mrrc_counter(1u, 4u, 5u));
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    /* Timer register reads have a separate PL0VTEN permission. */
+    cpu.cpsr = DDVM_ARM32_MODE_USR;
+    cpu.generic_timer_kctl &= ~UINT32_C(0x100);
+    cpu.r[15] = 44u;
+    put32(mem, 44u, cp15_instruction(true, 14u, 8u, 3u, 0u));
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    /* Physical counter permission is independent of virtual access. */
+    cpu.cpsr = DDVM_ARM32_MODE_USR;
+    cpu.generic_timer_kctl &= ~UINT32_C(1);
+    cpu.r[15] = 48u;
+    put32(mem, 48u, cp15_mrrc_counter(0u, 2u, 3u));
     assert(ddvm_arm32_step(&cpu));
     assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
 
@@ -968,6 +993,15 @@ static void test_machine_integration(void) {
     assert(machine.cpu.r[15] == 0x18u);
     assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
     assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_IRQ);
+
+    /* Both architectural timer PPIs are level-pending at their GIC IDs. */
+    machine.cpu.generic_timer_compare = machine.cpu.generic_timer_counter + 2u;
+    machine.cpu.generic_timer_control = 1u;
+    machine.cpu.generic_timer_virtual_compare = machine.cpu.generic_timer_counter + 2u;
+    machine.cpu.generic_timer_virtual_control = 1u;
+    ddvm_machine_tick(&machine, 2u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 27)) != 0u);
     ddvm_machine_reset(&machine);
     assert(machine.cpu.r[15] == 0x1000u && machine.timer.count == 0u);
     assert(machine.irqc.pending == 0u && !machine.uart.rx_ready && ram[0] == 0x48u);

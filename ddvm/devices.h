@@ -38,4 +38,34 @@ bool ddvm_uart_receive(ddvm_uart *,uint8_t);
 bool ddvm_uart_map(ddvm_memory_bus *,ddvm_uart *,uint32_t);
 bool ddvm_uart_map_pl011(ddvm_memory_bus *,ddvm_uart *,uint32_t);
 
+
+/* Single-CPU ARM GICv2 foundation: 64 interrupt IDs, Group 0 only. */
+#define DDVM_GICV2_IRQ_COUNT 64u
+#define DDVM_GICV2_SPURIOUS_ID 1023u
+#define DDVM_GICV2_DISTRIBUTOR_SIZE 0x10000u
+#define DDVM_GICV2_CPU_INTERFACE_SIZE 0x10000u
+typedef struct {
+    void *owner;
+    bool cpu_interface;
+} ddvm_gicv2_window;
+typedef struct {
+    bool distributor_enabled;
+    bool cpu_interface_enabled;
+    uint8_t priority[DDVM_GICV2_IRQ_COUNT];
+    uint8_t target[DDVM_GICV2_IRQ_COUNT];
+    uint32_t config[4];
+    uint64_t enabled;
+    uint64_t pending;
+    uint64_t active;
+    uint8_t priority_mask;
+    ddvm_gicv2_window distributor_window;
+    ddvm_gicv2_window cpu_window;
+} ddvm_gicv2;
+void ddvm_gicv2_init(ddvm_gicv2 *gic);
+bool ddvm_gicv2_raise(ddvm_gicv2 *gic, unsigned irq);
+bool ddvm_gicv2_set_enabled(ddvm_gicv2 *gic, unsigned irq, bool enabled);
+bool ddvm_gicv2_irq_asserted(const ddvm_gicv2 *gic);
+bool ddvm_gicv2_map(ddvm_memory_bus *bus, ddvm_gicv2 *gic,
+                    uint32_t distributor_base, uint32_t cpu_interface_base);
+
 #endif

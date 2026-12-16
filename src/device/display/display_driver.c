@@ -29,15 +29,15 @@ static int draw_startup_screen(ddvm_graphics *graphics)
         UINT32_C(0xffffffff), UINT32_C(0xff808080)
     };
 
-    if (!ddvm_graphics_clear(graphics, UINT32_C(0xff101820)) ||
-        !ddvm_graphics_fill_rect(graphics, 0, 0, DISPLAY_WIDTH, 64,
+    /* The machine supplies a zeroed framebuffer at BIN startup. Draw only
+       the visible UI elements so startup does not waste guest CPU time
+       clearing pixels that are already black. */
+    if (!ddvm_graphics_fill_rect(graphics, 0, 0, DISPLAY_WIDTH, 64,
                                  UINT32_C(0xff202c3a)) ||
         !ddvm_graphics_draw_text(graphics, 24, 16, "DROIDDIAG",
                                  UINT32_C(0xffffffff), 4u) ||
         !ddvm_graphics_draw_text(graphics, 26, 78, "VIRTUAL DISPLAY",
-                                 UINT32_C(0xffb8c7d9), 2u) ||
-        !ddvm_graphics_fill_rect(graphics, 0, 120, DISPLAY_WIDTH, 200,
-                                 UINT32_C(0xff080c12)))
+                                 UINT32_C(0xffb8c7d9), 2u))
         return 0;
 
     for (uint32_t i = 0u; i < 8u; ++i) {

@@ -38,6 +38,9 @@ jobs:
       - name: Run RDA static safety checks
         run: python3 android/tools/verify_rda_safety.py
 
+      - name: Run RDA report validator self-tests
+        run: python3 android/tools/verify_rda_report.py --self-test
+
       - name: Install ARM32 guest build toolchain
         run: |
           sudo apt-get update

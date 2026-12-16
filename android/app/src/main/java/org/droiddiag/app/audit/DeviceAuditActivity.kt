@@ -4,6 +4,9 @@ import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
+import android.os.Environment
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -20,6 +23,10 @@ import java.util.Locale
  */
 class DeviceAuditActivity : Activity() {
     private lateinit var reportView: TextView
+    private lateinit var exportStatusView: TextView
+    private lateinit var exportButton: Button
+    @Volatile private var latestReport: String? = null
+    private var exportInProgress = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +63,20 @@ class DeviceAuditActivity : Activity() {
         }
         root.addView(refresh)
 
+        exportButton = Button(this).apply {
+            text = "Save audit report to Downloads"
+            isEnabled = false
+            setOnClickListener { exportLatestReport() }
+        }
+        root.addView(exportButton)
+        exportStatusView = TextView(this).apply {
+            text = "Generate an audit report before exporting."
+            textSize = 12f
+            setTextColor(0xff475569.toInt())
+            setPadding(4, 4, 4, 8)
+        }
+        root.addView(exportStatusView)
+
         reportView = TextView(this).apply {
             textSize = 14f
             setTextColor(0xff0f172a.toInt())
@@ -78,6 +99,25 @@ class DeviceAuditActivity : Activity() {
 
         setContentView(root)
         renderAudit()
+    }
+
+
+    private fun exportLatestReport() {
+        val report = latestReport
+        if (report.isNullOrBlank() || exportInProgress) return
+        exportInProgress = true
+        exportButton.isEnabled = false
+        exportStatusView.text = "Saving report to the Android Downloads folder…"
+        Thread({
+            val result = AuditReportExporter.export(this, report)
+            runOnUiThread {
+                exportInProgress = false
+                if (!isFinishing) {
+                    exportButton.isEnabled = latestReport != null
+                    exportStatusView.text = result.message
+                }
+            }
+        }, "RDA-Report-Export").start()
     }
 
     private var auditRequestId = 0
@@ -135,10 +175,15 @@ class DeviceAuditActivity : Activity() {
                 appendLine("- OEM unlocking permission, bootloader lock, and Verified Boot are separate")
                 appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
                 appendLine()
-                appendLine("RDA.6 onward (Download-folder report export and compatibility tests) are not included in this result.")
+                appendLine("RDA.7 compatibility and safety tests are not included in this result.")
             }
             runOnUiThread {
-                if (!isFinishing && requestId == auditRequestId) reportView.text = report
+                if (!isFinishing && requestId == auditRequestId) {
+                    latestReport = report
+                    reportView.text = report
+                    exportButton.isEnabled = true
+                    exportStatusView.text = "Report ready. Export only starts when you tap the button."
+                }
             }
         }, "RDA-Device-Audit").start()
     }
@@ -557,5 +602,79 @@ internal object KernelDeviceTreeInspector {
                 label, "Unavailable", "READ_ERROR", path
             )
         }
+    }
+}
+
+private data class AuditExportResult(val success: Boolean, val message: String)
+
+/** RDA.6: explicit MediaStore Downloads export; Android 10+; no storage permission. */
+internal object AuditReportExporter {
+    private const val MIME_TYPE = "text/plain"
+    private const val MAX_NAME_ATTEMPTS = 100
+
+    fun export(activity: Activity, report: String): AuditExportResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return AuditExportResult(false, "Export unsupported: Android 10 or newer is required.")
+        }
+        val resolver = activity.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val relativePath = Environment.DIRECTORY_DOWNLOADS + "/"
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val baseName = "DroidDiag_Device_Audit_" + timestamp
+        return try {
+            val displayName = findUnusedName(resolver, collection, relativePath, baseName)
+                ?: return AuditExportResult(false, "Could not verify an unused filename. No existing file was changed.")
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(collection, values)
+                ?: return AuditExportResult(false, "Android could not create a report in Downloads.")
+            val output = resolver.openOutputStream(uri, "w")
+                ?: return AuditExportResult(false, "A pending report entry was created, but its output stream could not be opened.")
+            output.use { stream ->
+                stream.write(report.toByteArray(Charsets.UTF_8))
+                stream.flush()
+            }
+            val publishValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            val published = resolver.update(uri, publishValues, null, null)
+            if (published <= 0) {
+                AuditExportResult(false, "Report data was written, but publication was not confirmed. Check Downloads for " + displayName + ".")
+            } else {
+                AuditExportResult(true, "Saved to Downloads/" + displayName)
+            }
+        } catch (_: SecurityException) {
+            AuditExportResult(false, "Android denied report export. No storage permission was requested.")
+        } catch (_: java.io.IOException) {
+            AuditExportResult(false, "A file I/O error interrupted export. Check Downloads before retrying.")
+        } catch (_: Exception) {
+            AuditExportResult(false, "Report export failed. Check Downloads before retrying.")
+        }
+    }
+
+    private fun findUnusedName(
+        resolver: android.content.ContentResolver,
+        collection: android.net.Uri,
+        relativePath: String,
+        baseName: String
+    ): String? {
+        for (index in 0 until MAX_NAME_ATTEMPTS) {
+            val suffix = if (index == 0) "" else "_" + index.toString().padStart(2, '0')
+            val candidate = baseName + suffix + ".txt"
+            val cursor = resolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns._ID),
+                MediaStore.MediaColumns.DISPLAY_NAME + " = ? AND " + MediaStore.MediaColumns.RELATIVE_PATH + " = ?",
+                arrayOf(candidate, relativePath),
+                null
+            ) ?: return null
+            val exists = cursor.use { it.moveToFirst() }
+            if (!exists) return candidate
+        }
+        return null
     }
 }

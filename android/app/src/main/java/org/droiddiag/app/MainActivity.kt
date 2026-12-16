@@ -346,25 +346,45 @@ class MainActivity : Activity() {
         controlsCard.addView(controlRow)
         vmPage.addView(controlsCard)
 
-        vmPage.addView(sectionHeading("OUTPUT"))
         val displayCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(10, 10, 10, 10)
+            setPadding(10, 8, 10, 10)
             setBackgroundColor(0xff0f172a.toInt())
         }
-        val outputTabs = LinearLayout(this).apply {
+        val outputHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
         }
-        val displayTabButton = actionButton("Virtual Display") { }
-        val consoleTabButton = actionButton("Android Console") { }
-        outputTabs.addView(displayTabButton, LinearLayout.LayoutParams(
+        outputHeader.addView(TextView(this).apply {
+            text = "OUTPUT"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(0xffe2e8f0.toInt())
+            setPadding(2, 0, 10, 0)
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        val displayTabButton = actionButton("Virtual Display") { }.apply {
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 40
+            textSize = 12f
+            setPadding(6, 0, 6, 0)
+        }
+        val consoleTabButton = actionButton("Android Console") { }.apply {
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 40
+            textSize = 12f
+            setPadding(6, 0, 6, 0)
+        }
+        outputHeader.addView(displayTabButton, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-        ).apply { marginEnd = 4 })
-        outputTabs.addView(consoleTabButton, LinearLayout.LayoutParams(
+        ).apply { marginEnd = 3 })
+        outputHeader.addView(consoleTabButton, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-        ).apply { marginStart = 4 })
-        displayCard.addView(outputTabs)
+        ).apply { marginStart = 3 })
+        displayCard.addView(outputHeader)
 
         val outputWorkspace = FrameLayout(this)
         displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -381,7 +401,7 @@ class MainActivity : Activity() {
             }
         })
         displayImage = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = android.view.View.GONE
             contentDescription = "DDVM guest virtual display"
         }

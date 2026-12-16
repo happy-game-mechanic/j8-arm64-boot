@@ -51,6 +51,54 @@ static void test_adc_instruction(void) {
            (DDVM_ARM32_N | DDVM_ARM32_V));
 }
 
+
+static void test_sbc_instruction(void) {
+    uint8_t memory[16] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* SBCS r1,r0,r2 with carry set: 5 - 3 - 0 = 2, no borrow. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d01002u);
+    cpu.r[0] = 5u;
+    cpu.r[2] = 3u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == 2u);
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_Z |
+                        DDVM_ARM32_C | DDVM_ARM32_V)) == DDVM_ARM32_C);
+
+    /* Carry clear contributes a borrow: 5 - 3 - 1 = 1. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d01002u);
+    cpu.r[0] = 5u;
+    cpu.r[2] = 3u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == 1u);
+    assert((cpu.cpsr & DDVM_ARM32_C) != 0u);
+
+    /* 0 - 0 - 1 wraps and reports a borrow. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d01002u);
+    cpu.r[0] = 0u;
+    cpu.r[2] = 0u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == UINT32_MAX);
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           DDVM_ARM32_N);
+
+    /* Signed overflow: INT32_MIN - 1 becomes INT32_MAX. */
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe0d01002u);
+    cpu.r[0] = UINT32_C(0x80000000);
+    cpu.r[2] = 1u;
+    cpu.cpsr |= DDVM_ARM32_C;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[1] == UINT32_C(0x7fffffff));
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           (DDVM_ARM32_C | DDVM_ARM32_V));
+}
+
 static void test_long_multiply_instructions(void) {
     uint8_t memory[128] = {0};
     ddvm_arm32 cpu;
@@ -1238,6 +1286,7 @@ int main(void) {
     assert(get32(memory, 1208) == 42 && get32(memory, 1212) == 84);
 
     test_adc_instruction();
+    test_sbc_instruction();
     test_long_multiply_instructions();
     test_count_leading_zeros();
     test_halfword_and_signed_load_store();

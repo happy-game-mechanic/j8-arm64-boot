@@ -81,18 +81,6 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_start(&machine));
     assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
 
-    /* The primary BIN initializes the controller and paints the framebuffer. */
-    assert(machine.display.status == DDVM_DISPLAY_STATUS_ACTIVE);
-    assert(machine.display.width == 640u && machine.display.height == 480u);
-    assert(machine.display.format == DDVM_DISPLAY_FORMAT_RGB565);
-    assert(machine.display.framebuffer_address == DDVM_MACHINE_FRAMEBUFFER_BASE);
-    assert(machine.framebuffer == framebuffer);
-    const uint16_t *pixels = (const uint16_t *)framebuffer;
-    assert(pixels[0] == UINT16_C(0xffff));       /* White border. */
-    assert(pixels[10] == UINT16_C(0xf800));      /* Red bar. */
-    assert(pixels[90] == UINT16_C(0x07e0));      /* Green bar. */
-    assert(pixels[170] == UINT16_C(0x001f));     /* Blue bar. */
-
     const char initial[] =
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
@@ -122,6 +110,18 @@ int main(int argc, char **argv) {
     }
     assert(output.length == sizeof(initial) - 1u);
     assert(memcmp(output.bytes, initial, sizeof(initial) - 1u) == 0);
+
+    /* The primary BIN initializes the controller and paints the framebuffer. */
+    assert(machine.display.status == DDVM_DISPLAY_STATUS_ACTIVE);
+    assert(machine.display.width == 640u && machine.display.height == 480u);
+    assert(machine.display.format == DDVM_DISPLAY_FORMAT_RGB565);
+    assert(machine.display.framebuffer_address == DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(machine.framebuffer == framebuffer);
+    const uint16_t *pixels = (const uint16_t *)framebuffer;
+    assert(pixels[0] == UINT16_C(0xffff)); /* White border. */
+    assert(pixels[10u * 640u + 10u] == UINT16_C(0xf800)); /* Red bar. */
+    assert(pixels[10u * 640u + 90u] == UINT16_C(0x07e0)); /* Green bar. */
+    assert(pixels[10u * 640u + 170u] == UINT16_C(0x001f)); /* Blue bar. */
     send_uart_input(&machine, "hello\n", sizeof("hello\n") - 1u);
     steps = 0u;
     while (output.length < sizeof(expected) - 1u && machine.running &&

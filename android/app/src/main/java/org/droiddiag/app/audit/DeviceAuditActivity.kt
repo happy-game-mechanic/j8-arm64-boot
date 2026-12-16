@@ -164,7 +164,7 @@ class DeviceAuditActivity : Activity() {
                 appendLine()
                 appendLine("RDA.9 · ANDROID-VISIBLE STORAGE VOLUMES")
                 appendLine("These are Android logical storage volumes, not a physical partition map.")
-                val storageVolumes = AndroidStorageVolumeInspector.collect(this)
+                val storageVolumes = AndroidStorageVolumeInspector.collect(this@DeviceAuditActivity)
                 appendLine("Status: ${storageVolumes.status}")
                 appendLine("Entries: ${storageVolumes.volumes.size}")
                 storageVolumes.volumes.forEach { volume ->

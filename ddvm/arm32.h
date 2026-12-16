@@ -80,6 +80,8 @@ typedef struct {
     uint32_t mmu_dacr;
     bool halted;
     bool irq_pending;
+    bool fiq_pending;
+    uint32_t exception_vector_base;
     uint64_t instructions;
 } ddvm_arm32;
 
@@ -95,6 +97,9 @@ typedef struct {
 #define DDVM_ARM32_MODE_ABT UINT32_C(0x17)
 #define DDVM_ARM32_MODE_UND UINT32_C(0x1b)
 #define DDVM_ARM32_MODE_SYS UINT32_C(0x1f)
+#define DDVM_ARM32_T UINT32_C(0x00000020)
+#define DDVM_ARM32_F UINT32_C(0x00000040)
+#define DDVM_ARM32_I UINT32_C(0x00000080)
 
 #define DDVM_ARM32_SCTLR_M UINT32_C(0x00000001)
 #define DDVM_ARM32_SCTLR_A UINT32_C(0x00000002)
@@ -103,11 +108,15 @@ bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);
 bool ddvm_arm32_exception_return(ddvm_arm32 *cpu, uint32_t target);
 void ddvm_arm32_set_irq_line(ddvm_arm32 *cpu, bool asserted);
+void ddvm_arm32_set_fiq_line(ddvm_arm32 *cpu, bool asserted);
+bool ddvm_arm32_set_vector_base(ddvm_arm32 *cpu, uint32_t base);
 void ddvm_arm32_reset(ddvm_arm32 *cpu, uint32_t entry);
+void ddvm_arm32_reset_vb1(ddvm_arm32 *cpu);
 
 /* Exception injection uses architectural ARM-state return offsets. */
 bool ddvm_arm32_raise_undefined(ddvm_arm32 *cpu, uint32_t instruction_address);
 bool ddvm_arm32_raise_irq(ddvm_arm32 *cpu);
+bool ddvm_arm32_raise_fiq(ddvm_arm32 *cpu);
 bool ddvm_arm32_raise_prefetch_abort(ddvm_arm32 *cpu, uint32_t faulting_address);
 bool ddvm_arm32_raise_data_abort(ddvm_arm32 *cpu, uint32_t faulting_address);
 

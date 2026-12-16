@@ -49,7 +49,7 @@ int main(void) {
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 5u);
+    assert(machine.cpu.bus.region_count == 7u);
 
     /* Both guest-visible UART mappings share one device instance. */
     write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');
@@ -80,6 +80,16 @@ int main(void) {
     ddvm_machine_tick(&machine, 0u);
     assert(!machine.cpu.irq_pending);
 
-    puts("DDVM shared UART aliases, timer, interrupt controller and CPU IRQ: PASS");
+    /* VB1 GICv2 is mapped and its output reaches the ARM CPU IRQ input. */
+    write32(&machine, DDVM_MACHINE_GICD_BASE, 1u);
+    write32(&machine, DDVM_MACHINE_GICC_BASE, 1u);
+    write32(&machine, DDVM_MACHINE_GICC_BASE + 4u, 0xffu);
+    write32(&machine, DDVM_MACHINE_GICD_BASE + 0x104u, 1u << 10);
+    assert(ddvm_gicv2_raise(&machine.gicv2, 42u));
+    assert(ddvm_gicv2_irq_asserted(&machine.gicv2));
+    assert(ddvm_machine_step(&machine));
+    assert(machine.cpu.irq_pending);
+
+    puts("DDVM shared UART, legacy timer IRQ and VB1 GICv2 CPU IRQ: PASS");
     return 0;
 }

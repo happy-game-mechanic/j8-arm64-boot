@@ -169,6 +169,7 @@ static int gic_candidate(const ddvm_gicv2 *gic) {
         const uint64_t bit = UINT64_C(1) << i;
         const uint8_t priority = gic->priority[i];
         if ((gic->pending & gic->enabled & bit) == 0u ||
+            (i >= 32u && (gic->target[i] & 1u) == 0u) ||
             priority >= gic->priority_mask ||
             priority >= active_priority)
             continue;
@@ -291,7 +292,8 @@ static bool gic_distributor_read(ddvm_gicv2 *gic, uint32_t off,
         return true;
     }
     if (off >= GICD_ICFGR && off < GICD_ICFGR + 16u) {
-        *value = gic->config[(off - GICD_ICFGR) / 4u];
+        const unsigned word = (off - GICD_ICFGR) / 4u;
+        *value = word == 0u ? UINT32_C(0x55555555) : gic->config[word];
         return true;
     }
     return false;
@@ -311,8 +313,10 @@ static bool gic_distributor_write(ddvm_gicv2 *gic, uint32_t off,
         if (off - GICD_ITARGETSR + width > DDVM_GICV2_IRQ_COUNT) return false;
         for (unsigned i = 0; i < width; ++i)
             targets[i] = (uint8_t)((value >> (i * 8u)) & 1u);
-        for (unsigned i = 0; i < width; ++i)
-            gic->target[off - GICD_ITARGETSR + i] = targets[i];
+        for (unsigned i = 0; i < width; ++i) {
+            const unsigned irq = off - GICD_ITARGETSR + i;
+            if (irq >= 32u) gic->target[irq] = targets[i];
+        }
         return true;
     }
     if (width != 4u || (off & 3u) != 0u) return false;

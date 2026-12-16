@@ -129,6 +129,37 @@ bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
     return true;
 }
 
+bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
+                                 unsigned width, uint32_t *value) {
+    if (!bus || !value || (width != 2u && width != 4u)) return false;
+    ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_READ);
+    if (!region || !region->ram) {
+        if (region) bus->fault = (ddvm_bus_fault){DDVM_FAULT_DEVICE,
+            DDVM_ACCESS_READ, address, width};
+        return false;
+    }
+    const uint32_t offset = address - region->base;
+    *value = 0u;
+    for (unsigned i = 0; i < width; ++i)
+        *value |= (uint32_t)region->ram[offset + i] << (8u * i);
+    return true;
+}
+
+bool ddvm_bus_write_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
+                                  unsigned width, uint32_t value) {
+    if (!bus || (width != 2u && width != 4u)) return false;
+    ddvm_memory_region *region = find_region(bus, address, width, DDVM_ACCESS_WRITE);
+    if (!region || !region->ram) {
+        if (region) bus->fault = (ddvm_bus_fault){DDVM_FAULT_DEVICE,
+            DDVM_ACCESS_WRITE, address, width};
+        return false;
+    }
+    const uint32_t offset = address - region->base;
+    for (unsigned i = 0; i < width; ++i)
+        region->ram[offset + i] = (uint8_t)(value >> (8u * i));
+    return true;
+}
+
 static bool range_mapped(ddvm_memory_bus *bus, uint32_t address, size_t size,
                          ddvm_access access) {
     if (size == 0 || size > UINT32_MAX) return false;
@@ -489,7 +520,7 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
     } else if(supported) {
         value=rt==15u?pc+8u:c->r[rt];
         if(crn==1u&&crm==0u&&opc2==0u) {
-            c->mmu_sctlr=value&(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A);
+            c->mmu_sctlr=value&(DDVM_ARM32_SCTLR_M|DDVM_ARM32_SCTLR_A|DDVM_ARM32_SCTLR_U);
             c->mmu_enabled=false;
             return true;
         }

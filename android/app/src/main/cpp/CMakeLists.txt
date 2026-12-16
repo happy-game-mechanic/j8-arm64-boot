@@ -7,6 +7,7 @@ add_library(droiddiag_native SHARED
     ${DDVM_ROOT}/arm32.c
     ${DDVM_ROOT}/mmu.c
     ${DDVM_ROOT}/devices.c
+    ${DDVM_ROOT}/display.c
     ${DDVM_ROOT}/blockdev.c
     ${DDVM_ROOT}/partition.c
     ${DDVM_ROOT}/ext2.c

@@ -49,7 +49,14 @@ int main(void) {
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 5u);
+    assert(machine.cpu.bus.region_count == 6u);
+    assert(machine.display_base == DDVM_MACHINE_DISPLAY_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_ID) ==
+           DDVM_DISPLAY_ID);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_WIDTH) ==
+           DDVM_DISPLAY_DEFAULT_WIDTH);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_HEIGHT) ==
+           DDVM_DISPLAY_DEFAULT_HEIGHT);
 
     /* Both guest-visible UART mappings share one device instance. */
     write32(&machine, DDVM_MACHINE_PL011_UART_BASE, 'B');

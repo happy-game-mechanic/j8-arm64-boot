@@ -340,15 +340,16 @@ static bool write_status(ddvm_arm32 *c, bool spsr, unsigned fields,
 }
 
 static bool exception_entry(ddvm_arm32 *c, uint32_t mode,
-                            uint32_t vector, uint32_t return_address) {
+                            uint32_t vector_offset, uint32_t return_address) {
     const int bank = mode_bank(mode);
     if (bank <= 0) return false;
     c->spsr[bank] = c->cpsr;
     switch_mode(c, mode);
     c->r[14] = return_address;
-    c->cpsr &= ~UINT32_C(0x20);
-    c->cpsr |= UINT32_C(0x80);
-    c->r[15] = vector;
+    c->cpsr &= ~DDVM_ARM32_T;
+    c->cpsr |= DDVM_ARM32_I;
+    if (mode == DDVM_ARM32_MODE_FIQ) c->cpsr |= DDVM_ARM32_F;
+    c->r[15] = c->exception_vector_base + vector_offset;
     return true;
 }
 
@@ -359,9 +360,15 @@ bool ddvm_arm32_raise_undefined(ddvm_arm32 *c, uint32_t instruction_address) {
 }
 
 bool ddvm_arm32_raise_irq(ddvm_arm32 *c) {
-    if (!c || c->halted || (c->cpsr & UINT32_C(0x80))) return false;
+    if (!c || c->halted || (c->cpsr & DDVM_ARM32_I)) return false;
     /* r15 is the next instruction; IRQ LR is that address + 4 in A32. */
     return exception_entry(c, DDVM_ARM32_MODE_IRQ, 0x18u, c->r[15] + 4u);
+}
+
+bool ddvm_arm32_raise_fiq(ddvm_arm32 *c) {
+    if (!c || c->halted || (c->cpsr & DDVM_ARM32_F)) return false;
+    /* FIQ uses the same A32 asynchronous return-address convention as IRQ. */
+    return exception_entry(c, DDVM_ARM32_MODE_FIQ, 0x1cu, c->r[15] + 4u);
 }
 
 bool ddvm_arm32_raise_prefetch_abort(ddvm_arm32 *c, uint32_t faulting_address) {
@@ -395,10 +402,26 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     c->mmu_dfsr = c->mmu_ifsr = c->mmu_dfar = c->mmu_ifar = 0;
     memset(&c->bus.fault, 0, sizeof(c->bus.fault));
     c->cpsr = DDVM_ARM32_MODE_USR;
+    c->exception_vector_base = 0u;
+    c->fiq_pending = false;
     c->r[15] = entry;
     c->halted = false;
     c->irq_pending = false;
     c->instructions = 0;
+}
+
+
+void ddvm_arm32_reset_vb1(ddvm_arm32 *c) {
+    if (!c) return;
+    ddvm_arm32_reset(c, 0u);
+    c->cpsr = DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F;
+    c->mmu_enabled = false;
+    c->mmu_sctlr = 0u;
+    c->mmu_ttbr0 = 0u;
+    c->mmu_ttbr1 = 0u;
+    c->mmu_ttbcr = 0u;
+    c->mmu_dacr = 0u;
+    c->exception_vector_base = 0u;
 }
 
 
@@ -451,10 +474,22 @@ void ddvm_arm32_set_irq_line(ddvm_arm32 *c, bool asserted) {
     if (c) c->irq_pending = asserted;
 }
 
+void ddvm_arm32_set_fiq_line(ddvm_arm32 *c, bool asserted) {
+    if (c) c->fiq_pending = asserted;
+}
+
+bool ddvm_arm32_set_vector_base(ddvm_arm32 *c, uint32_t base) {
+    if (!c || (base & 0x1fu) != 0u || base > UINT32_MAX - 0x1cu)
+        return false;
+    c->exception_vector_base = base;
+    return true;
+}
+
 
 bool ddvm_arm32_exception_return(ddvm_arm32 *c, uint32_t target) {
     uint32_t saved;
-    if (!c || (target & 3u) != 0u || !read_spsr(c, &saved) || mode_bank(saved) < 0)
+    if (!c || (target & 3u) != 0u || !read_spsr(c, &saved) ||
+        mode_bank(saved) < 0 || (saved & DDVM_ARM32_T) != 0u)
         return false;
     switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
     c->cpsr = saved;
@@ -464,7 +499,9 @@ bool ddvm_arm32_exception_return(ddvm_arm32 *c, uint32_t target) {
 
 bool ddvm_arm32_step(ddvm_arm32 *c) {
     if (!c || c->halted) return false;
-    if (c->irq_pending && !(c->cpsr & UINT32_C(0x80)))
+    if (c->fiq_pending && !(c->cpsr & DDVM_ARM32_F))
+        return ddvm_arm32_raise_fiq(c);
+    if (c->irq_pending && !(c->cpsr & DDVM_ARM32_I))
         return ddvm_arm32_raise_irq(c);
 
     const uint32_t pc = c->r[15];
@@ -874,14 +911,8 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         default: return false;
         }
 
-        if (write_result && rd == 15u && set_flags) {
-            uint32_t saved;
-            if (!read_spsr(c, &saved) || mode_bank(saved) < 0) return false;
-            switch_mode(c, saved & DDVM_ARM32_MODE_MASK);
-            c->cpsr = saved;
-            c->r[15] = result & ~3u;
-            return true;
-        }
+        if (write_result && rd == 15u && set_flags)
+            return ddvm_arm32_exception_return(c, result & ~3u);
         if (write_result) c->r[rd] = result;
         if (set_flags || !write_result) {
             set_nz(c, result);

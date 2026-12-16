@@ -1789,7 +1789,12 @@ static void test_vb1_canonical_board_profile(void) {
     assert(ddvm_bus_read(&machine.cpu.bus, 0u, 4u, DDVM_ACCESS_READ, &rom_word));
     assert(rom_word == UINT32_C(0xea000006));
     assert(!ddvm_bus_write(&machine.cpu.bus, 0u, 4u, 0u));
-    assert(ddvm_machine_step(&machine)); /* reset vector branch */
+    assert(ddvm_machine_step(&machine)); /* POST, then reset vector branch */
+    assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_PASSED);
+    assert(machine.firmware.post_checks == DDVM_FIRMWARE_POST_ALL);
+    assert(machine.firmware.post_failure == 0u);
+    assert(machine.gicv2.distributor_enabled);
+    assert(machine.gicv2.cpu_interface_enabled);
     assert(machine.firmware.status == DDVM_FIRMWARE_EXECUTING);
     assert(ddvm_machine_step(&machine)); /* establish stack */
     assert(ddvm_machine_step(&machine)); /* load RAM handoff */
@@ -1836,6 +1841,16 @@ static void test_vb1_canonical_board_profile(void) {
     uint32_t value = 0u;
     assert(!ddvm_bus_read(&machine.cpu.bus, UINT32_C(0x0a000000),
                           4u, DDVM_ACCESS_READ, &value));
+
+    /* A broken architectural timer profile must stop POST before handoff. */
+    machine.cpu.generic_timer_frequency = 0u;
+    assert(!ddvm_machine_step(&machine));
+    assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_FAILED);
+    assert(machine.firmware.post_failure == 5u);
+    assert(machine.firmware.status == DDVM_FIRMWARE_FAILED);
+    ddvm_machine_reset(&machine);
+    assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_NOT_RUN);
+    assert(machine.firmware.post_checks == 0u);
 
     ddvm_machine_config invalid = config;
     invalid.ram_base = UINT32_C(0x08000000);

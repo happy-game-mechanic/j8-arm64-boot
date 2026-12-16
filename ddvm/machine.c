@@ -495,6 +495,9 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     machine->firmware.status = machine->vb1_firmware_enabled
         ? DDVM_FIRMWARE_RESET : DDVM_FIRMWARE_DISABLED;
     machine->firmware.failure = DDVM_FIRMWARE_FAILURE_NONE;
+    machine->firmware.post_status = DDVM_FIRMWARE_POST_NOT_RUN;
+    machine->firmware.post_checks = 0u;
+    machine->firmware.post_failure = 0u;
     machine->firmware.handoff_entry = machine->vb1_firmware_enabled
         ? DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY : 0u;
     machine->firmware.initial_stack = machine->vb1_firmware_enabled
@@ -1123,6 +1126,98 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     return true;
 }
 
+bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        machine->firmware.post_status != DDVM_FIRMWARE_POST_NOT_RUN ||
+        (machine->firmware.status != DDVM_FIRMWARE_RESET &&
+         machine->firmware.status != DDVM_FIRMWARE_EXECUTING))
+        return false;
+
+    machine->firmware.post_checks = 0u;
+    machine->firmware.post_failure = 0u;
+
+    /* RAM test preserves the word at the top of guest RAM. */
+    uint32_t saved = 0u, observed = 0u;
+    const uint32_t scratch = DDVM_MACHINE_VB1_RAM_BASE +
+                             DDVM_MACHINE_VB1_RAM_SIZE - 4u;
+    if (!ddvm_bus_read(&machine->cpu.bus, scratch, 4u,
+                       DDVM_ACCESS_READ, &saved) ||
+        !ddvm_bus_write(&machine->cpu.bus, scratch, 4u,
+                        UINT32_C(0xa55a3cc3)) ||
+        !ddvm_bus_read(&machine->cpu.bus, scratch, 4u,
+                       DDVM_ACCESS_READ, &observed) ||
+        observed != UINT32_C(0xa55a3cc3) ||
+        !ddvm_bus_write(&machine->cpu.bus, scratch, 4u, saved)) {
+        machine->firmware.post_failure = 1u;
+        goto failed;
+    }
+    machine->firmware.post_checks |= DDVM_FIRMWARE_POST_RAM;
+
+    uint32_t rom = 0u;
+    bool rom_mapped = false;
+    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        if (region->base == DDVM_MACHINE_VB1_FIRMWARE_BASE &&
+            region->size == DDVM_MACHINE_VB1_FIRMWARE_SIZE && region->ram &&
+            (region->permissions & (DDVM_MEM_READ | DDVM_MEM_EXEC)) ==
+                (DDVM_MEM_READ | DDVM_MEM_EXEC) &&
+            (region->permissions & DDVM_MEM_WRITE) == 0u) {
+            rom_mapped = true;
+            break;
+        }
+    }
+    if (!rom_mapped ||
+        !ddvm_bus_read(&machine->cpu.bus, DDVM_MACHINE_VB1_RESET_ENTRY,
+                       4u, DDVM_ACCESS_FETCH, &rom) ||
+        rom != UINT32_C(0xea000006)) {
+        machine->firmware.post_failure = 2u;
+        goto failed;
+    }
+    machine->firmware.post_checks |= DDVM_FIRMWARE_POST_ROM;
+
+    uint32_t uart_flags = 0u;
+    if (!ddvm_bus_read(&machine->cpu.bus,
+            DDVM_MACHINE_VB1_PL011_BASE + UINT32_C(0x18), 4u,
+            DDVM_ACCESS_READ, &uart_flags)) {
+        machine->firmware.post_failure = 3u;
+        goto failed;
+    }
+    machine->firmware.post_checks |= DDVM_FIRMWARE_POST_UART;
+
+    uint32_t gic_type = 0u, gicd_control = 0u, gicc_control = 0u;
+    if (!ddvm_bus_read(&machine->cpu.bus,
+            DDVM_MACHINE_VB1_GICD_BASE + 4u, 4u,
+            DDVM_ACCESS_READ, &gic_type) || gic_type != 1u ||
+        !ddvm_bus_write(&machine->cpu.bus, DDVM_MACHINE_VB1_GICD_BASE,
+                        4u, 1u) ||
+        !ddvm_bus_write(&machine->cpu.bus, DDVM_MACHINE_VB1_GICC_BASE,
+                        4u, 1u) ||
+        !ddvm_bus_write(&machine->cpu.bus,
+                        DDVM_MACHINE_VB1_GICC_BASE + 4u, 4u, 0xffu) ||
+        !ddvm_bus_read(&machine->cpu.bus, DDVM_MACHINE_VB1_GICD_BASE,
+                       4u, DDVM_ACCESS_READ, &gicd_control) ||
+        !ddvm_bus_read(&machine->cpu.bus, DDVM_MACHINE_VB1_GICC_BASE,
+                       4u, DDVM_ACCESS_READ, &gicc_control) ||
+        gicd_control != 1u || gicc_control != 1u) {
+        machine->firmware.post_failure = 4u;
+        goto failed;
+    }
+    machine->firmware.post_checks |= DDVM_FIRMWARE_POST_GICV2;
+
+    if (machine->cpu.generic_timer_frequency != UINT32_C(1000000)) {
+        machine->firmware.post_failure = 5u;
+        goto failed;
+    }
+    machine->firmware.post_checks |= DDVM_FIRMWARE_POST_TIMER;
+    machine->firmware.post_status = DDVM_FIRMWARE_POST_PASSED;
+    return true;
+
+failed:
+    machine->firmware.post_status = DDVM_FIRMWARE_POST_FAILED;
+    firmware_fail(machine, DDVM_FIRMWARE_FAILURE_REPORTED);
+    return false;
+}
+
 bool ddvm_machine_firmware_get_board_info(
     const ddvm_machine *machine, ddvm_firmware_board_info *info) {
     if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
@@ -1168,6 +1263,8 @@ bool ddvm_machine_step(ddvm_machine *machine) {
             firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
             return false;
         }
+        if (!ddvm_machine_firmware_run_post(machine))
+            return false;
         machine->firmware.status = DDVM_FIRMWARE_EXECUTING;
     }
 

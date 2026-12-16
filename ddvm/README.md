@@ -756,3 +756,21 @@ stack ownership, failure reporting, and reset recovery.
 This is the firmware execution and service foundation. It is not yet a
 complete U-Boot implementation, interactive BIOS menu, DTB generator,
 USB device discovery, or boot-image selector.
+
+
+## C4.0.12 — BIOS POST and virtual hardware initialization
+
+The VB1 firmware startup now performs a deterministic Power-On Self-Test before
+executing the reset-vector bootstrap. POST validates guest RAM with a
+save/test/restore word at the top of RAM, checks that the firmware ROM is
+read/execute and non-writable, probes the PL011 flag register, verifies the
+GICv2 implemented-interrupt profile, enables the distributor and CPU interface,
+sets the CPU-interface priority mask, and confirms the Generic Timer frequency
+is exactly 1 MHz. Each successful check is recorded in a bitmask. A failed
+check records a diagnostic stage, marks POST failed, halts firmware execution,
+and prevents the RAM handoff. Reset clears POST results so the next boot
+attempt performs the checks again.
+
+The RAM probe restores the original word. The POST is a board-profile
+validation and initialization sequence, not a destructive full-memory test,
+electrical hardware diagnostic, or proof of Android physical-device behavior.

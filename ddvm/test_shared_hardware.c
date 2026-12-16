@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+static uint8_t framebuffer[DDVM_MACHINE_FRAMEBUFFER_SIZE];
+
 typedef struct {
     uint8_t bytes[8];
     size_t length;
@@ -43,13 +45,28 @@ int main(void) {
     uart_capture output = {{0}, 0u};
     const ddvm_machine_config config = {
         .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .framebuffer = framebuffer,
+        .framebuffer_size = sizeof(framebuffer),
+        .framebuffer_base = DDVM_MACHINE_FRAMEBUFFER_BASE,
         .timer_base = 0x20000u, .irqc_base = 0x20100u,
         .uart_base = 0x20200u, .timer_irq = 4u, .uart_irq = 5u,
         .uart_tx_context = &output, .uart_tx = capture_tx
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 6u);
+    assert(machine.cpu.bus.region_count == 7u);
+    assert(machine.framebuffer == framebuffer);
+    assert(machine.framebuffer_base == DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(machine.framebuffer_size == sizeof(framebuffer));
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_ADDRESS) ==
+           DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_FB_SIZE) ==
+           sizeof(framebuffer));
+    assert(ddvm_bus_write(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
+                          4u, UINT32_C(0x12345678)));
+    assert(ddvm_bus_read(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
+                         4u, DDVM_ACCESS_READ, &value));
+    assert(value == UINT32_C(0x12345678));
     assert(machine.display_base == DDVM_MACHINE_DISPLAY_BASE);
     assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_ID) ==
            DDVM_DISPLAY_ID);

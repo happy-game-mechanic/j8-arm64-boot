@@ -55,7 +55,7 @@ int main(void) {
     ddvm_machine machine;
     uint32_t framebuffer_word = 0u;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 6u);
+    assert(machine.cpu.bus.region_count == 7u);
     assert(machine.framebuffer == framebuffer);
     assert(machine.framebuffer_base == DDVM_MACHINE_FRAMEBUFFER_BASE);
     assert(machine.framebuffer_size == sizeof(framebuffer));

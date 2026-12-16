@@ -124,6 +124,9 @@ class DeviceAuditActivity : Activity() {
 
     private fun renderAudit() {
         val requestId = ++auditRequestId
+        latestReport = null
+        exportButton.isEnabled = false
+        exportStatusView.text = "Audit is running. Wait for the refreshed report before exporting."
         reportView.text = "Collecting read-only device and boot-security information…"
         Thread({
             val timestamp = SimpleDateFormat(

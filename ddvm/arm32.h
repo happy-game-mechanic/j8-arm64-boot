@@ -90,6 +90,12 @@ typedef struct {
     uint32_t mmu_ttbr1;
     uint32_t mmu_ttbcr;
     uint32_t mmu_dacr;
+    /* ARM Generic Timer physical channel (VB1 single-CPU profile). */
+    uint64_t generic_timer_counter;
+    uint64_t generic_timer_compare;
+    uint32_t generic_timer_frequency;
+    uint32_t generic_timer_control;
+    uint32_t generic_timer_kctl;
     bool halted;
     bool irq_pending;
     bool fiq_pending;
@@ -121,6 +127,8 @@ bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);
 bool ddvm_arm32_exception_return(ddvm_arm32 *cpu, uint32_t target);
 void ddvm_arm32_set_irq_line(ddvm_arm32 *cpu, bool asserted);
+void ddvm_arm32_generic_timer_tick(ddvm_arm32 *cpu, uint32_t ticks);
+bool ddvm_arm32_generic_timer_irq_asserted(const ddvm_arm32 *cpu);
 void ddvm_arm32_set_fiq_line(ddvm_arm32 *cpu, bool asserted);
 bool ddvm_arm32_set_vector_base(ddvm_arm32 *cpu, uint32_t base);
 void ddvm_arm32_reset(ddvm_arm32 *cpu, uint32_t entry);

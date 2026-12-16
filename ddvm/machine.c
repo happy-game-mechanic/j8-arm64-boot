@@ -458,6 +458,11 @@ void ddvm_machine_stop(ddvm_machine *machine) {
 }
 
 static void sync_irq(ddvm_machine *machine) {
+    const uint64_t physical_timer_irq = UINT64_C(1) << 30;
+    if (ddvm_arm32_generic_timer_irq_asserted(&machine->cpu))
+        machine->gicv2.pending |= physical_timer_irq;
+    else
+        machine->gicv2.pending &= ~physical_timer_irq;
     ddvm_arm32_set_irq_line(&machine->cpu,
         ddvm_irqc_irq_asserted(&machine->irqc) ||
         ddvm_gicv2_irq_asserted(&machine->gicv2));
@@ -1103,6 +1108,7 @@ void ddvm_machine_tick(ddvm_machine *machine, uint32_t ticks) {
         return;
 
     ddvm_timer_tick(&machine->timer, ticks);
+    ddvm_arm32_generic_timer_tick(&machine->cpu, ticks);
     sync_irq(machine);
 }
 

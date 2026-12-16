@@ -521,6 +521,11 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     c->halted = false;
     c->irq_pending = false;
     c->instructions = 0;
+    c->generic_timer_counter = 0u;
+    c->generic_timer_compare = 0u;
+    c->generic_timer_frequency = UINT32_C(1000000);
+    c->generic_timer_control = 0u;
+    c->generic_timer_kctl = 0u;
 }
 
 
@@ -593,6 +598,10 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
         else if(crn==6u&&crm==0u&&opc2==0u)value=c->mmu_dfar;
         else if(crn==6u&&crm==0u&&opc2==2u)value=c->mmu_ifar;
         else if(crn==12u&&crm==0u&&opc2==0u)value=c->exception_vector_base;
+        else if(crn==14u&&crm==0u&&opc2==0u)value=c->generic_timer_frequency;
+        else if(crn==14u&&crm==1u&&opc2==0u)value=c->generic_timer_kctl;
+        else if(crn==14u&&crm==2u&&opc2==0u)value=(uint32_t)(c->generic_timer_compare-c->generic_timer_counter);
+        else if(crn==14u&&crm==2u&&opc2==1u)value=(c->generic_timer_control&3u)|(ddvm_arm32_generic_timer_irq_asserted(c)?4u:0u);
         else supported=false;
         if(supported) {
             if(rt==15u)c->cpsr=(c->cpsr&0x0fffffffu)|(value&0xf0000000u);
@@ -615,6 +624,18 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
             c->exception_vector_base=value&~UINT32_C(0x1f);
             return true;
         }
+        if(crn==14u&&crm==1u&&opc2==0u) {
+            c->generic_timer_kctl=value&UINT32_C(0x00000303);
+            return true;
+        }
+        if(crn==14u&&crm==2u&&opc2==0u) {
+            c->generic_timer_compare=c->generic_timer_counter+(uint64_t)(int64_t)(int32_t)value;
+            return true;
+        }
+        if(crn==14u&&crm==2u&&opc2==1u) {
+            c->generic_timer_control=value&3u;
+            return true;
+        }
         if (cp15_maintenance_is_nop(crn, crm, opc2)) return true;
     }
     (void)ddvm_arm32_raise_undefined(c,pc);
@@ -623,6 +644,16 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
 
 void ddvm_arm32_set_irq_line(ddvm_arm32 *c, bool asserted) {
     if (c) c->irq_pending = asserted;
+}
+
+void ddvm_arm32_generic_timer_tick(ddvm_arm32 *c, uint32_t ticks) {
+    if (c && ticks != 0u) c->generic_timer_counter += ticks;
+}
+
+bool ddvm_arm32_generic_timer_irq_asserted(const ddvm_arm32 *c) {
+    return c && (c->generic_timer_control & 1u) != 0u &&
+           (c->generic_timer_control & 2u) == 0u &&
+           c->generic_timer_counter >= c->generic_timer_compare;
 }
 
 void ddvm_arm32_set_fiq_line(ddvm_arm32 *c, bool asserted) {

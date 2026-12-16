@@ -80,16 +80,31 @@ int main(void) {
     ddvm_machine_tick(&machine, 0u);
     assert(!machine.cpu.irq_pending);
 
+    /* ARM Generic Timer CP15 access: frequency, TVAL, control and GIC PPI 30. */
+    assert(ddvm_bus_write(&machine.cpu.bus, 0x1000u, 4u, UINT32_C(0xee1e0f10)));
+    assert(ddvm_machine_step(&machine));
+    assert(machine.cpu.r[0] == UINT32_C(1000000));
+    machine.cpu.r[1] = 2u;
+    assert(ddvm_bus_write(&machine.cpu.bus, 0x1004u, 4u, UINT32_C(0xee0e1f12)));
+    assert(ddvm_machine_step(&machine));
+    machine.cpu.r[1] = 1u;
+    assert(ddvm_bus_write(&machine.cpu.bus, 0x1008u, 4u, UINT32_C(0xee0e1f32)));
+    assert(ddvm_machine_step(&machine));
+
     /* VB1 GICv2 is mapped and its output reaches the ARM CPU IRQ input. */
     write32(&machine, DDVM_MACHINE_GICD_BASE, 1u);
     write32(&machine, DDVM_MACHINE_GICC_BASE, 1u);
     write32(&machine, DDVM_MACHINE_GICC_BASE + 4u, 0xffu);
+    write32(&machine, DDVM_MACHINE_GICD_BASE + 0x100u, 1u << 30);
+    ddvm_machine_tick(&machine, 2u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+    assert(machine.cpu.irq_pending);
     write32(&machine, DDVM_MACHINE_GICD_BASE + 0x104u, 1u << 10);
     assert(ddvm_gicv2_raise(&machine.gicv2, 42u));
     assert(ddvm_gicv2_irq_asserted(&machine.gicv2));
     assert(ddvm_machine_step(&machine));
     assert(machine.cpu.irq_pending);
 
-    puts("DDVM shared UART, legacy timer IRQ and VB1 GICv2 CPU IRQ: PASS");
+    puts("DDVM UART, legacy timer, ARM Generic Timer and GICv2: PASS");
     return 0;
 }

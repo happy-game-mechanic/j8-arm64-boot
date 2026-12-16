@@ -9,6 +9,7 @@
 #define GICD_CTLR 0x000u
 #define GICD_ISENABLER 0x100u
 #define GICD_IPRIORITYR 0x400u
+#define GICD_ITARGETSR 0x800u
 #define GICC_CTLR 0x000u
 #define GICC_PMR 0x004u
 #define GICC_IAR 0x00cu

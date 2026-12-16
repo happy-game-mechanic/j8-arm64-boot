@@ -10,12 +10,14 @@ ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linke
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
-.PHONY: all test test_display test_display_render test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
-all: test_display test_display_render test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+.PHONY: all test test_display test_display_render test_guest_graphics test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
+all: test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 test_display: arm32.c mmu.c display.c test_display.c display.h arm32.h mmu.h
 	$(CC) $(CFLAGS) arm32.c mmu.c display.c test_display.c -o $@
 test_display_render: display.c display_render.c test_display_render.c display.h display_render.h arm32.h mmu.h
 	$(CC) $(CFLAGS) arm32.c mmu.c display.c display_render.c test_display_render.c -o $@
+test_guest_graphics: ../src/device/display/display_graphics.c ../src/device/display/display_graphics.h test_guest_graphics.c
+	$(CC) $(CFLAGS) -I../src/device/display ../src/device/display/display_graphics.c test_guest_graphics.c -o $@
 test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
@@ -40,9 +42,10 @@ test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_display test_display_render test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
+test: test_display test_display_render test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader
 	./test_display
 	./test_display_render
+	./test_guest_graphics
 	./test_ramfs
 	./test_fs_policy
 	./test_arm32
@@ -70,10 +73,12 @@ $(RAW_BUILD)/start32_raw.o: ../src/start32_raw.S | $(RAW_BUILD)
 	$(ARM_CC) $(ARM_RAW_CFLAGS) -c $< -o $@
 $(RAW_BUILD)/main32_raw.o: ../src/main32_raw.c ../src/device/display/display_driver.h | $(RAW_BUILD)
 	$(ARM_CC) $(ARM_RAW_CFLAGS) -I../src -c $< -o $@
-$(RAW_BUILD)/display_driver.o: ../src/device/display/display_driver.c ../src/device/display/display_driver.h | $(RAW_BUILD)
+$(RAW_BUILD)/display_driver.o: ../src/device/display/display_driver.c ../src/device/display/display_driver.h ../src/device/display/display_graphics.h | $(RAW_BUILD)
 	$(ARM_CC) $(ARM_RAW_CFLAGS) -I../src/device/display -c $< -o $@
-$(RAW_ELF): $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o ../linker32-raw.ld
-	$(ARM_CC) $(ARM_RAW_CFLAGS) $(ARM_RAW_LDFLAGS) $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o -o $@
+$(RAW_BUILD)/display_graphics.o: ../src/device/display/display_graphics.c ../src/device/display/display_graphics.h | $(RAW_BUILD)
+	$(ARM_CC) $(ARM_RAW_CFLAGS) -I../src/device/display -c $< -o $@
+$(RAW_ELF): $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_BUILD)/display_graphics.o ../linker32-raw.ld
+	$(ARM_CC) $(ARM_RAW_CFLAGS) $(ARM_RAW_LDFLAGS) $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_BUILD)/display_graphics.o -o $@
 $(RAW_BIN): $(RAW_ELF)
 	$(ARM_OBJCOPY) -O binary $< $@
 raw-bin: $(RAW_BIN)
@@ -93,4 +98,4 @@ guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot t
 	./test_elf_to_bin guest.elf $(RAW_BIN)
 	./test_single_init_handoff guest.elf $(RAW_BIN)
 clean:
-	rm -f test_display test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_display test_guest_graphics test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_BUILD)/display_graphics.o $(RAW_ELF) $(RAW_BIN)

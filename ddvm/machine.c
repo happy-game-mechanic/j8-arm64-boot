@@ -1126,6 +1126,8 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     return true;
 }
 
+static void firmware_fail(ddvm_machine *, ddvm_firmware_failure);
+
 bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
     if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
         machine->firmware.post_status != DDVM_FIRMWARE_POST_NOT_RUN ||

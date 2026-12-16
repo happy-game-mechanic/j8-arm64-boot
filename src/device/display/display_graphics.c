@@ -33,30 +33,54 @@ bool ddvm_graphics_init(ddvm_graphics *graphics, volatile void *framebuffer,
     return true;
 }
 
+static uint16_t pack_rgb565(uint32_t argb)
+{
+    const uint32_t red = (argb >> 16) & 0xffu;
+    const uint32_t green = (argb >> 8) & 0xffu;
+    const uint32_t blue = argb & 0xffu;
+    return (uint16_t)(((red >> 3) << 11) |
+                      ((green >> 2) << 5) | (blue >> 3));
+}
+
+static uint32_t pack_xrgb8888(uint32_t argb)
+{
+    return argb & UINT32_C(0x00ffffff);
+}
+
+static bool graphics_valid(const ddvm_graphics *graphics)
+{
+    const uint32_t pixel_bytes = graphics
+        ? bytes_per_pixel(graphics->format) : 0u;
+    if (!graphics || !graphics->framebuffer || pixel_bytes == 0u ||
+        graphics->width == 0u || graphics->height == 0u ||
+        graphics->width > DDVM_GRAPHICS_MAX_WIDTH ||
+        graphics->height > DDVM_GRAPHICS_MAX_HEIGHT ||
+        graphics->stride < graphics->width * pixel_bytes ||
+        (graphics->stride & 3u) != 0u)
+        return false;
+    return (uint64_t)graphics->stride * graphics->height <=
+           graphics->framebuffer_size;
+}
+
 static bool write_pixel(ddvm_graphics *graphics, uint32_t x, uint32_t y,
                         uint32_t argb)
 {
     const uint32_t pixel_bytes = bytes_per_pixel(graphics->format);
     const size_t offset = (size_t)y * graphics->stride +
                           (size_t)x * pixel_bytes;
-    const uint32_t red = (argb >> 16) & 0xffu;
-    const uint32_t green = (argb >> 8) & 0xffu;
-    const uint32_t blue = argb & 0xffu;
-
     if (offset > graphics->framebuffer_size ||
         pixel_bytes > graphics->framebuffer_size - offset)
         return false;
 
     if (pixel_bytes == 2u) {
-        const uint16_t value = (uint16_t)(((red >> 3) << 11) |
-                                          ((green >> 2) << 5) |
-                                          (blue >> 3));
+        const uint16_t value = pack_rgb565(argb);
         graphics->framebuffer[offset] = (uint8_t)value;
         graphics->framebuffer[offset + 1u] = (uint8_t)(value >> 8);
     } else {
-        graphics->framebuffer[offset] = (uint8_t)blue;
-        graphics->framebuffer[offset + 1u] = (uint8_t)green;
-        graphics->framebuffer[offset + 2u] = (uint8_t)red;
+        const uint32_t value = pack_xrgb8888(argb);
+        graphics->framebuffer[offset] = (uint8_t)value;
+        graphics->framebuffer[offset + 1u] = (uint8_t)(value >> 8);
+        graphics->framebuffer[offset + 2u] = (uint8_t)(value >> 16);
         graphics->framebuffer[offset + 3u] = 0u;
     }
     return true;
@@ -65,7 +89,7 @@ static bool write_pixel(ddvm_graphics *graphics, uint32_t x, uint32_t y,
 bool ddvm_graphics_draw_pixel(ddvm_graphics *graphics, int32_t x, int32_t y,
                               uint32_t argb)
 {
-    if (!graphics || !graphics->framebuffer || x < 0 || y < 0 ||
+    if (!graphics_valid(graphics) || x < 0 || y < 0 ||
         (uint32_t)x >= graphics->width || (uint32_t)y >= graphics->height)
         return false;
     return write_pixel(graphics, (uint32_t)x, (uint32_t)y, argb);
@@ -73,10 +97,22 @@ bool ddvm_graphics_draw_pixel(ddvm_graphics *graphics, int32_t x, int32_t y,
 
 bool ddvm_graphics_clear(ddvm_graphics *graphics, uint32_t argb)
 {
-    if (!graphics || !graphics->framebuffer) return false;
-    for (uint32_t y = 0u; y < graphics->height; ++y) {
-        for (uint32_t x = 0u; x < graphics->width; ++x) {
-            if (!write_pixel(graphics, x, y, argb)) return false;
+    if (!graphics_valid(graphics)) return false;
+    if (graphics->format == DDVM_GRAPHICS_FORMAT_RGB565) {
+        const uint16_t value = pack_rgb565(argb);
+        for (uint32_t y = 0u; y < graphics->height; ++y) {
+            volatile uint16_t *row = (volatile uint16_t *)
+                (graphics->framebuffer + (size_t)y * graphics->stride);
+            for (uint32_t x = 0u; x < graphics->width; ++x)
+                row[x] = value;
+        }
+    } else {
+        const uint32_t value = pack_xrgb8888(argb);
+        for (uint32_t y = 0u; y < graphics->height; ++y) {
+            volatile uint32_t *row = (volatile uint32_t *)
+                (graphics->framebuffer + (size_t)y * graphics->stride);
+            for (uint32_t x = 0u; x < graphics->width; ++x)
+                row[x] = value;
         }
     }
     return true;
@@ -86,7 +122,7 @@ bool ddvm_graphics_fill_rect(ddvm_graphics *graphics, int32_t x, int32_t y,
                              uint32_t width, uint32_t height, uint32_t argb)
 {
     int64_t left, top, right, bottom;
-    if (!graphics || !graphics->framebuffer) return false;
+    if (!graphics_valid(graphics)) return false;
     if (width == 0u || height == 0u) return true;
 
     left = x;
@@ -101,10 +137,23 @@ bool ddvm_graphics_fill_rect(ddvm_graphics *graphics, int32_t x, int32_t y,
     if (right > graphics->width) right = graphics->width;
     if (bottom > graphics->height) bottom = graphics->height;
 
-    for (int64_t row = top; row < bottom; ++row) {
-        for (int64_t column = left; column < right; ++column) {
-            if (!write_pixel(graphics, (uint32_t)column, (uint32_t)row, argb))
-                return false;
+    if (graphics->format == DDVM_GRAPHICS_FORMAT_RGB565) {
+        const uint16_t value = pack_rgb565(argb);
+        for (int64_t row_index = top; row_index < bottom; ++row_index) {
+            volatile uint16_t *row = (volatile uint16_t *)
+                (graphics->framebuffer +
+                 (size_t)row_index * graphics->stride);
+            for (int64_t column = left; column < right; ++column)
+                row[column] = value;
+        }
+    } else {
+        const uint32_t value = pack_xrgb8888(argb);
+        for (int64_t row_index = top; row_index < bottom; ++row_index) {
+            volatile uint32_t *row = (volatile uint32_t *)
+                (graphics->framebuffer +
+                 (size_t)row_index * graphics->stride);
+            for (int64_t column = left; column < right; ++column)
+                row[column] = value;
         }
     }
     return true;

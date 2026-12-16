@@ -953,7 +953,7 @@ static void test_machine_realtime_generic_timer_clock(void) {
     assert(machine.cpu.generic_timer_counter == 1u);
     assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
 
-    machine.cpu.generic_timer_control = 0u;
+    machine.cpu.generic_timer_control = 1u;
     machine.cpu.generic_timer_compare = 3u;
     ddvm_machine_advance_time_ns(&machine, UINT64_C(1500));
     assert(machine.cpu.generic_timer_counter == 2u);

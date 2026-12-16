@@ -90,12 +90,14 @@ typedef struct {
     uint32_t mmu_ttbr1;
     uint32_t mmu_ttbcr;
     uint32_t mmu_dacr;
-    /* ARM Generic Timer physical channel (VB1 single-CPU profile).
-       CNTFRQ is 1 MHz; CNTP_TVAL/CNTP_CTL are exposed through CP15. */
+    /* ARM Generic Timer, deterministic 1 MHz VB1 counter. Virtual time is
+       physical count minus CNTVOFF (fixed at zero in this profile). */
     uint64_t generic_timer_counter;
     uint64_t generic_timer_compare;
+    uint64_t generic_timer_virtual_compare;
     uint32_t generic_timer_frequency;
     uint32_t generic_timer_control;
+    uint32_t generic_timer_virtual_control;
     uint32_t generic_timer_kctl;
     bool halted;
     bool irq_pending;
@@ -130,6 +132,7 @@ bool ddvm_arm32_exception_return(ddvm_arm32 *cpu, uint32_t target);
 void ddvm_arm32_set_irq_line(ddvm_arm32 *cpu, bool asserted);
 void ddvm_arm32_generic_timer_tick(ddvm_arm32 *cpu, uint32_t ticks);
 bool ddvm_arm32_generic_timer_irq_asserted(const ddvm_arm32 *cpu);
+bool ddvm_arm32_generic_timer_virtual_irq_asserted(const ddvm_arm32 *cpu);
 void ddvm_arm32_set_fiq_line(ddvm_arm32 *cpu, bool asserted);
 bool ddvm_arm32_set_vector_base(ddvm_arm32 *cpu, uint32_t base);
 void ddvm_arm32_reset(ddvm_arm32 *cpu, uint32_t entry);

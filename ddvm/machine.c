@@ -458,7 +458,12 @@ void ddvm_machine_stop(ddvm_machine *machine) {
 }
 
 static void sync_irq(ddvm_machine *machine) {
+    const uint64_t virtual_timer_irq = UINT64_C(1) << 27;
     const uint64_t physical_timer_irq = UINT64_C(1) << 30;
+    if (ddvm_arm32_generic_timer_virtual_irq_asserted(&machine->cpu))
+        machine->gicv2.pending |= virtual_timer_irq;
+    else
+        machine->gicv2.pending &= ~virtual_timer_irq;
     if (ddvm_arm32_generic_timer_irq_asserted(&machine->cpu))
         machine->gicv2.pending |= physical_timer_irq;
     else

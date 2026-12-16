@@ -819,6 +819,64 @@ static void test_cp15_fault_register_integration(void) {
 }
 
 
+static uint32_t cp15_mrrc_counter(unsigned opc1, unsigned rt, unsigned rt2) {
+    return UINT32_C(0xec500f0e) | ((uint32_t)rt2 << 16) |
+           ((uint32_t)rt << 12) | ((uint32_t)opc1 << 4);
+}
+
+static void test_generic_timer_counter_and_virtual_channel(void) {
+    uint8_t mem[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
+    ddvm_arm32_reset_vb1(&cpu);
+    cpu.generic_timer_counter = UINT64_C(0x123456789abcdef0);
+    cpu.r[0] = UINT32_C(0x00000303);
+    cpu.r[6] = 3u;
+    cpu.r[7] = 1u;
+    const uint32_t program[] = {
+        cp15_instruction(false, 14u, 0u, 1u, 0u), /* CNTKCTL */
+        cp15_mrrc_counter(0u, 2u, 3u),            /* CNTPCT */
+        cp15_mrrc_counter(1u, 4u, 5u),            /* CNTVCT */
+        cp15_instruction(false, 14u, 6u, 3u, 0u), /* CNTV_TVAL */
+        cp15_instruction(false, 14u, 7u, 3u, 1u), /* CNTV_CTL */
+        cp15_instruction(true, 14u, 8u, 3u, 0u),  /* CNTV_TVAL */
+        cp15_instruction(true, 14u, 9u, 3u, 1u)   /* CNTV_CTL */
+    };
+    for (unsigned i=0u; i<sizeof(program)/sizeof(program[0]); ++i)
+        put32(mem, i*4u, program[i]);
+    for (unsigned i=0u; i<sizeof(program)/sizeof(program[0]); ++i)
+        assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == UINT32_C(0x9abcdef0));
+    assert(cpu.r[3] == UINT32_C(0x12345678));
+    assert(cpu.r[4] == cpu.r[2] && cpu.r[5] == cpu.r[3]);
+    assert((int32_t)cpu.r[8] == 3);
+    assert((cpu.r[9] & 3u) == 1u);
+    assert(!ddvm_arm32_generic_timer_virtual_irq_asserted(&cpu));
+    ddvm_arm32_generic_timer_tick(&cpu, 3u);
+    assert(ddvm_arm32_generic_timer_virtual_irq_asserted(&cpu));
+    assert(!ddvm_arm32_generic_timer_irq_asserted(&cpu));
+
+    /* PL0 counter reads use independent physical and virtual permissions. */
+    cpu.cpsr = DDVM_ARM32_MODE_USR;
+    cpu.r[15] = 28u;
+    put32(mem, 28u, cp15_mrrc_counter(0u, 2u, 3u));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == (uint32_t)cpu.generic_timer_counter);
+    cpu.generic_timer_kctl &= ~UINT32_C(1);
+    cpu.r[15] = 32u;
+    put32(mem, 32u, cp15_mrrc_counter(0u, 2u, 3u));
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    /* Timer reset clears both channels and their control state. */
+    ddvm_arm32_reset_vb1(&cpu);
+    assert(cpu.generic_timer_counter == 0u);
+    assert(cpu.generic_timer_compare == 0u);
+    assert(cpu.generic_timer_virtual_compare == 0u);
+    assert(cpu.generic_timer_control == 0u);
+    assert(cpu.generic_timer_virtual_control == 0u);
+}
+
 static void test_timer_irq_controller_and_cpu_delivery(void) {
  uint8_t memory[256]={0};ddvm_arm32 cpu;ddvm_irq_controller ic;ddvm_virtual_timer timer;
  assert(ddvm_arm32_init(&cpu,memory,sizeof(memory)));ddvm_irqc_init(&ic);
@@ -1632,6 +1690,7 @@ int main(void) {
     test_cp15_system_control();
     test_vb1_cp15_profile();
     test_cp15_fault_register_integration();
+    test_generic_timer_counter_and_virtual_channel();
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
     test_machine_integration();

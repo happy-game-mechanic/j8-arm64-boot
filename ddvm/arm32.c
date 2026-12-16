@@ -523,8 +523,10 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     c->instructions = 0;
     c->generic_timer_counter = 0u;
     c->generic_timer_compare = 0u;
+    c->generic_timer_virtual_compare = 0u;
     c->generic_timer_frequency = UINT32_C(1000000);
     c->generic_timer_control = 0u;
+    c->generic_timer_virtual_control = 0u;
     c->generic_timer_kctl = 0u;
 }
 
@@ -578,13 +580,20 @@ static bool cp15_maintenance_is_nop(unsigned crn, unsigned crm,
 static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
     if ((insn & 0x0f000010u) != 0x0e000010u || ((insn >> 8) & 15u) != 15u)
         return false;
-    if (!privileged(c->cpsr)) {
-        (void)ddvm_arm32_raise_undefined(c, pc);
-        return true;
-    }
     const bool read = (insn & (1u << 20)) != 0;
     const unsigned opc1=(insn>>21)&7u, crn=(insn>>16)&15u;
     const unsigned rt=(insn>>12)&15u, opc2=(insn>>5)&7u, crm=insn&15u;
+    if (!privileged(c->cpsr)) {
+        const bool counter_frequency_read = read && crn==14u && crm==0u && opc2==0u;
+        const bool physical_timer_read = read && crn==14u && crm==2u &&
+            (opc2==0u || opc2==1u) && (c->generic_timer_kctl & (1u<<9)) != 0u;
+        const bool virtual_timer_read = read && crn==14u && crm==3u &&
+            (opc2==0u || opc2==1u) && (c->generic_timer_kctl & (1u<<8)) != 0u;
+        if (!counter_frequency_read && !physical_timer_read && !virtual_timer_read) {
+            (void)ddvm_arm32_raise_undefined(c, pc);
+            return true;
+        }
+    }
     uint32_t value=0;
     bool supported=opc1==0u;
     if (supported && read) {
@@ -602,6 +611,8 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
         else if(crn==14u&&crm==1u&&opc2==0u)value=c->generic_timer_kctl;
         else if(crn==14u&&crm==2u&&opc2==0u)value=(uint32_t)(c->generic_timer_compare-c->generic_timer_counter);
         else if(crn==14u&&crm==2u&&opc2==1u)value=(c->generic_timer_control&3u)|(ddvm_arm32_generic_timer_irq_asserted(c)?4u:0u);
+        else if(crn==14u&&crm==3u&&opc2==0u)value=(uint32_t)(c->generic_timer_virtual_compare-c->generic_timer_counter);
+        else if(crn==14u&&crm==3u&&opc2==1u)value=(c->generic_timer_virtual_control&3u)|(ddvm_arm32_generic_timer_virtual_irq_asserted(c)?4u:0u);
         else supported=false;
         if(supported) {
             if(rt==15u)c->cpsr=(c->cpsr&0x0fffffffu)|(value&0xf0000000u);
@@ -625,7 +636,7 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
             return true;
         }
         if(crn==14u&&crm==1u&&opc2==0u) {
-            c->generic_timer_kctl=value&UINT32_C(0x00000201);
+            c->generic_timer_kctl=value&UINT32_C(0x00000303);
             return true;
         }
         if(crn==14u&&crm==2u&&opc2==0u) {
@@ -636,9 +647,42 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
             c->generic_timer_control=value&3u;
             return true;
         }
+        if(crn==14u&&crm==3u&&opc2==0u) {
+            c->generic_timer_virtual_compare=c->generic_timer_counter+(uint64_t)(int64_t)(int32_t)value;
+            return true;
+        }
+        if(crn==14u&&crm==3u&&opc2==1u) {
+            c->generic_timer_virtual_control=value&3u;
+            return true;
+        }
         if (cp15_maintenance_is_nop(crn, crm, opc2)) return true;
     }
     (void)ddvm_arm32_raise_undefined(c,pc);
+    return true;
+}
+
+/* AArch32 MRRC read access to the architectural 64-bit timer counters. */
+static bool cp15_64_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
+    if ((insn & 0x0fe00000u) != 0x0c400000u ||
+        ((insn >> 8) & 15u) != 15u)
+        return false;
+    const bool read = (insn & (1u << 20)) != 0u;
+    const unsigned rt2=(insn>>16)&15u, rt=(insn>>12)&15u;
+    const unsigned opc1=(insn>>4)&15u, crm=insn&15u;
+    if (!read || crm != 14u || opc1 > 1u || rt == 15u || rt2 == 15u ||
+        rt == rt2) {
+        (void)ddvm_arm32_raise_undefined(c, pc);
+        return true;
+    }
+    const bool virtual_counter = opc1 == 1u;
+    const uint32_t permission = virtual_counter ? (1u<<1) : 1u;
+    if (!privileged(c->cpsr) && (c->generic_timer_kctl & permission) == 0u) {
+        (void)ddvm_arm32_raise_undefined(c, pc);
+        return true;
+    }
+    const uint64_t count = c->generic_timer_counter;
+    c->r[rt] = (uint32_t)count;
+    c->r[rt2] = (uint32_t)(count >> 32);
     return true;
 }
 
@@ -653,7 +697,13 @@ void ddvm_arm32_generic_timer_tick(ddvm_arm32 *c, uint32_t ticks) {
 bool ddvm_arm32_generic_timer_irq_asserted(const ddvm_arm32 *c) {
     return c && (c->generic_timer_control & 1u) != 0u &&
            (c->generic_timer_control & 2u) == 0u &&
-           c->generic_timer_counter >= c->generic_timer_compare;
+           (int64_t)(c->generic_timer_counter - c->generic_timer_compare) >= 0;
+}
+
+bool ddvm_arm32_generic_timer_virtual_irq_asserted(const ddvm_arm32 *c) {
+    return c && (c->generic_timer_virtual_control & 1u) != 0u &&
+           (c->generic_timer_virtual_control & 2u) == 0u &&
+           (int64_t)(c->generic_timer_counter - c->generic_timer_virtual_compare) >= 0;
 }
 
 void ddvm_arm32_set_fiq_line(ddvm_arm32 *c, bool asserted) {
@@ -748,6 +798,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         c->r[rd] = count;
         return true;
     }
+
+    /* CP15 64-bit counter transfers precede ordinary coprocessor transfers. */
+    if ((insn & 0x0fe00000u) == 0x0c400000u && ((insn >> 8) & 15u) == 15u)
+        return cp15_64_transfer(c, insn, pc);
 
     /* CP15 system-control register transfers. */
     if ((insn & 0x0f000010u) == 0x0e000010u && ((insn >> 8) & 15u) == 15u)

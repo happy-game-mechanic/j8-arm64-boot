@@ -668,3 +668,8 @@ The guest integration test runs the ARM32 shell through navigation, directory li
 ### S1 — Android guest storage attachment
 
 The Android JNI bridge accepts an optional disk image alongside the guest ELF and attaches it through `ddvm_machine_config.block_storage`. The Android controller reads the SAF document into a private in-memory copy capped at 64 MiB and validates 512-byte sector alignment before native initialization. Native code repeats the size and geometry checks and owns the copied bytes for the machine lifetime. Existing machine initialization performs direct ext2, MBR, and GPT discovery; the app reports sector count and mount status. Guest writes remain volatile and cannot modify the selected source document. Persistent image export and USB/formatting are deliberately excluded.
+
+
+## C4.0.6 — ARM Generic Timer counter access and virtual channel
+
+The VB1 Generic Timer exposes the 64-bit physical and virtual count registers through AArch32 MRRC, plus the physical and virtual timer value/control registers through CP15. The deterministic 1 MHz counter is shared by both channels; the VB1 profile fixes CNTVOFF at zero. CNTKCTL independently gates PL0 physical/virtual counter reads and physical/virtual timer register reads. The virtual timer interrupt is routed to GICv2 PPI 27 and the physical timer remains on PPI 30. Counter rollover uses modular signed-difference expiry, and reset clears both timer channels. Autonomous wall-clock scheduling and a programmable CNTVOFF remain outside this deterministic machine-tick profile.

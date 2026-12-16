@@ -94,12 +94,23 @@ class DeviceAuditActivity : Activity() {
                 appendLine("  Status: ${field.status}")
             }
             appendLine()
-            appendLine("RDA.2 SCOPE")
+            appendLine("RDA.2 · DEVICE AND BUILD IDENTIFICATION")
             appendLine("- Public Android Build and runtime properties only")
             appendLine("- No serial number, IMEI, Android ID, or account data")
-            appendLine("- No partition reads, firmware dumps, or storage access")
+            appendLine()
+            appendLine("RDA.3 · BOOT SECURITY INSPECTION")
+            BootSecurityInspector.collect(this).forEach { field ->
+                appendLine("${field.label}: ${field.value}")
+                appendLine("  Status: ${field.status}")
+                appendLine("  Source: ${field.source}")
+            }
+            appendLine()
+            appendLine("SAFETY")
+            appendLine("- Read-only inspection; no settings changed")
             appendLine("- No root access, hidden APIs, or security bypass")
-            appendLine("- No device settings or files were modified")
+            appendLine("- No partition reads, firmware dumps, USB, or storage access")
+            appendLine("- Bootloader lock and Verified Boot are separate observations")
+            appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
             appendLine()
             appendLine("Later audit milestones are not included in this result.")
         }
@@ -142,4 +153,152 @@ internal object DeviceIdentityInspector {
         field("Supported ABIs", Build.SUPPORTED_ABIS.joinToString(", ")),
         field("Process bitness", if (Process.is64Bit()) "64-bit" else "32-bit")
     )
+}
+
+/**
+ * RDA.3: reads the OEM-unlock preference and selected boot properties.
+ * getprop is invoked directly (no shell); only a fixed allowlist is queried.
+ * No command writes settings or changes boot configuration.
+ */
+private data class BootSecurityField(
+    val label: String,
+    val value: String,
+    val status: String,
+    val source: String
+)
+
+private object BootSecurityInspector {
+    private const val OEM_UNLOCK_SETTING = "oem_unlock_enabled"
+
+    fun collect(activity: Activity): List<BootSecurityField> {
+        val oemUnlock = readOemUnlockSetting(activity)
+        val flashLocked = readProperty("ro.boot.flash.locked")
+        val vbmetaDeviceState = readProperty("ro.boot.vbmeta.device_state")
+        val verifiedBoot = readProperty("ro.boot.verifiedbootstate")
+        val verityMode = readProperty("ro.boot.veritymode")
+
+        val lockState = when (flashLocked.value) {
+            "1" -> BootSecurityField(
+                "Actual bootloader lock state", "LOCKED", "READ_SUCCESS",
+                "ro.boot.flash.locked"
+            )
+            "0" -> BootSecurityField(
+                "Actual bootloader lock state", "UNLOCKED", "READ_SUCCESS",
+                "ro.boot.flash.locked"
+            )
+            else -> when (vbmetaDeviceState.value.lowercase(Locale.ROOT)) {
+                "locked" -> BootSecurityField(
+                    "Actual bootloader lock state", "LOCKED", "READ_SUCCESS",
+                    "ro.boot.vbmeta.device_state (fallback)"
+                )
+                "unlocked" -> BootSecurityField(
+                    "Actual bootloader lock state", "UNLOCKED", "READ_SUCCESS",
+                    "ro.boot.vbmeta.device_state (fallback)"
+                )
+                else -> BootSecurityField(
+                    "Actual bootloader lock state", "UNKNOWN",
+                    combineUnavailable(flashLocked, vbmetaDeviceState),
+                    "ro.boot.flash.locked; ro.boot.vbmeta.device_state"
+                )
+            }
+        }
+
+        val verifiedState = when (verifiedBoot.value.lowercase(Locale.ROOT)) {
+            "green" -> "GREEN"
+            "yellow" -> "YELLOW"
+            "orange" -> "ORANGE"
+            "red" -> "RED"
+            else -> "UNKNOWN"
+        }
+        val verifiedField = BootSecurityField(
+            "Verified Boot state",
+            verifiedState,
+            if (verifiedState == "UNKNOWN") verifiedBoot.status else "READ_SUCCESS",
+            "ro.boot.verifiedbootstate"
+        )
+
+        val verityValue = when (verityMode.value.lowercase(Locale.ROOT)) {
+            "enforcing" -> "ENFORCING"
+            "eio" -> "EIO"
+            "logging" -> "LOGGING"
+            "disabled" -> "DISABLED"
+            else -> "UNKNOWN"
+        }
+        val verityField = BootSecurityField(
+            "dm-verity mode",
+            verityValue,
+            if (verityValue == "UNKNOWN") verityMode.status else "READ_SUCCESS",
+            "ro.boot.veritymode"
+        )
+
+        return listOf(oemUnlock, lockState, verifiedField, verityField)
+    }
+
+    private fun readOemUnlockSetting(activity: Activity): BootSecurityField {
+        return try {
+            when (android.provider.Settings.Global.getString(
+                activity.contentResolver, OEM_UNLOCK_SETTING
+            )) {
+                "1" -> BootSecurityField(
+                    "OEM unlocking permission setting", "ENABLED", "READ_SUCCESS",
+                    "Settings.Global.oem_unlock_enabled"
+                )
+                "0" -> BootSecurityField(
+                    "OEM unlocking permission setting", "DISABLED", "READ_SUCCESS",
+                    "Settings.Global.oem_unlock_enabled"
+                )
+                else -> BootSecurityField(
+                    "OEM unlocking permission setting", "UNKNOWN", "UNKNOWN",
+                    "Settings.Global.oem_unlock_enabled"
+                )
+            }
+        } catch (_: SecurityException) {
+            BootSecurityField(
+                "OEM unlocking permission setting", "UNKNOWN", "PERMISSION_DENIED",
+                "Settings.Global.oem_unlock_enabled"
+            )
+        } catch (_: Exception) {
+            BootSecurityField(
+                "OEM unlocking permission setting", "UNKNOWN", "READ_ERROR",
+                "Settings.Global.oem_unlock_enabled"
+            )
+        }
+    }
+
+    private data class PropertyRead(val value: String, val status: String)
+
+    private fun readProperty(key: String): PropertyRead {
+        return try {
+            val process = ProcessBuilder("/system/bin/getprop", key)
+                .redirectErrorStream(true)
+                .start()
+            if (!process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                return PropertyRead("", "READ_TIMEOUT")
+            }
+            if (process.exitValue() != 0) return PropertyRead("", "READ_ERROR")
+            val value = process.inputStream.bufferedReader().use { it.readText() }.trim()
+            if (value.isEmpty() || value.equals("unknown", true)) {
+                PropertyRead("", "UNKNOWN")
+            } else {
+                PropertyRead(value, "READ_SUCCESS")
+            }
+        } catch (_: SecurityException) {
+            PropertyRead("", "PERMISSION_DENIED")
+        } catch (_: Exception) {
+            PropertyRead("", "READ_ERROR")
+        }
+    }
+
+    private fun combineUnavailable(first: PropertyRead, second: PropertyRead): String {
+        return when {
+            first.status == "PERMISSION_DENIED" && second.status == "PERMISSION_DENIED" ->
+                "PERMISSION_DENIED"
+            first.status == "READ_TIMEOUT" || second.status == "READ_TIMEOUT" ->
+                "READ_TIMEOUT"
+            first.status == "READ_ERROR" && second.status == "READ_ERROR" ->
+                "READ_ERROR"
+            else -> "UNKNOWN"
+        }
+    }
 }

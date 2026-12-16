@@ -3,6 +3,7 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <application android:requestLegacyExternalStorage="true" android:allowBackup="false" android:label="DDVM"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".audit.DeviceAuditActivity" android:exported="false" />
         <activity android:name=".MainActivity" android:configChanges="orientation|screenSize"
             android:exported="true">
             <intent-filter>

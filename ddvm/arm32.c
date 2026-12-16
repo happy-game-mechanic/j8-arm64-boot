@@ -425,7 +425,38 @@ void ddvm_arm32_reset_vb1(ddvm_arm32 *c) {
 }
 
 
-/* Implemented ARMv7-A CP15 system-control register subset. */
+/* The current core has no data/instruction cache, branch predictor, or TLB.
+ * These architecturally defined maintenance operations therefore have no
+ * state to change. Keep the accepted encodings explicit; unknown CP15
+ * operations still take Undefined Instruction.
+ */
+static bool cp15_maintenance_is_nop(unsigned crn, unsigned crm,
+                                   unsigned opc2) {
+    if (crn == 7u) {
+        if (crm == 5u)
+            return opc2 == 0u || opc2 == 1u || opc2 == 2u ||
+                   opc2 == 4u || opc2 == 6u || opc2 == 7u;
+        if (crm == 6u || crm == 7u)
+            return opc2 <= 2u;
+        if (crm == 10u)
+            return opc2 >= 1u && opc2 <= 5u;
+        if (crm == 11u)
+            return opc2 == 1u || opc2 == 2u;
+        if (crm == 13u)
+            return opc2 == 1u;
+        if (crm == 14u)
+            return opc2 >= 1u && opc2 <= 3u;
+        if (crm == 15u)
+            return opc2 == 1u || opc2 == 2u;
+    }
+    if (crn == 8u) {
+        if (crm == 5u || crm == 6u) return opc2 <= 1u;
+        if (crm == 7u) return opc2 <= 3u;
+    }
+    return false;
+}
+
+/* Implemented DDVM-VB1 CP15 system-control subset. */
 static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
     if ((insn & 0x0f000010u) != 0x0e000010u || ((insn >> 8) & 15u) != 15u)
         return false;
@@ -448,6 +479,7 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
         else if(crn==5u&&crm==0u&&opc2==1u)value=c->mmu_ifsr;
         else if(crn==6u&&crm==0u&&opc2==0u)value=c->mmu_dfar;
         else if(crn==6u&&crm==0u&&opc2==2u)value=c->mmu_ifar;
+        else if(crn==12u&&crm==0u&&opc2==0u)value=c->exception_vector_base;
         else supported=false;
         if(supported) {
             if(rt==15u)c->cpsr=(c->cpsr&0x0fffffffu)|(value&0xf0000000u);
@@ -465,6 +497,12 @@ static bool cp15_transfer(ddvm_arm32 *c, uint32_t insn, uint32_t pc) {
         if(crn==2u&&crm==0u&&opc2==1u){c->mmu_ttbr1=value;return true;}
         if(crn==2u&&crm==0u&&opc2==2u){c->mmu_ttbcr=value;return true;}
         if(crn==3u&&crm==0u&&opc2==0u){c->mmu_dacr=value;return true;}
+        if(crn==12u&&crm==0u&&opc2==0u) {
+            /* VBAR[4:0] are RES0: writes select a 32-byte-aligned base. */
+            c->exception_vector_base=value&~UINT32_C(0x1f);
+            return true;
+        }
+        if (cp15_maintenance_is_nop(crn, crm, opc2)) return true;
     }
     (void)ddvm_arm32_raise_undefined(c,pc);
     return true;

@@ -69,7 +69,7 @@ int main(int argc, char **argv) {
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 6u);
+    assert(machine.cpu.bus.region_count == 8u);
     ddvm_machine_stop(&machine);
     assert(ddvm_machine_load_bin32(&machine, image, image_size));
     assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);

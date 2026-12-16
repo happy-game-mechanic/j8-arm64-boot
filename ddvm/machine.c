@@ -48,6 +48,7 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         !valid_region(config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
         !valid_region(config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
         !valid_region(config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+        !valid_region(DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) ||
         !valid_region(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
         !valid_irq(config->timer_irq) || !valid_irq(config->uart_irq) ||
         config->timer_irq == config->uart_irq || (entry & 3u) != 0u ||
@@ -63,6 +64,7 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
          overlaps(config->bin_ram_base, bin_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->bin_ram_base, bin_ram_size, DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
         return false;
     if (config->exec_ram &&
@@ -73,6 +75,7 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
          overlaps(config->exec_ram_base, exec_ram_size, config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
          overlaps(config->exec_ram_base, exec_ram_size, config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
          overlaps(config->exec_ram_base, exec_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->exec_ram_base, exec_ram_size, DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) ||
          overlaps(config->exec_ram_base, exec_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
         return false;
     return !overlaps(config->ram_base, ram_size, DDVM_MACHINE_PL011_UART_BASE,
@@ -83,6 +86,16 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
                      DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) &&
            !overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
                      DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) &&
+           !overlaps(config->ram_base, ram_size, DDVM_MACHINE_DISPLAY_BASE,
+                     DDVM_MACHINE_DISPLAY_SIZE) &&
+           !overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                     DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) &&
+           !overlaps(config->irqc_base, DDVM_MACHINE_IRQC_SIZE,
+                     DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) &&
+           !overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
+                     DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) &&
+           !overlaps(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE,
+                     DDVM_MACHINE_DISPLAY_BASE, DDVM_MACHINE_DISPLAY_SIZE) &&
            !overlaps(config->ram_base, ram_size, config->timer_base,
                      DDVM_MACHINE_TIMER_SIZE) &&
            !overlaps(config->ram_base, ram_size, config->irqc_base,
@@ -154,12 +167,15 @@ bool ddvm_machine_init(ddvm_machine *machine,
     ddvm_timer_init(&machine->timer, &machine->irqc, config->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, config->uart_irq,
                    config->uart_tx_context, config->uart_tx);
+    ddvm_display_init(&machine->display);
 
     if (!ddvm_devices_map(&machine->cpu.bus, &machine->timer, &machine->irqc,
                           config->timer_base, config->irqc_base) ||
         !ddvm_uart_map(&machine->cpu.bus, &machine->uart, config->uart_base) ||
         !ddvm_uart_map_pl011(&machine->cpu.bus, &machine->uart,
-                             DDVM_MACHINE_PL011_UART_BASE))
+                             DDVM_MACHINE_PL011_UART_BASE) ||
+        !ddvm_display_map(&machine->cpu.bus, &machine->display,
+                          DDVM_MACHINE_DISPLAY_BASE))
         return false;
 
     machine->exec_ram = config->exec_ram;
@@ -169,6 +185,7 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->timer_base = config->timer_base;
     machine->irqc_base = config->irqc_base;
     machine->uart_base = config->uart_base;
+    machine->display_base = DDVM_MACHINE_DISPLAY_BASE;
     machine->timer_irq = config->timer_irq;
     machine->uart_irq = config->uart_irq;
     machine->uart_tx_context = config->uart_tx_context;

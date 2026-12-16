@@ -703,3 +703,18 @@ a fresh monotonic sample; stopped machines do not consume elapsed host time.
 The Android native target is not built by the Core workflow, and the Android
 APK workflow remains intentionally untriggered; native Android compilation
 and physical-device lifecycle behavior therefore remain unverified.
+
+
+## C4.0.9 — DDVM-VB1 canonical hardware map and platform integration
+
+The canonical VB1 profile defines 256 MiB of guest RAM at
+`0x40000000`, GICv2 distributor at `0x08000000`, GICv2 CPU interface at
+`0x08010000`, and PL011 UART at `0x09000000`. The existing legacy diagnostic
+timer, IRQ controller, and UART windows are explicitly retained at
+`0x10000000`, `0x10000100`, and `0x10000200` as compatibility devices; they
+do not replace the architectural Generic Timer or GICv2. Android native
+initialization now uses the VB1 configuration helper and allocates the full
+board RAM size. Core regression tests validate the profile, mapped hardware
+windows, rejected overlapping RAM, and an unmapped address. The reset entry
+remains the start of the RAM image in this milestone; a ROM/firmware mapping
+and reset-vector implementation at address zero are separate future work.

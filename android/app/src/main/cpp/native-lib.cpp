@@ -13,13 +13,13 @@ extern "C" {
 #include <vector>
 
 namespace {
-constexpr uint32_t kRamBase = 0x00001000u;
-constexpr size_t kRamSize = 8u * 1024u * 1024u;
+constexpr uint32_t kRamBase = DDVM_MACHINE_VB1_RAM_BASE;
+constexpr size_t kRamSize = DDVM_MACHINE_VB1_RAM_SIZE;
 constexpr uint32_t kBinRamBase = DDVM_MACHINE_BIN_RAM_BASE;
 constexpr size_t kBinRamSize = DDVM_MACHINE_BIN_RAM_SIZE;
-constexpr uint32_t kTimerBase = 0x10000000u;
-constexpr uint32_t kIrqControllerBase = 0x10000100u;
-constexpr uint32_t kUartBase = 0x10000200u;
+constexpr uint32_t kTimerBase = DDVM_MACHINE_VB1_COMPAT_TIMER_BASE;
+constexpr uint32_t kIrqControllerBase = DDVM_MACHINE_VB1_COMPAT_IRQC_BASE;
+constexpr uint32_t kUartBase = DDVM_MACHINE_VB1_COMPAT_UART_BASE;
 constexpr size_t kMaxBufferedOutput = 1024u * 1024u;
 constexpr uint64_t kMaxSliceInstructions = 250000u;
 constexpr size_t kMaxPendingInput = 4096u;
@@ -245,9 +245,11 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     }
 
     ddvm_machine_config config{};
-    config.ram = engine->ram.data();
-    config.ram_size = engine->ram.size();
-    config.ram_base = kRamBase;
+    if (!ddvm_machine_config_init_vb1(&config, engine->ram.data(),
+                                      engine->ram.size())) {
+        release_usb_callback(env, engine.get());
+        return env->NewStringUTF("DDVM-VB1 RAM configuration failed");
+    }
     config.bin_ram = engine->bin_ram.data();
     config.bin_ram_size = engine->bin_ram.size();
     config.bin_ram_base = kBinRamBase;
@@ -258,11 +260,6 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
     config.block_read_context = engine.get();
     config.block_read = read_usb_sectors;
-    config.timer_base = kTimerBase;
-    config.irqc_base = kIrqControllerBase;
-    config.uart_base = kUartBase;
-    config.timer_irq = 4u;
-    config.uart_irq = 5u;
     config.uart_tx_context = engine.get();
     config.uart_tx = capture_uart_output;
     config.guest_io_context = engine.get();

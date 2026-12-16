@@ -19,6 +19,14 @@
 #define DDVM_MACHINE_EXEC_RAM_SIZE (4u * 1024u * 1024u)
 #define DDVM_MACHINE_EXEC_STACK_SIZE (64u * 1024u)
 #define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
+#define DDVM_MACHINE_VB1_RAM_BASE UINT32_C(0x40000000)
+#define DDVM_MACHINE_VB1_RAM_SIZE (256u * 1024u * 1024u)
+#define DDVM_MACHINE_VB1_GICD_BASE UINT32_C(0x08000000)
+#define DDVM_MACHINE_VB1_GICC_BASE UINT32_C(0x08010000)
+#define DDVM_MACHINE_VB1_PL011_BASE UINT32_C(0x09000000)
+#define DDVM_MACHINE_VB1_COMPAT_TIMER_BASE UINT32_C(0x10000000)
+#define DDVM_MACHINE_VB1_COMPAT_IRQC_BASE UINT32_C(0x10000100)
+#define DDVM_MACHINE_VB1_COMPAT_UART_BASE UINT32_C(0x10000200)
 #define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
 #define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
 #define DDVM_MACHINE_GICD_BASE UINT32_C(0x08000000)
@@ -125,6 +133,8 @@ typedef struct {
 } ddvm_machine;
 
 /* RAM storage is caller-owned and must outlive the machine. */
+/* Initialize the canonical DDVM-VB1 board configuration (256 MiB RAM). */
+bool ddvm_machine_config_init_vb1(ddvm_machine_config *, void *ram, size_t ram_size);
 bool ddvm_machine_init(ddvm_machine *, const ddvm_machine_config *, uint32_t reset_entry);
 bool ddvm_machine_load_flat_image(ddvm_machine *, const void *image,
                                   size_t image_size, uint32_t load_address,

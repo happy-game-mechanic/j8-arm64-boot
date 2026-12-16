@@ -1729,6 +1729,49 @@ static void test_adc_sbc_rsc_instructions(void) {
     assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
 }
 
+static void test_vb1_canonical_board_profile(void) {
+    uint8_t *ram = (uint8_t *)malloc(DDVM_MACHINE_VB1_RAM_SIZE);
+    assert(ram != NULL);
+    memset(ram, 0, 4u);
+    ddvm_machine_config config;
+    assert(!ddvm_machine_config_init_vb1(&config, ram,
+        DDVM_MACHINE_VB1_RAM_SIZE - 1u));
+    assert(ddvm_machine_config_init_vb1(&config, ram,
+        DDVM_MACHINE_VB1_RAM_SIZE));
+    assert(config.ram_base == UINT32_C(0x40000000));
+    assert(config.ram_size == UINT32_C(0x10000000));
+    assert(config.timer_base == UINT32_C(0x10000000));
+    assert(config.irqc_base == UINT32_C(0x10000100));
+    assert(config.uart_base == UINT32_C(0x10000200));
+
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RAM_BASE));
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RAM_BASE);
+    bool ram_found = false, gicd_found = false, gicc_found = false;
+    bool pl011_found = false;
+    for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
+        const ddvm_memory_region *region = &machine.cpu.bus.regions[i];
+        if (region->base == DDVM_MACHINE_VB1_RAM_BASE &&
+            region->size == DDVM_MACHINE_VB1_RAM_SIZE && region->ram)
+            ram_found = true;
+        if (region->base == DDVM_MACHINE_VB1_GICD_BASE && !region->ram)
+            gicd_found = true;
+        if (region->base == DDVM_MACHINE_VB1_GICC_BASE && !region->ram)
+            gicc_found = true;
+        if (region->base == DDVM_MACHINE_VB1_PL011_BASE && !region->ram)
+            pl011_found = true;
+    }
+    assert(ram_found && gicd_found && gicc_found && pl011_found);
+    uint32_t value = 0u;
+    assert(!ddvm_bus_read(&machine.cpu.bus, UINT32_C(0x0a000000),
+                          &value, 4u));
+
+    ddvm_machine_config invalid = config;
+    invalid.ram_base = UINT32_C(0x08000000);
+    assert(!ddvm_machine_init(&machine, &invalid, invalid.ram_base));
+    free(ram);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -1799,6 +1842,7 @@ int main(void) {
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
     test_machine_integration();
+    test_vb1_canonical_board_profile();
     test_machine_realtime_generic_timer_clock();
     test_machine_guest_runtime_abi();
     test_machine_elf32_loader();

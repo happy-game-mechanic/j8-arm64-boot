@@ -133,6 +133,24 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
                      config->uart_base, DDVM_MACHINE_UART_SIZE);
 }
 
+bool ddvm_machine_config_init_vb1(ddvm_machine_config *config,
+                                  void *ram, size_t ram_size) {
+    if (!config || !ram || ram_size != DDVM_MACHINE_VB1_RAM_SIZE)
+        return false;
+
+    memset(config, 0, sizeof(*config));
+    config->ram = ram;
+    config->ram_size = ram_size;
+    config->ram_base = DDVM_MACHINE_VB1_RAM_BASE;
+    /* Legacy diagnostic MMIO remains isolated in a compatibility window. */
+    config->timer_base = DDVM_MACHINE_VB1_COMPAT_TIMER_BASE;
+    config->irqc_base = DDVM_MACHINE_VB1_COMPAT_IRQC_BASE;
+    config->uart_base = DDVM_MACHINE_VB1_COMPAT_UART_BASE;
+    config->timer_irq = 4u;
+    config->uart_irq = 5u;
+    return true;
+}
+
 bool ddvm_machine_init(ddvm_machine *machine,
                        const ddvm_machine_config *config, uint32_t entry) {
     if (!machine || !config_valid(config, entry))

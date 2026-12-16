@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/ddvm-arm32-core
+      - foundation/arm32-virtual-computer-c4
     paths:
       - "ddvm/**"
       - ".github/workflows/ddvm.yml"

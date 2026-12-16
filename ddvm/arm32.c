@@ -862,6 +862,15 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         case 0x4: result = a + op2; arithmetic = true;
                   carry = (uint64_t)a + op2 > 0xffffffffu;
                   overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0; break;
+        case 0x5: {
+            const uint32_t carry_in = (c->cpsr & DDVM_ARM32_C) != 0u;
+            const uint64_t wide = (uint64_t)a + (uint64_t)op2 + carry_in;
+            result = (uint32_t)wide;
+            arithmetic = true;
+            carry = (wide >> 32) != 0u;
+            overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0;
+            break; /* ADC */
+        }
         case 0x8: result = a & op2; write_result = false; break; /* TST */
         case 0x9: result = a ^ op2; write_result = false; break; /* TEQ */
         case 0xa: result = a - op2; write_result = false; arithmetic = true;

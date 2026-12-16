@@ -56,12 +56,16 @@ int main(int argc, char **argv) {
     assert(image != NULL);
     uint8_t *low_ram = calloc(1u, 64u * 1024u);
     uint8_t *bin_ram = calloc(1u, DDVM_MACHINE_BIN_RAM_SIZE);
-    assert(low_ram != NULL && bin_ram != NULL);
+    uint8_t *framebuffer = calloc(1u, DDVM_MACHINE_FRAMEBUFFER_SIZE);
+    assert(low_ram != NULL && bin_ram != NULL && framebuffer != NULL);
     uart_capture output = {{0}, 0u};
     const ddvm_machine_config config = {
         .ram = low_ram, .ram_size = 64u * 1024u,
         .bin_ram = bin_ram, .bin_ram_size = DDVM_MACHINE_BIN_RAM_SIZE,
         .bin_ram_base = DDVM_MACHINE_BIN_RAM_BASE,
+        .framebuffer = framebuffer,
+        .framebuffer_size = DDVM_MACHINE_FRAMEBUFFER_SIZE,
+        .framebuffer_base = DDVM_MACHINE_FRAMEBUFFER_BASE,
         .ram_base = 0x1000u, .timer_base = 0x20000u,
         .irqc_base = 0x20100u, .uart_base = 0x20200u,
         .timer_irq = 4u, .uart_irq = 5u,
@@ -69,13 +73,25 @@ int main(int argc, char **argv) {
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 7u);
+    assert(machine.cpu.bus.region_count == 8u);
     ddvm_machine_stop(&machine);
     assert(ddvm_machine_load_bin32(&machine, image, image_size));
     assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);
     assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);
     assert(ddvm_machine_start(&machine));
     assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
+
+    /* The primary BIN initializes the controller and paints the framebuffer. */
+    assert(machine.display.status == DDVM_DISPLAY_STATUS_ACTIVE);
+    assert(machine.display.width == 640u && machine.display.height == 480u);
+    assert(machine.display.format == DDVM_DISPLAY_FORMAT_RGB565);
+    assert(machine.display.framebuffer_address == DDVM_MACHINE_FRAMEBUFFER_BASE);
+    assert(machine.framebuffer == framebuffer);
+    const uint16_t *pixels = (const uint16_t *)framebuffer;
+    assert(pixels[0] == UINT16_C(0xffff));       /* White border. */
+    assert(pixels[10] == UINT16_C(0xf800));      /* Red bar. */
+    assert(pixels[90] == UINT16_C(0x07e0));      /* Green bar. */
+    assert(pixels[170] == UINT16_C(0x001f));     /* Blue bar. */
 
     const char initial[] =
         "DroidDiag ARM32 raw payload\r\n"
@@ -117,7 +133,7 @@ int main(int argc, char **argv) {
     assert(memcmp(output.bytes, expected, sizeof(expected) - 1u) == 0);
     assert(machine.running);
     assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_NONE);
-    puts("DDVM primary ARM32 BIN boot, PL011 UART input and console output: PASS");
-    free(image); free(bin_ram); free(low_ram);
+    puts("DDVM primary BIN boot, virtual display initialization, framebuffer test pattern and UART: PASS");
+    free(framebuffer); free(image); free(bin_ram); free(low_ram);
     return 0;
 }

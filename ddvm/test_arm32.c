@@ -953,23 +953,50 @@ static void test_machine_realtime_generic_timer_clock(void) {
     assert(machine.cpu.generic_timer_counter == 1u);
     assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
 
+    /* Physical and virtual channels expire independently on their GIC PPIs. */
     machine.cpu.generic_timer_control = 1u;
-    machine.cpu.generic_timer_compare = 3u;
-    ddvm_machine_advance_time_ns(&machine, UINT64_C(1500));
+    machine.cpu.generic_timer_virtual_control = 1u;
+    machine.cpu.generic_timer_compare = machine.cpu.generic_timer_counter + 1u;
+    machine.cpu.generic_timer_virtual_compare = machine.cpu.generic_timer_counter + 2u;
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(999));
+    assert(machine.cpu.generic_timer_counter == 1u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) == 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 27)) == 0u);
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(1));
     assert(machine.cpu.generic_timer_counter == 2u);
-    ddvm_machine_advance_time_ns(&machine, UINT64_C(500));
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 27)) == 0u);
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(1000));
     assert(machine.cpu.generic_timer_counter == 3u);
     assert((machine.gicv2.pending & (UINT64_C(1) << 30)) != 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 27)) != 0u);
 
-    /* Stopped machines do not accrue elapsed time; restart resets the clock. */
+    /* A stopped VM ignores elapsed time and cannot carry a partial tick over restart. */
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(999));
+    assert(machine.generic_timer_fractional_numerator == UINT64_C(999000000));
     ddvm_machine_stop(&machine);
     ddvm_machine_advance_time_ns(&machine, UINT64_C(1000000));
     assert(machine.cpu.generic_timer_counter == 3u);
-    assert(ddvm_machine_start(&machine));
-    assert(machine.cpu.generic_timer_counter == 0u);
-    assert(machine.generic_timer_fractional_numerator == 0u);
-    ddvm_machine_advance_time_ns(&machine, UINT64_C(2000));
-    assert(machine.cpu.generic_timer_counter == 2u);
+    assert(machine.generic_timer_fractional_numerator == UINT64_C(999000000));
+
+    /* Repeated starts reset counter, channels, GIC pending state and fractional phase. */
+    for (unsigned cycle = 0u; cycle < 3u; ++cycle) {
+        assert(ddvm_machine_start(&machine));
+        assert(machine.cpu.generic_timer_counter == 0u);
+        assert(machine.generic_timer_fractional_numerator == 0u);
+        assert(machine.cpu.generic_timer_control == 0u);
+        assert(machine.cpu.generic_timer_virtual_control == 0u);
+        assert((machine.gicv2.pending &
+                ((UINT64_C(1) << 30) | (UINT64_C(1) << 27))) == 0u);
+
+        ddvm_machine_advance_time_ns(&machine, UINT64_C(999));
+        assert(machine.cpu.generic_timer_counter == 0u);
+        assert(machine.generic_timer_fractional_numerator == UINT64_C(999000000));
+        ddvm_machine_stop(&machine);
+        ddvm_machine_advance_time_ns(&machine, UINT64_C(1));
+        assert(machine.cpu.generic_timer_counter == 0u);
+        assert(machine.generic_timer_fractional_numerator == UINT64_C(999000000));
+    }
 }
 
 static void test_uart_mmio_console_and_irq(void) {

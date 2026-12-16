@@ -689,3 +689,17 @@ updates. The legacy compatibility timer remains explicitly tick-driven.
 Deterministic tests cover fractional accumulation, compare expiry, GIC pending
 state, stop behavior, and restart reset. This is elapsed-time integration, not
 cycle-accurate CPU timing or a real-time execution-speed guarantee.
+
+
+## C4.0.8 — ARM Generic Timer runtime lifecycle validation
+
+Expanded deterministic lifecycle coverage for both Generic Timer channels.
+Physical and virtual compare expiry are checked independently against GICv2
+PPI 30 and PPI 27. Repeated stop/start cycles verify that stopped elapsed time
+is ignored and that restart clears the counter, both timer channels, pending
+interrupt state, and any fractional-tick remainder. The Android JNI runtime
+clock baseline was reviewed: initial start, explicit start, and reset establish
+a fresh monotonic sample; stopped machines do not consume elapsed host time.
+The Android native target is not built by the Core workflow, and the Android
+APK workflow remains intentionally untriggered; native Android compilation
+and physical-device lifecycle behavior therefore remain unverified.

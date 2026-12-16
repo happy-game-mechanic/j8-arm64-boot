@@ -34,8 +34,8 @@ test_exec_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c 
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_exec_loader.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
-test_gicv2: arm32.c devices.c test_gicv2.c arm32.h devices.h
-	$(CC) $(CFLAGS) arm32.c devices.c test_gicv2.c -o $@
+test_gicv2: arm32.c mmu.c devices.c test_gicv2.c arm32.h mmu.h devices.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c test_gicv2.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
 test: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2

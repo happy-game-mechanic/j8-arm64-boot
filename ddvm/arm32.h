@@ -90,7 +90,8 @@ typedef struct {
     uint32_t mmu_ttbr1;
     uint32_t mmu_ttbcr;
     uint32_t mmu_dacr;
-    /* ARM Generic Timer physical channel (VB1 single-CPU profile). */
+    /* ARM Generic Timer physical channel (VB1 single-CPU profile).
+       CNTFRQ is 1 MHz; CNTP_TVAL/CNTP_CTL are exposed through CP15. */
     uint64_t generic_timer_counter;
     uint64_t generic_timer_compare;
     uint32_t generic_timer_frequency;

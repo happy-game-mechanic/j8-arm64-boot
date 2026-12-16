@@ -2,7 +2,7 @@ name: DDVM ARM32 Core
 on:
   push:
     branches:
-      - feature/ddvm-arm32-core
+      - "**"
     paths:
       - "ddvm/**"
       - ".github/workflows/ddvm.yml"

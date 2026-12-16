@@ -16,17 +16,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout RDA branch
-        uses: actions/checkout@v4
-        with:
-          ref: feature/read-only-device-audit-rda
+      - name: Checkout RDA branch (SHA-256 compatible)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin https://github.com/${GITHUB_REPOSITORY}.git
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          git -c http.https://github.com/.extraheader="$AUTH_HEADER" fetch --no-tags --depth=1 origin refs/heads/feature/read-only-device-audit-rda
+          git checkout --detach FETCH_HEAD
 
       - name: Verify selected source branch
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = "refs/heads/feature/read-only-device-audit-rda"
-          printf 'Building RDA branch commit: %s\n' "$GITHUB_SHA"
+          printf 'Building RDA branch commit: %s\\n' "$GITHUB_SHA"
 
       - name: Run RDA static safety checks
         run: python3 android/tools/verify_rda_safety.py

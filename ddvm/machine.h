@@ -21,6 +21,8 @@
 #define DDVM_GUEST_EXEC_MAX_IMAGE_SIZE (1024u * 1024u)
 #define DDVM_MACHINE_PL011_UART_BASE UINT32_C(0x09000000)
 #define DDVM_MACHINE_PL011_UART_SIZE UINT32_C(0x00001000)
+#define DDVM_MACHINE_GICD_BASE UINT32_C(0x08000000)
+#define DDVM_MACHINE_GICC_BASE UINT32_C(0x08010000)
 #define DDVM_MACHINE_RAM_PERMISSIONS (DDVM_MEM_READ | DDVM_MEM_WRITE | DDVM_MEM_EXEC)
 #define DDVM_MACHINE_TIMER_SIZE 16u
 #define DDVM_MACHINE_IRQC_SIZE 12u
@@ -101,6 +103,7 @@ typedef struct {
     ddvm_ext2_fs ext2_fs;
     ddvm_ramfs ramfs;
     ddvm_irq_controller irqc;
+    ddvm_gicv2 gicv2;
     ddvm_virtual_timer timer;
     ddvm_uart uart;
     uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base;

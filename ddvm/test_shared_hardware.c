@@ -53,6 +53,7 @@ int main(void) {
         .uart_tx_context = &output, .uart_tx = capture_tx
     };
     ddvm_machine machine;
+    uint32_t framebuffer_word = 0u;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(machine.cpu.bus.region_count == 7u);
     assert(machine.framebuffer == framebuffer);
@@ -65,8 +66,16 @@ int main(void) {
     assert(ddvm_bus_write(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
                           4u, UINT32_C(0x12345678)));
     assert(ddvm_bus_read(&machine.cpu.bus, DDVM_MACHINE_FRAMEBUFFER_BASE,
-                         4u, DDVM_ACCESS_READ, &value));
-    assert(value == UINT32_C(0x12345678));
+                         4u, DDVM_ACCESS_READ, &framebuffer_word));
+    assert(framebuffer_word == UINT32_C(0x12345678));
+    write32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_CONTROL,
+            DDVM_DISPLAY_CONTROL_ENABLE);
+    assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_STATUS) ==
+           DDVM_DISPLAY_STATUS_ACTIVE);
+
+    ddvm_machine_config invalid = config;
+    invalid.framebuffer_base = config.ram_base;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
     assert(machine.display_base == DDVM_MACHINE_DISPLAY_BASE);
     assert(read32(&machine, DDVM_MACHINE_DISPLAY_BASE + DDVM_DISPLAY_REG_ID) ==
            DDVM_DISPLAY_ID);

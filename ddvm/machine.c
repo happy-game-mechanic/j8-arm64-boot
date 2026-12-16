@@ -55,6 +55,44 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         (uint64_t)entry + 4u > (uint64_t)config->ram_base + config->ram_size)
         return false;
 
+    /* The VB1 GIC windows are reserved even while legacy devices coexist. */
+    if (overlaps(config->ram_base, (uint32_t)config->ram_size,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(config->ram_base, (uint32_t)config->ram_size,
+                 DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE) ||
+        overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
+                 DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE) ||
+        overlaps(config->irqc_base, DDVM_MACHINE_IRQC_SIZE,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(config->irqc_base, DDVM_MACHINE_IRQC_SIZE,
+                 DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE) ||
+        overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(config->uart_base, DDVM_MACHINE_UART_SIZE,
+                 DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE) ||
+        overlaps(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE,
+                 DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+        overlaps(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE,
+                 DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE))
+        return false;
+
+    if (config->bin_ram &&
+        (overlaps(config->bin_ram_base, (uint32_t)config->bin_ram_size,
+                  DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+         overlaps(config->bin_ram_base, (uint32_t)config->bin_ram_size,
+                  DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE)))
+        return false;
+    if (config->exec_ram &&
+        (overlaps(config->exec_ram_base, (uint32_t)config->exec_ram_size,
+                  DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+         overlaps(config->exec_ram_base, (uint32_t)config->exec_ram_size,
+                  DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE)))
+        return false;
+
     const uint32_t ram_size = (uint32_t)config->ram_size;
     const uint32_t bin_ram_size = (uint32_t)config->bin_ram_size;
     const uint32_t exec_ram_size = (uint32_t)config->exec_ram_size;
@@ -160,6 +198,11 @@ bool ddvm_machine_init(ddvm_machine *machine,
         !ddvm_uart_map(&machine->cpu.bus, &machine->uart, config->uart_base) ||
         !ddvm_uart_map_pl011(&machine->cpu.bus, &machine->uart,
                              DDVM_MACHINE_PL011_UART_BASE))
+        return false;
+
+    ddvm_gicv2_init(&machine->gicv2);
+    if (!ddvm_gicv2_map(&machine->cpu.bus, &machine->gicv2,
+                        DDVM_MACHINE_GICD_BASE, DDVM_MACHINE_GICC_BASE))
         return false;
 
     machine->exec_ram = config->exec_ram;
@@ -375,6 +418,7 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     memset(machine->caller_context_exec, 0, sizeof(machine->caller_context_exec));
 
     ddvm_irqc_init(&machine->irqc);
+    ddvm_gicv2_init(&machine->gicv2);
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
@@ -417,7 +461,8 @@ void ddvm_machine_stop(ddvm_machine *machine) {
 
 static void sync_irq(ddvm_machine *machine) {
     ddvm_arm32_set_irq_line(&machine->cpu,
-                            ddvm_irqc_irq_asserted(&machine->irqc));
+        ddvm_irqc_irq_asserted(&machine->irqc) ||
+        ddvm_gicv2_irq_asserted(&machine->gicv2));
 }
 
 static void capture_exception(ddvm_machine *machine, uint32_t old_mode,

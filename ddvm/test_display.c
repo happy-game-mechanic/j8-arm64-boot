@@ -28,6 +28,30 @@ int main(void) {
                          DDVM_ACCESS_READ, &value));
     assert(value == DDVM_DISPLAY_STATUS_ACTIVE);
 
+    /* XRGB8888 requires a four-byte pixel stride and a larger buffer. */
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FORMAT, 4u,
+                          DDVM_DISPLAY_FORMAT_XRGB8888));
+    assert(ddvm_bus_read(&bus, base + DDVM_DISPLAY_REG_STATUS, 4u,
+                         DDVM_ACCESS_READ, &value));
+    assert(value == DDVM_DISPLAY_STATUS_INVALID_MODE);
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_STRIDE, 4u, 2560u));
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FB_SIZE, 4u, 1228800u));
+    assert(ddvm_bus_read(&bus, base + DDVM_DISPLAY_REG_STATUS, 4u,
+                         DDVM_ACCESS_READ, &value));
+    assert(value == DDVM_DISPLAY_STATUS_ACTIVE);
+
+    /* Reject framebuffer address overflow and out-of-range dimensions. */
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FB_ADDRESS, 4u,
+                          UINT32_C(0xfffff000)));
+    assert(ddvm_bus_read(&bus, base + DDVM_DISPLAY_REG_STATUS, 4u,
+                         DDVM_ACCESS_READ, &value));
+    assert(value == DDVM_DISPLAY_STATUS_INVALID_MODE);
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FB_ADDRESS, 4u,
+                          UINT32_C(0x82000000)));
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FORMAT, 4u,
+                          DDVM_DISPLAY_FORMAT_RGB565));
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_STRIDE, 4u, 1280u));
+    assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_FB_SIZE, 4u, 614400u));
     assert(ddvm_bus_write(&bus, base + DDVM_DISPLAY_REG_WIDTH, 4u, 2000u));
     assert(ddvm_bus_read(&bus, base + DDVM_DISPLAY_REG_STATUS, 4u,
                          DDVM_ACCESS_READ, &value));

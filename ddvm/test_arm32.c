@@ -958,6 +958,10 @@ static void test_machine_realtime_generic_timer_clock(void) {
     machine.cpu.generic_timer_virtual_control = 1u;
     machine.cpu.generic_timer_compare = machine.cpu.generic_timer_counter + 1u;
     machine.cpu.generic_timer_virtual_compare = machine.cpu.generic_timer_counter + 2u;
+    /* Direct test-register setup must be followed by the machine IRQ resync. */
+    ddvm_machine_tick(&machine, 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 30)) == 0u);
+    assert((machine.gicv2.pending & (UINT64_C(1) << 27)) == 0u);
     ddvm_machine_advance_time_ns(&machine, UINT64_C(999));
     assert(machine.cpu.generic_timer_counter == 1u);
     assert((machine.gicv2.pending & (UINT64_C(1) << 30)) == 0u);

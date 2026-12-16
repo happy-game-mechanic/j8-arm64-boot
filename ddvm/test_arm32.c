@@ -361,6 +361,106 @@ static void test_mmu_ttbr_selection_and_n_alignment(void) {
     assert(ddvm_mmu_translate(&m,&bus,va1,DDVM_MMU_READ,true,&pa,&fault));
     assert(pa==(0x00d00000u|(va1&0xfffffu)));
 }
+static void test_mmu_ap_permission_matrix(void) {
+    static uint8_t mem[0x20000];
+    static const struct { unsigned ap; bool pr, pw, ur, uw; } cases[] = {
+        {0u, false, false, false, false},
+        {1u, true,  true,  false, false},
+        {2u, true,  true,  true,  false},
+        {3u, true,  true,  true,  true },
+        {4u, false, false, false, false},
+        {5u, true,  false, false, false},
+        {6u, true,  false, true,  false},
+        {7u, true,  false, true,  false}
+    };
+    const uint32_t va = 0x00123456u, ttbr0 = 0x4000u, l2base = 0x9000u;
+    const uint32_t l1a = ttbr0 + ((va >> 20) * 4u);
+    const uint32_t l2a = l2base + (((va >> 12) & 0xffu) * 4u);
+    ddvm_memory_bus bus;
+    ddvm_mmu m = {0};
+    ddvm_mmu_fault fault;
+    uint32_t pa = 0;
+    memset(mem, 0, sizeof(mem));
+    assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus, 0u, mem, sizeof(mem),
+                            DDVM_MEM_READ | DDVM_MEM_WRITE));
+    m.enabled = true; m.ttbr0 = ttbr0; m.dacr = 1u;
+
+    for (unsigned kind = 0; kind < 2u; ++kind) {
+        if (kind == 1u)
+            put32(mem, l1a, (l2base & 0xfffffc00u) | 1u);
+        for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            const unsigned ap = cases[i].ap;
+            const uint32_t ap_bits = kind == 0u
+                ? ((ap & 3u) << 10) | ((ap & 4u) << 13)
+                : ((ap & 3u) << 4) | ((ap & 4u) << 7);
+            const uint32_t desc = kind == 0u
+                ? (0x00a00000u | 2u | ap_bits)
+                : (0x0000a000u | 2u | ap_bits);
+            put32(mem, kind == 0u ? l1a : l2a, desc);
+            assert(ddvm_mmu_translate(&m, &bus, va, DDVM_MMU_READ,
+                                      true, &pa, &fault) == cases[i].pr);
+            assert(ddvm_mmu_translate(&m, &bus, va, DDVM_MMU_WRITE,
+                                      true, &pa, &fault) == cases[i].pw);
+            assert(ddvm_mmu_translate(&m, &bus, va, DDVM_MMU_READ,
+                                      false, &pa, &fault) == cases[i].ur);
+            assert(ddvm_mmu_translate(&m, &bus, va, DDVM_MMU_WRITE,
+                                      false, &pa, &fault) == cases[i].uw);
+            if (!cases[i].pw || !cases[i].uw)
+                assert(fault.kind == DDVM_MMU_FAULT_PERMISSION);
+        }
+    }
+}
+
+static void test_mmu_ttbcr_all_n_boundaries(void) {
+    static uint8_t mem[0x20000];
+    ddvm_memory_bus bus;
+    ddvm_mmu m = {0};
+    ddvm_mmu_fault fault;
+    uint32_t pa = 0;
+    memset(mem, 0, sizeof(mem));
+    assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus, 0u, mem, sizeof(mem),
+                            DDVM_MEM_READ | DDVM_MEM_WRITE));
+    m.enabled = true; m.dacr = 1u; m.ttbr1 = 0x8000u | 0x3fffu;
+
+    for (unsigned n = 0; n <= 7u; ++n) {
+        const uint32_t boundary = n == 0u ? 0x80000000u
+                                          : (UINT32_C(1) << (32u - n));
+        const uint32_t low_va = boundary - 0x00100000u;
+        const uint32_t high_va = boundary;
+        const uint32_t ttbr0_base = 0x4000u;
+        const uint32_t align_mask = (UINT32_C(1) << (14u - n)) - 1u;
+        const uint32_t ttbr0_index = (low_va >> 20) & (0xfffu >> n);
+        const uint32_t low_l1 = ttbr0_base + ttbr0_index * 4u;
+        const uint32_t low_pa = 0x00a00000u + n * 0x00100000u;
+        put32(mem, low_l1, (low_pa & 0xfff00000u) | 2u | (3u << 10));
+        m.ttbcr = n;
+        m.ttbr0 = ttbr0_base | align_mask;
+        assert(ddvm_mmu_translate(&m, &bus, low_va, DDVM_MMU_READ,
+                                  true, &pa, &fault));
+        assert(pa == (low_pa | (low_va & 0xfffffu)));
+
+        if (n == 0u) {
+            const uint32_t index = (high_va >> 20) & 0xfffu;
+            const uint32_t high_pa = 0x00b00000u;
+            put32(mem, ttbr0_base + index * 4u,
+                  (high_pa & 0xfff00000u) | 2u | (3u << 10));
+            assert(ddvm_mmu_translate(&m, &bus, high_va, DDVM_MMU_READ,
+                                      true, &pa, &fault));
+            assert(pa == high_pa);
+        } else {
+            const uint32_t index = (high_va >> 20) & 0xfffu;
+            const uint32_t high_pa = 0x00b00000u + n * 0x00100000u;
+            put32(mem, 0x8000u + index * 4u,
+                  (high_pa & 0xfff00000u) | 2u | (3u << 10));
+            assert(ddvm_mmu_translate(&m, &bus, high_va, DDVM_MMU_READ,
+                                      true, &pa, &fault));
+            assert(pa == high_pa);
+        }
+    }
+}
+
 static void test_mmu_sections(void) {
  static uint8_t mem[0x20000]; ddvm_memory_bus bus; ddvm_mmu m={0}; ddvm_mmu_fault f; uint32_t pa=0;
  const uint32_t va=0x12345678u,table=0x4000u,domain=3u,l1=table+((va>>20)*4u);
@@ -1440,6 +1540,8 @@ int main(void) {
     test_sctlr_alignment_faults();
     test_sctlr_m_enables_mmu_for_block_transfers();
     test_mmu_ttbr_selection_and_n_alignment();
+    test_mmu_ap_permission_matrix();
+    test_mmu_ttbcr_all_n_boundaries();
     test_mmu_sections();
     test_mmu_small_pages();
     test_cpu_mmu_pipeline();

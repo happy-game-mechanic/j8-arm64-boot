@@ -18,22 +18,22 @@ test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
 	$(CC) $(CFLAGS) fs_policy.c test_fs_policy.c -o $@
-test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_arm32.c -o $@
+test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_arm32.c -o $@
 test_partition: partition.c blockdev.c test_partition.c partition.h blockdev.h
 	$(CC) $(CFLAGS) partition.c blockdev.c test_partition.c -o $@
-test_machine_storage: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_machine_storage.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h fs_policy.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_machine_storage.c -o $@
-test_bin_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_loader.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_loader.c -o $@
-test_bin_boot: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_boot.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h raw-bin
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_boot.c -o $@
-test_bin_to_elf: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_to_elf.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_bin_to_elf.c -o $@
-test_shared_hardware: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_shared_hardware.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_shared_hardware.c -o $@
-test_exec_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_exec_loader.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_exec_loader.c -o $@
+test_machine_storage: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_machine_storage.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h display.h fs_policy.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_machine_storage.c -o $@
+test_bin_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_loader.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_loader.c -o $@
+test_bin_boot: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_boot.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h raw-bin
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_boot.c -o $@
+test_bin_to_elf: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_to_elf.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_bin_to_elf.c -o $@
+test_shared_hardware: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_shared_hardware.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_shared_hardware.c -o $@
+test_exec_loader: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_exec_loader.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_exec_loader.c -o $@
 test_boot_contract: test_boot_contract.c boot_contract.h arm32.h
 	$(CC) $(CFLAGS) test_boot_contract.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
@@ -58,8 +58,8 @@ guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
 example.exec.elf: guest/example_exec.c guest/runtime.h guest/exec_linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/example_exec.c -o $@
-guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h fs_policy.h boot_contract.h
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c guest_runner.c -o $@
+guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h display.h fs_policy.h boot_contract.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c guest_runner.c -o $@
 
 $(RAW_BUILD):
 	mkdir -p $(RAW_BUILD)
@@ -75,10 +75,10 @@ raw-bin: $(RAW_BIN)
 
 guest: guest.elf
 	$(ARM_OBJDUMP) -d guest.elf
-test_elf_to_bin: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_elf_to_bin.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_elf_to_bin.c -o $@
-test_single_init_handoff: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
-	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c -o $@
+test_elf_to_bin: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_elf_to_bin.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_elf_to_bin.c -o $@
+test_single_init_handoff: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_single_init_handoff.c arm32.h mmu.h devices.h machine.h display.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c display.c machine.c fs_policy.c test_single_init_handoff.c -o $@
 guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff
 	$(ARM_OBJDUMP) -d guest.elf
 	arm-linux-gnueabihf-readelf -l guest.elf

@@ -57,10 +57,16 @@ int ddvm_builtin_display_initialize(void)
     registers[DISPLAY_REG_STRIDE] = DISPLAY_STRIDE;
     registers[DISPLAY_REG_FORMAT] = DISPLAY_FORMAT_RGB565;
 
+    /*
+     * Paint a 640x120 diagnostic band. The rest of the zeroed framebuffer
+     * remains black. Incrementing a row pointer avoids compiler-generated
+     * multiply/carry sequences unsupported by the current ARM32 interpreter.
+     */
     framebuffer = (volatile uint16_t *)framebuffer_address;
-    for (uint32_t y = 0u; y < DISPLAY_HEIGHT; ++y) {
+    for (uint32_t y = 0u; y < 120u; ++y) {
         for (uint32_t x = 0u; x < DISPLAY_WIDTH; ++x)
-            framebuffer[y * DISPLAY_WIDTH + x] = test_pattern_pixel(x, y);
+            framebuffer[x] = test_pattern_pixel(x, y);
+        framebuffer += DISPLAY_WIDTH;
     }
 
     registers[DISPLAY_REG_CONTROL] = DISPLAY_CONTROL_ENABLE;

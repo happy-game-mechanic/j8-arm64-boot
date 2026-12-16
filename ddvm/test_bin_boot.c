@@ -118,10 +118,17 @@ int main(int argc, char **argv) {
     assert(machine.display.framebuffer_address == DDVM_MACHINE_FRAMEBUFFER_BASE);
     assert(machine.framebuffer == framebuffer);
     const uint16_t *pixels = (const uint16_t *)framebuffer;
-    assert(pixels[0] == UINT16_C(0xffff)); /* White border. */
-    assert(pixels[10u * 640u + 10u] == UINT16_C(0xf800)); /* Red bar. */
-    assert(pixels[10u * 640u + 90u] == UINT16_C(0x07e0)); /* Green bar. */
-    assert(pixels[10u * 640u + 170u] == UINT16_C(0x001f)); /* Blue bar. */
+    assert(pixels[16u * 640u + 24u] == UINT16_C(0xffff)); /* D glyph. */
+    assert(pixels[10u * 640u + 10u] == UINT16_C(0x2167)); /* Header. */
+    assert(pixels[140u * 640u + 10u] == UINT16_C(0xf800)); /* Red bar. */
+    assert(pixels[140u * 640u + 90u] == UINT16_C(0x07e0)); /* Green bar. */
+    assert(pixels[140u * 640u + 170u] == UINT16_C(0x001f)); /* Blue bar. */
+    assert(pixels[140u * 640u + 250u] == UINT16_C(0xffe0)); /* Yellow bar. */
+    assert(pixels[140u * 640u + 330u] == UINT16_C(0x07ff)); /* Cyan bar. */
+    assert(pixels[140u * 640u + 410u] == UINT16_C(0xf81f)); /* Magenta bar. */
+    assert(pixels[140u * 640u + 490u] == UINT16_C(0xffff)); /* White bar. */
+    assert(pixels[140u * 640u + 570u] == UINT16_C(0x8410)); /* Gray bar. */
+    assert(pixels[330u * 640u + 600u] == UINT16_C(0x1082)); /* Dark background. */
     send_uart_input(&machine, "hello\n", sizeof("hello\n") - 1u);
     steps = 0u;
     while (output.length < sizeof(expected) - 1u && machine.running &&
@@ -133,7 +140,7 @@ int main(int argc, char **argv) {
     assert(memcmp(output.bytes, expected, sizeof(expected) - 1u) == 0);
     assert(machine.running);
     assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_NONE);
-    puts("DDVM primary BIN boot, virtual display initialization, framebuffer test pattern and UART: PASS");
+    puts("DDVM primary BIN boot, virtual display initialization, guest graphics API, framebuffer and UART: PASS");
     free(framebuffer); free(image); free(bin_ram); free(low_ram);
     return 0;
 }

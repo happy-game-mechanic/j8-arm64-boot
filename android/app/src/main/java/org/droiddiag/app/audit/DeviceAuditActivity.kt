@@ -14,8 +14,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * RDA.2: reads public Android Build/runtime identity fields only.
- * No storage, partition, USB, privileged, hidden-API, or device-identifier access.
+ * RDA.2–RDA.4: reads public Android identity fields, selected boot properties,
+ * and partition metadata only. No partition contents, USB, privileged,
+ * hidden-API, or device-identifier access.
  */
 class DeviceAuditActivity : Activity() {
     private lateinit var reportView: TextView
@@ -36,13 +37,13 @@ class DeviceAuditActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "RDA.2 · Device and Android build identification"
+            text = "RDA.2–RDA.4 · Identity, boot security, and partition metadata"
             textSize = 13f
             setTextColor(0xff64748b.toInt())
             setPadding(0, 4, 0, 12)
         })
         root.addView(TextView(this).apply {
-            text = "This screen reads public Android build properties only. It does not access personal identifiers, storage, partitions, USB devices, or firmware contents. No device settings are changed."
+            text = "This screen performs read-only device identification, boot-security inspection, and partition metadata inventory. It does not access personal identifiers, partition contents, USB devices, or firmware contents. No device settings are changed."
             textSize = 14f
             setTextColor(0xff334155.toInt())
             setPadding(12, 12, 12, 12)
@@ -90,6 +91,7 @@ class DeviceAuditActivity : Activity() {
             ).format(Date())
             val identityFields = DeviceIdentityInspector.collect()
             val securityFields = BootSecurityInspector.collect(this)
+            val partitionInventory = PartitionInventoryInspector.collect()
             val report = buildString {
                 appendLine("READ-ONLY DEVICE AUDIT")
                 appendLine("Collected: $timestamp")
@@ -107,15 +109,24 @@ class DeviceAuditActivity : Activity() {
                     appendLine("  Source: ${field.source}")
                 }
                 appendLine()
+                appendLine("RDA.4 · READ-ONLY PARTITION METADATA INVENTORY")
+                appendLine("Source: ${partitionInventory.source}")
+                appendLine("Status: ${partitionInventory.status}")
+                appendLine("Entries: ${partitionInventory.partitions.size}")
+                partitionInventory.partitions.forEach { partition ->
+                    appendLine("${partition.name}  major:minor=${partition.major}:${partition.minor}  size=${partition.sizeKiB} KiB (${partition.sizeMiB} MiB)")
+                }
+                partitionInventory.note?.let { appendLine("Note: $it") }
+                appendLine()
                 appendLine("SAFETY")
                 appendLine("- Read-only inspection; no settings changed")
                 appendLine("- No serial number, IMEI, Android ID, or account data")
                 appendLine("- No root access, hidden APIs, or security bypass")
-                appendLine("- No partition reads, firmware dumps, USB, or storage access")
+                appendLine("- No partition contents or raw block-device data read; only /proc/partitions metadata is inspected")
                 appendLine("- OEM unlocking permission, bootloader lock, and Verified Boot are separate")
                 appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
                 appendLine()
-                appendLine("Later audit milestones are not included in this result.")
+                appendLine("RDA.5 onward (kernel/device-tree inspection, report export, and compatibility tests) are not included in this result.")
             }
             runOnUiThread {
                 if (!isFinishing && requestId == auditRequestId) reportView.text = report
@@ -306,6 +317,103 @@ private object BootSecurityInspector {
             first.status == "READ_ERROR" && second.status == "READ_ERROR" ->
                 "READ_ERROR"
             else -> "UNKNOWN"
+        }
+    }
+}
+
+
+internal data class PartitionMetadata(
+    val name: String,
+    val major: Long,
+    val minor: Long,
+    val sizeKiB: Long
+) {
+    val sizeMiB: String
+        get() = String.format(Locale.US, "%.2f", sizeKiB / 1024.0)
+}
+
+internal data class PartitionInventoryResult(
+    val partitions: List<PartitionMetadata>,
+    val status: String,
+    val source: String,
+    val note: String?
+)
+
+/**
+ * RDA.4: reads only the kernel's textual /proc/partitions metadata.
+ *
+ * The kernel reports capacity in 1 KiB blocks. This inspector never opens
+ * /dev/block entries, sysfs block-device data nodes, mount tables, or
+ * partition contents. It performs no storage discovery or modification.
+ */
+internal object PartitionInventoryInspector {
+    private const val SOURCE = "/proc/partitions"
+
+    fun collect(): PartitionInventoryResult {
+        val partitions = mutableListOf<PartitionMetadata>()
+        var malformedRows = 0
+        return try {
+            java.io.File(SOURCE).bufferedReader().useLines { lines ->
+                lines.forEach { rawLine ->
+                    val line = rawLine.trim()
+                    if (line.isEmpty() || line.startsWith("major")) return@forEach
+                    val columns = line.split(Regex("\\s+"))
+                    if (columns.size != 4) {
+                        malformedRows++
+                        return@forEach
+                    }
+                    val major = columns[0].toLongOrNull()
+                    val minor = columns[1].toLongOrNull()
+                    val sizeKiB = columns[2].toLongOrNull()
+                    val name = columns[3]
+                    if (major == null || minor == null || sizeKiB == null ||
+                        sizeKiB < 0L || !name.matches(Regex("[A-Za-z0-9._-]+"))
+                    ) {
+                        malformedRows++
+                        return@forEach
+                    }
+                    partitions.add(
+                        PartitionMetadata(name, major, minor, sizeKiB)
+                    )
+                }
+            }
+            val status = when {
+                malformedRows > 0 -> "PARTIALLY_AVAILABLE"
+                else -> "READ_SUCCESS"
+            }
+            PartitionInventoryResult(
+                partitions = partitions,
+                status = status,
+                source = SOURCE,
+                note = when {
+                    malformedRows > 0 ->
+                        "$malformedRows row(s) could not be parsed; listed entries are metadata only."
+                    partitions.isEmpty() ->
+                        "No partition entries were exposed by this source."
+                    else ->
+                        "Sizes are kernel-reported 1 KiB blocks. This may be an incomplete view and is not a full physical partition map."
+                }
+            )
+        } catch (_: SecurityException) {
+            PartitionInventoryResult(
+                emptyList(), "PERMISSION_DENIED", SOURCE,
+                "Android denied access to this metadata source."
+            )
+        } catch (_: java.io.FileNotFoundException) {
+            PartitionInventoryResult(
+                emptyList(), "NOT_SUPPORTED", SOURCE,
+                "This metadata source is not present on this device."
+            )
+        } catch (_: java.io.IOException) {
+            PartitionInventoryResult(
+                emptyList(), "READ_ERROR", SOURCE,
+                "The metadata source could not be read completely."
+            )
+        } catch (_: Exception) {
+            PartitionInventoryResult(
+                emptyList(), "READ_ERROR", SOURCE,
+                "An unexpected error prevented metadata inspection."
+            )
         }
     }
 }

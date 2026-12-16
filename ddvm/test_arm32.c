@@ -280,6 +280,58 @@ static void test_unaligned_ram_bus_access(void) {
     assert(!ddvm_bus_read_unaligned_ram(&bus, 0x100fu, 4u, &value));
 }
 
+static void test_exclusive_byte_half_double_accesses(void) {
+    uint8_t memory[128] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* LDREXB r1,[r0]; STREXB r2,r3,[r0]. */
+    put32(memory, 0u, 0xe1d01f9fu);
+    put32(memory, 4u, 0xe1c02f93u);
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 64u; cpu.r[3] = 0x123456abu;
+    memory[64] = 0x5au;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0x5au);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 0u);
+    assert(memory[64] == 0xabu);
+
+    /* LDREXH r1,[r0]; STREXH r2,r3,[r0]. */
+    put32(memory, 0u, 0xe1f01f9fu);
+    put32(memory, 4u, 0xe1e02f93u);
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 64u; cpu.r[3] = 0x12345678u;
+    memory[64] = 0x34u; memory[65] = 0x12u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[1] == 0x1234u);
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 0u);
+    assert(memory[64] == 0x78u && memory[65] == 0x56u);
+
+    /* LDREXD r4,r5,[r0]; STREXD r2,r4,r5,[r0]. */
+    put32(memory, 0u, 0xe1b04f9fu);
+    put32(memory, 4u, 0xe1a02f94u);
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 64u;
+    cpu.r[4] = 0u; cpu.r[5] = 0u;
+    memory[64] = 0x88u; memory[65] = 0x77u;
+    memory[66] = 0x66u; memory[67] = 0x55u;
+    memory[68] = 0x44u; memory[69] = 0x33u;
+    memory[70] = 0x22u; memory[71] = 0x11u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[4] == 0x55667788u && cpu.r[5] == 0x11223344u);
+    cpu.r[4] = 0xaabbccddu; cpu.r[5] = 0x01234567u;
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 0u);
+    assert(memory[64] == 0xddu && memory[67] == 0xaau);
+    assert(memory[68] == 0x67u && memory[71] == 0x01u);
+
+    /* A byte write inside a doubleword reservation invalidates it. */
+    put32(memory, 0u, 0xe1b04f9fu);
+    put32(memory, 4u, 0xe1a02f94u);
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = 64u; cpu.r[4] = 1u; cpu.r[5] = 2u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(ddvm_bus_write(&cpu.bus, 71u, 1u, 0xffu));
+    assert(ddvm_arm32_step(&cpu) && cpu.r[2] == 1u);
+}
+
 static void test_exclusive_word_accesses(void) {
     uint8_t memory[128] = {0};
     ddvm_arm32 cpu;
@@ -1595,6 +1647,7 @@ int main(void) {
     test_sctlr_alignment_faults();
     test_unaligned_ram_bus_access();
     test_exclusive_word_accesses();
+    test_exclusive_byte_half_double_accesses();
     test_sctlr_m_enables_mmu_for_block_transfers();
     test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_ap_permission_matrix();

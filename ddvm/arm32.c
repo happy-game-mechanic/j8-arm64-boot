@@ -837,7 +837,12 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         }
         if (load) {
             uint32_t value;
-            if (!ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ, &value)) {
+            const bool unaligned = (address & (width - 1u)) != 0u;
+            const bool read_ok = unaligned &&
+                (c->mmu_sctlr & DDVM_ARM32_SCTLR_U)
+                ? ddvm_bus_read_unaligned_ram(&c->bus, physical, width, &value)
+                : ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ, &value);
+            if (!read_ok) {
                 record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, width);
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
@@ -848,10 +853,17 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
                 c->r[rd] = (uint32_t)(int32_t)(int16_t)value;
             else
                 c->r[rd] = value;
-        } else if (!ddvm_bus_write(&c->bus, physical, 2u, c->r[rd])) {
-            record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, 2u);
-            (void)ddvm_arm32_raise_data_abort(c, pc);
-            return true;
+        } else {
+            const bool unaligned = (address & 1u) != 0u;
+            const bool write_ok = unaligned &&
+                (c->mmu_sctlr & DDVM_ARM32_SCTLR_U)
+                ? ddvm_bus_write_unaligned_ram(&c->bus, physical, 2u, c->r[rd])
+                : ddvm_bus_write(&c->bus, physical, 2u, c->r[rd]);
+            if (!write_ok) {
+                record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, 2u);
+                (void)ddvm_arm32_raise_data_abort(c, pc);
+                return true;
+            }
         }
         if (!pre || writeback) {
             if (rn == 15u) return false;
@@ -1070,8 +1082,13 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
             }
-            if (!ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ,
-                               &value)) {
+            const bool unaligned = (address & (width - 1u)) != 0u;
+            const bool read_ok = unaligned && width > 1u &&
+                (c->mmu_sctlr & DDVM_ARM32_SCTLR_U)
+                ? ddvm_bus_read_unaligned_ram(&c->bus, physical, width, &value)
+                : ddvm_bus_read(&c->bus, physical, width, DDVM_ACCESS_READ,
+                                &value);
+            if (!read_ok) {
                 record_cpu_bus_fault(c, address, DDVM_ACCESS_READ, width);
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
@@ -1083,7 +1100,12 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;
             }
-            if (!ddvm_bus_write(&c->bus, physical, width, c->r[rd])) {
+            const bool unaligned = (address & (width - 1u)) != 0u;
+            const bool write_ok = unaligned && width > 1u &&
+                (c->mmu_sctlr & DDVM_ARM32_SCTLR_U)
+                ? ddvm_bus_write_unaligned_ram(&c->bus, physical, width, c->r[rd])
+                : ddvm_bus_write(&c->bus, physical, width, c->r[rd]);
+            if (!write_ok) {
                 record_cpu_bus_fault(c, address, DDVM_ACCESS_WRITE, width);
                 (void)ddvm_arm32_raise_data_abort(c, pc);
                 return true;

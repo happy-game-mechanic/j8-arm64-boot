@@ -68,10 +68,12 @@ $(RAW_BUILD):
 	mkdir -p $(RAW_BUILD)
 $(RAW_BUILD)/start32_raw.o: ../src/start32_raw.S | $(RAW_BUILD)
 	$(ARM_CC) $(ARM_RAW_CFLAGS) -c $< -o $@
-$(RAW_BUILD)/main32_raw.o: ../src/main32_raw.c | $(RAW_BUILD)
-	$(ARM_CC) $(ARM_RAW_CFLAGS) -c $< -o $@
-$(RAW_ELF): $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o ../linker32-raw.ld
-	$(ARM_CC) $(ARM_RAW_CFLAGS) $(ARM_RAW_LDFLAGS) $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o -o $@
+$(RAW_BUILD)/main32_raw.o: ../src/main32_raw.c ../src/device/display/display_driver.h | $(RAW_BUILD)
+	$(ARM_CC) $(ARM_RAW_CFLAGS) -I../src -c $< -o $@
+$(RAW_BUILD)/display_driver.o: ../src/device/display/display_driver.c ../src/device/display/display_driver.h | $(RAW_BUILD)
+	$(ARM_CC) $(ARM_RAW_CFLAGS) -I../src/device/display -c $< -o $@
+$(RAW_ELF): $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o ../linker32-raw.ld
+	$(ARM_CC) $(ARM_RAW_CFLAGS) $(ARM_RAW_LDFLAGS) $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o -o $@
 $(RAW_BIN): $(RAW_ELF)
 	$(ARM_OBJCOPY) -O binary $< $@
 raw-bin: $(RAW_BIN)
@@ -91,4 +93,4 @@ guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot t
 	./test_elf_to_bin guest.elf $(RAW_BIN)
 	./test_single_init_handoff guest.elf $(RAW_BIN)
 clean:
-	rm -f test_display test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_display test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_BUILD)/display_driver.o $(RAW_ELF) $(RAW_BIN)

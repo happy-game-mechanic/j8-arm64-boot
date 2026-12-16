@@ -17,7 +17,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * RDA.2–RDA.5: reads public Android identity fields, selected boot properties,
+ * RDA.2–RDA.8: reads public Android identity fields, selected boot properties,
  * partition metadata, kernel release, and selected device-tree descriptors.
  * No partition contents, USB, privileged, hidden-API, or device identifiers.
  */
@@ -162,6 +162,16 @@ class DeviceAuditActivity : Activity() {
                 }
                 partitionInventory.note?.let { appendLine("Note: $it") }
                 appendLine()
+                appendLine("RDA.8 · ANDROID-VISIBLE STORAGE VOLUMES")
+                appendLine("These are Android logical storage volumes, not a physical partition map.")
+                val storageVolumes = AndroidStorageVolumeInspector.collect(this)
+                appendLine("Status: ${storageVolumes.status}")
+                appendLine("Entries: ${storageVolumes.volumes.size}")
+                storageVolumes.volumes.forEach { volume ->
+                    appendLine("${volume.description}  state=${volume.state}  primary=${volume.isPrimary}  removable=${volume.isRemovable}")
+                }
+                storageVolumes.note?.let { appendLine("Note: $it") }
+                appendLine()
                 appendLine("RDA.5 · READ-ONLY KERNEL AND DEVICE-TREE INSPECTION")
                 kernelDeviceTree.forEach { field ->
                     appendLine("${field.label}: ${field.value}")
@@ -173,11 +183,12 @@ class DeviceAuditActivity : Activity() {
                 appendLine("- Read-only inspection; no settings changed")
                 appendLine("- No serial number, IMEI, Android ID, or account data")
                 appendLine("- No root access, hidden APIs, or security bypass")
-                appendLine("- No partition contents or raw block-device data read; only /proc/partitions metadata is inspected")
+                appendLine("- No partition contents or raw block-device data read; only /proc/partitions and public Android logical-volume metadata are inspected")
                 appendLine("- Kernel/device-tree reads are limited to release, model, compatible, and name descriptors")
                 appendLine("- OEM unlocking permission, bootloader lock, and Verified Boot are separate")
                 appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
                 appendLine()
+                appendLine("Android-visible storage volumes are logical volumes, not a physical partition map.")
                 appendLine("RDA.7 compatibility and safety tests are not included in this result.")
             }
             runOnUiThread {
@@ -613,6 +624,65 @@ internal object KernelDeviceTreeInspector {
         } catch (_: Exception) {
             KernelDeviceTreeField(
                 label, "Unavailable", "READ_ERROR", path
+            )
+        }
+    }
+}
+
+
+internal data class AndroidStorageVolume(
+    val description: String,
+    val state: String,
+    val isPrimary: Boolean,
+    val isRemovable: Boolean
+)
+
+internal data class AndroidStorageVolumeResult(
+    val volumes: List<AndroidStorageVolume>,
+    val status: String,
+    val note: String?
+)
+
+/**
+ * RDA.8: enumerates only Android's public logical-storage-volume API.
+ * This is not a physical partition inventory. No paths, UUIDs, file contents,
+ * mount operations, raw block devices, or storage writes are performed.
+ */
+internal object AndroidStorageVolumeInspector {
+    fun collect(activity: Activity): AndroidStorageVolumeResult {
+        return try {
+            val manager = activity.getSystemService(android.os.storage.StorageManager::class.java)
+                ?: return AndroidStorageVolumeResult(
+                    emptyList(), "NOT_SUPPORTED_OR_UNKNOWN",
+                    "Android StorageManager is unavailable."
+                )
+            val volumes = manager.storageVolumes.map { volume ->
+                AndroidStorageVolume(
+                    description = volume.getDescription(activity)
+                        ?.take(120) ?: "Unnamed storage volume",
+                    state = volume.state ?: "UNKNOWN",
+                    isPrimary = volume.isPrimary,
+                    isRemovable = volume.isRemovable
+                )
+            }
+            AndroidStorageVolumeResult(
+                volumes = volumes,
+                status = if (volumes.isEmpty()) "NO_VOLUMES_REPORTED" else "READ_SUCCESS",
+                note = if (volumes.isEmpty()) {
+                    "Android did not report any logical storage volumes to this app."
+                } else {
+                    "Public Android volume metadata only; entries do not identify physical partitions or prove firmware layout."
+                }
+            )
+        } catch (_: SecurityException) {
+            AndroidStorageVolumeResult(
+                emptyList(), "PERMISSION_DENIED",
+                "Android denied access to logical storage-volume metadata."
+            )
+        } catch (_: Exception) {
+            AndroidStorageVolumeResult(
+                emptyList(), "READ_ERROR",
+                "Android logical storage-volume metadata could not be collected."
             )
         }
     }

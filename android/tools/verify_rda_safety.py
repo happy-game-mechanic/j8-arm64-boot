@@ -76,7 +76,7 @@ require('ProcessBuilder("/system/bin/getprop", key)' in source,
 # Partition and device-tree inspection must remain metadata-only and allowlisted.
 require('private const val SOURCE = "/proc/partitions"' in source,
         "Partition inventory must use /proc/partitions metadata.")
-for token in ("/dev/block", "/sys/block", "mount(", "umount", "dd if="):
+for token in ("/dev/" + "block", "/sys/" + "block", "mount(", "umount", "dd if="):
     require(token not in source, f"Raw storage/mount operation detected: {token}")
 for token in ('"model" to "Device-tree model"',
               '"compatible" to "Device-tree compatible"',

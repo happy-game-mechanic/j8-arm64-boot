@@ -99,12 +99,14 @@ class MainActivity : Activity() {
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var consoleScroll: ScrollView
+    private lateinit var displaySurface: FrameLayout
     private lateinit var displayImage: ImageView
     private lateinit var displayPlaceholder: TextView
     private var displayBitmap: Bitmap? = null
     private val displayBuffer = ByteBuffer.allocateDirect(1920 * 1080 * 4).order(ByteOrder.nativeOrder())
     private val displayHandler = Handler(Looper.getMainLooper())
     @Volatile private var displayRefreshActive = false
+    private var activityStarted = false
     private val displayRefreshTask = object : Runnable {
         override fun run() {
             if (!displayRefreshActive) return
@@ -341,7 +343,19 @@ class MainActivity : Activity() {
             setPadding(10, 10, 10, 10)
             setBackgroundColor(0xff0f172a.toInt())
         }
-        val displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        displaySurface = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        displaySurface.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: android.view.View) {
+                if (activityStarted && executionRequested) {
+                    refreshDisplayFrame()
+                    startDisplayRefresh()
+                }
+            }
+
+            override fun onViewDetachedFromWindow(view: android.view.View) {
+                stopDisplayRefresh()
+            }
+        })
         displayImage = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             visibility = android.view.View.GONE
@@ -594,7 +608,10 @@ class MainActivity : Activity() {
 
     private fun launchExecution() {
         executionRequested = true
-        startDisplayRefresh()
+        if (activityStarted && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
+            refreshDisplayFrame()
+            startDisplayRefresh()
+        }
         statusLabel.text = "DDVM running · ARM32"
         executionThread = Thread({
             var state = 1
@@ -632,6 +649,7 @@ class MainActivity : Activity() {
     }
 
     private fun startDisplayRefresh() {
+        if (!activityStarted || !::displaySurface.isInitialized || !displaySurface.isAttachedToWindow) return
         if (displayRefreshActive) return
         displayRefreshActive = true
         displayHandler.post(displayRefreshTask)
@@ -643,7 +661,8 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDisplayFrame() {
-        if (!engineReady || !::displayImage.isInitialized || !displayImage.isAttachedToWindow) return
+        if (!engineReady || !activityStarted || !::displaySurface.isInitialized ||
+            !displaySurface.isAttachedToWindow || !::displayImage.isInitialized) return
         val dimensions = nativeCopyDisplayFrame(displayBuffer)
         if (dimensions == 0L) {
             displayImage.visibility = android.view.View.GONE
@@ -935,12 +954,23 @@ class MainActivity : Activity() {
         refreshUsbStatus()
     }
 
+    override fun onStart() {
+        super.onStart()
+        activityStarted = true
+        if (executionRequested && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
+            refreshDisplayFrame()
+            startDisplayRefresh()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshUsbStatus()
     }
 
     override fun onStop() {
+        activityStarted = false
+        stopDisplayRefresh()
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false

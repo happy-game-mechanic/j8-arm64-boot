@@ -94,8 +94,15 @@ class MainActivity : Activity() {
         engineReady = false
     }
 
+    private lateinit var usbPage: LinearLayout
     private lateinit var usbLabel: TextView
     private lateinit var usbPrepareButton: Button
+    private lateinit var usbRefreshButton: Button
+    private lateinit var startVmButton: Button
+    private lateinit var stopVmButton: Button
+    private lateinit var resetVmButton: Button
+    private lateinit var backButton: Button
+    @Volatile private var vmUiLocked = false
     private lateinit var statusLabel: TextView
     private lateinit var consoleLabel: TextView
     private lateinit var consoleScroll: ScrollView
@@ -203,7 +210,7 @@ class MainActivity : Activity() {
                     MotionEvent.ACTION_MOVE -> {
                         val dx = kotlin.math.abs(event.x - downX)
                         val dy = kotlin.math.abs(event.y - downY)
-                        if (dx > 60f && dx > dy) return true
+                        if (!vmUiLocked && dx > 60f && dx > dy) return true
                     }
                 }
                 return super.onInterceptTouchEvent(event)
@@ -211,8 +218,8 @@ class MainActivity : Activity() {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.action == MotionEvent.ACTION_UP) {
                     val delta = event.x - downX
-                    if (delta < -60f && displayedChild == 0) showPage(1)
-                    else if (delta > 60f && displayedChild == 1) showPage(0)
+                    if (!vmUiLocked && delta < -60f && displayedChild == 0) showPage(1)
+                    else if (!vmUiLocked && delta > 60f && displayedChild == 1) showPage(0)
                 }
                 return true
             }
@@ -228,7 +235,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         ))
 
-        val usbPage = LinearLayout(this).apply {
+        usbPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(8, 12, 8, 12)
         }
@@ -275,9 +282,10 @@ class MainActivity : Activity() {
         val usbActions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        usbActions.addView(actionButton("Refresh USB devices") {
+        usbRefreshButton = actionButton("Refresh USB devices") {
             refreshUsbStatus("Manual USB refresh", true)
-        })
+        }
+        usbActions.addView(usbRefreshButton)
         usbPrepareButton = actionButton("Make DroidDiag Bootable USB") {
             confirmMakeBootableUsb()
         }.apply {
@@ -328,11 +336,11 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        controlRow.addView(controlCard("START", "Run guest", 0xff15803d.toInt()) { startVm() },
+        controlRow.addView(controlCard("START", "Run guest", 0xff15803d.toInt()) { startVm() }.also { startVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 6 })
-        controlRow.addView(controlCard("STOP", "Pause guest", 0xffb91c1c.toInt()) { stopVm() },
+        controlRow.addView(controlCard("STOP", "Pause guest", 0xffb91c1c.toInt()) { stopVm() }.also { stopVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 3; marginEnd = 3 })
-        controlRow.addView(controlCard("RESET", "Restart guest", 0xff1d4ed8.toInt()) { resetVm() },
+        controlRow.addView(controlCard("RESET", "Restart guest", 0xff1d4ed8.toInt()) { resetVm() }.also { resetVmButton = it.getChildAt(2) as Button },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 6 })
         controlsCard.addView(controlRow)
         vmPage.addView(controlsCard)
@@ -414,7 +422,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 10, 0, 0)
         }
-        val backButton = actionButton("‹  USB") { showPage(0) }
+        backButton = actionButton("‹  USB") { showPage(0) }
         navigation.addView(backButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         pageIndicator = TextView(this).apply {
             text = "PAGE 1 / 2"
@@ -517,7 +525,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPage(index: Int) {
-        if (operationInProgress) return
+        if (operationInProgress || (vmUiLocked && index != 1)) return
         if (index == 1 && (usbDevice == null || usbDeviceInfo == null)) {
             statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
             return
@@ -601,12 +609,33 @@ class MainActivity : Activity() {
                     statusLabel.text = "Start failed"
                     appendConsole("ERROR: ${failure.message ?: "unknown error"}")
                     finishOperationProgress()
+                    setVmUiLocked(false)
                 }
             }
         }, "DDVM-USB-Startup").start()
     }
 
+    private fun setDescendantsEnabled(view: android.view.View, enabled: Boolean) {
+        view.isEnabled = enabled
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount)
+                setDescendantsEnabled(view.getChildAt(index), enabled)
+        }
+    }
+
+    private fun setVmUiLocked(locked: Boolean) {
+        vmUiLocked = locked
+        setDescendantsEnabled(usbPage, !locked)
+        usbRefreshButton.isEnabled = !locked
+        backButton.isEnabled = !locked
+        nextButton.isEnabled = !locked
+        startVmButton.isEnabled = !locked
+        stopVmButton.isEnabled = locked
+        resetVmButton.isEnabled = locked
+    }
+
     private fun launchExecution() {
+        setVmUiLocked(true)
         executionRequested = true
         if (activityStarted && ::displaySurface.isInitialized && displaySurface.isAttachedToWindow) {
             refreshDisplayFrame()
@@ -631,6 +660,7 @@ class MainActivity : Activity() {
                 }
                 stopDisplayRefresh()
                 executionRequested = false
+                setVmUiLocked(false)
             }
         }, "DDVM-ARM32").apply { start() }
     }
@@ -715,22 +745,34 @@ class MainActivity : Activity() {
         stopExecution()
         statusLabel.text = "DDVM stopped · ${nativeStatus()}"
         appendConsole("VM stopped.")
+        setVmUiLocked(false)
     }
 
     private fun resetVm() {
-        if (operationInProgress) return
-        if (!engineReady) {
-            startVm()
-            return
-        }
-        stopExecution()
-        if (!nativeReset()) {
-            statusLabel.text = "Reset failed"
-            appendConsole("ERROR: DDVM reset failed")
-            return
-        }
-        appendConsole("VM reset.")
-        launchExecution()
+        if (operationInProgress || !engineReady || !executionRequested) return
+        AlertDialog.Builder(this)
+            .setTitle("Reset DDVM?")
+            .setMessage("Stop the current guest execution and restart the existing VM from its primary BIN entry? The selected USB session remains attached; no USB storage will be unmounted, reopened, or modified.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset VM") { _, _ ->
+                if (!beginOperationProgress("Resetting DDVM", "Stopping the current guest safely…")) return@setPositiveButton
+                Thread({
+                    stopExecution()
+                    val resetOk = nativeReset()
+                    runOnUiThread {
+                        finishOperationProgress()
+                        if (resetOk) {
+                            appendConsole("VM reset · existing machine and USB session preserved.")
+                            launchExecution()
+                        } else {
+                            statusLabel.text = "Reset failed"
+                            appendConsole("ERROR: DDVM reset failed")
+                            setVmUiLocked(false)
+                        }
+                    }
+                }, "DDVM-Reset").start()
+            }
+            .show()
     }
 
     private fun refreshUsbStatus(event: String? = null, logChange: Boolean = false) {

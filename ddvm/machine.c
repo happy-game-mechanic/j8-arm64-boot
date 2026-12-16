@@ -497,7 +497,8 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     machine->firmware.failure = DDVM_FIRMWARE_FAILURE_NONE;
     machine->firmware.post_status = DDVM_FIRMWARE_POST_NOT_RUN;
     machine->firmware.post_checks = 0u;
-    machine->firmware.post_failure = 0u;
+    machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_NONE;
+    firmware_post_uart_text(machine, "DDVM BIOS: POST START\\r\\n");
     machine->firmware.handoff_entry = machine->vb1_firmware_enabled
         ? DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY : 0u;
     machine->firmware.initial_stack = machine->vb1_firmware_enabled
@@ -1128,6 +1129,27 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
 
 static void firmware_fail(ddvm_machine *, ddvm_firmware_failure);
 
+static void firmware_post_uart_text(ddvm_machine *machine, const char *text) {
+    if (!machine || !machine->uart.tx || !text) return;
+    while (*text) {
+        if (!ddvm_bus_write(&machine->cpu.bus,
+                DDVM_MACHINE_VB1_PL011_BASE, 4u, (uint8_t)*text))
+            break;
+        ++text;
+    }
+}
+
+static const char *firmware_post_failure_name(ddvm_firmware_post_failure failure) {
+    switch (failure) {
+    case DDVM_FIRMWARE_POST_FAILURE_RAM: return "RAM";
+    case DDVM_FIRMWARE_POST_FAILURE_ROM: return "ROM";
+    case DDVM_FIRMWARE_POST_FAILURE_UART: return "UART";
+    case DDVM_FIRMWARE_POST_FAILURE_GICV2: return "GICv2";
+    case DDVM_FIRMWARE_POST_FAILURE_TIMER: return "GENERIC TIMER";
+    default: return "UNKNOWN";
+    }
+}
+
 bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
     if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
         machine->firmware.post_status != DDVM_FIRMWARE_POST_NOT_RUN ||
@@ -1150,10 +1172,11 @@ bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
                        DDVM_ACCESS_READ, &observed) ||
         observed != UINT32_C(0xa55a3cc3) ||
         !ddvm_bus_write(&machine->cpu.bus, scratch, 4u, saved)) {
-        machine->firmware.post_failure = 1u;
+        machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_RAM;
         goto failed;
     }
     machine->firmware.post_checks |= DDVM_FIRMWARE_POST_RAM;
+    firmware_post_uart_text(machine, "DDVM BIOS: RAM PASS\\r\\n");
 
     uint32_t rom = 0u;
     bool rom_mapped = false;
@@ -1172,19 +1195,21 @@ bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
         !ddvm_bus_read(&machine->cpu.bus, DDVM_MACHINE_VB1_RESET_ENTRY,
                        4u, DDVM_ACCESS_FETCH, &rom) ||
         rom != UINT32_C(0xea000006)) {
-        machine->firmware.post_failure = 2u;
+        machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_ROM;
         goto failed;
     }
     machine->firmware.post_checks |= DDVM_FIRMWARE_POST_ROM;
+    firmware_post_uart_text(machine, "DDVM BIOS: ROM PASS\\r\\n");
 
     uint32_t uart_flags = 0u;
     if (!ddvm_bus_read(&machine->cpu.bus,
             DDVM_MACHINE_VB1_PL011_BASE + UINT32_C(0x18), 4u,
             DDVM_ACCESS_READ, &uart_flags)) {
-        machine->firmware.post_failure = 3u;
+        machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_UART;
         goto failed;
     }
     machine->firmware.post_checks |= DDVM_FIRMWARE_POST_UART;
+    firmware_post_uart_text(machine, "DDVM BIOS: UART PASS\\r\\n");
 
     uint32_t gic_type = 0u, gicd_control = 0u, gicc_control = 0u;
     if (!ddvm_bus_read(&machine->cpu.bus,
@@ -1201,21 +1226,28 @@ bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {
         !ddvm_bus_read(&machine->cpu.bus, DDVM_MACHINE_VB1_GICC_BASE,
                        4u, DDVM_ACCESS_READ, &gicc_control) ||
         gicd_control != 1u || gicc_control != 1u) {
-        machine->firmware.post_failure = 4u;
+        machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_GICV2;
         goto failed;
     }
     machine->firmware.post_checks |= DDVM_FIRMWARE_POST_GICV2;
+    firmware_post_uart_text(machine, "DDVM BIOS: GICv2 PASS\\r\\n");
 
     if (machine->cpu.generic_timer_frequency != UINT32_C(1000000)) {
-        machine->firmware.post_failure = 5u;
+        machine->firmware.post_failure = DDVM_FIRMWARE_POST_FAILURE_TIMER;
         goto failed;
     }
     machine->firmware.post_checks |= DDVM_FIRMWARE_POST_TIMER;
+    firmware_post_uart_text(machine, "DDVM BIOS: GENERIC TIMER PASS\\r\\n");
     machine->firmware.post_status = DDVM_FIRMWARE_POST_PASSED;
+    firmware_post_uart_text(machine, "DDVM BIOS: POST PASS\\r\\n");
     return true;
 
 failed:
     machine->firmware.post_status = DDVM_FIRMWARE_POST_FAILED;
+    firmware_post_uart_text(machine, "DDVM BIOS: POST FAIL: ");
+    firmware_post_uart_text(machine, firmware_post_failure_name(
+        (ddvm_firmware_post_failure)machine->firmware.post_failure));
+    firmware_post_uart_text(machine, "\\r\\n");
     firmware_fail(machine, DDVM_FIRMWARE_FAILURE_REPORTED);
     return false;
 }
@@ -1231,6 +1263,21 @@ bool ddvm_machine_firmware_get_board_info(
     info->uart_base = DDVM_MACHINE_VB1_PL011_BASE;
     info->gicd_base = DDVM_MACHINE_VB1_GICD_BASE;
     info->gicc_base = DDVM_MACHINE_VB1_GICC_BASE;
+    return true;
+}
+
+bool ddvm_machine_firmware_get_diagnostics(
+    const ddvm_machine *machine, ddvm_firmware_diagnostics *diagnostics) {
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        !diagnostics)
+        return false;
+    diagnostics->firmware_status = machine->firmware.status;
+    diagnostics->firmware_failure = machine->firmware.failure;
+    diagnostics->post_status = machine->firmware.post_status;
+    diagnostics->post_failure =
+        (ddvm_firmware_post_failure)machine->firmware.post_failure;
+    diagnostics->post_checks = machine->firmware.post_checks;
+    diagnostics->boot_attempts = machine->firmware.boot_attempts;
     return true;
 }
 

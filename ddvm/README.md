@@ -774,3 +774,18 @@ attempt performs the checks again.
 The RAM probe restores the original word. The POST is a board-profile
 validation and initialization sequence, not a destructive full-memory test,
 electrical hardware diagnostic, or proof of Android physical-device behavior.
+
+
+## C4.0.13 — BIOS POST diagnostics and boot status interface
+
+Firmware POST now exposes a typed diagnostic result with firmware lifecycle,
+firmware failure, POST status, subsystem-specific POST failure code, completed
+check mask, and boot-attempt count. Failure identifiers are stable named values
+for RAM, ROM, PL011 UART, GICv2, and Generic Timer. A read-only firmware
+diagnostic API returns this status without exposing mutable machine internals.
+When a PL011 transmit callback is configured, POST emits start, per-subsystem
+PASS, final PASS, or a named FAIL message through the guest PL011 data register.
+UART logging is best-effort and does not turn an otherwise successful hardware
+check into a POST failure. Regression tests verify structured success/failure
+records and the emitted serial transcript. This remains a host-integrated POST
+service, not yet ARM BIOS code implementing diagnostics itself.

@@ -1730,6 +1730,17 @@ static void test_adc_sbc_rsc_instructions(void) {
     assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
 }
 
+static char post_log[512];
+static size_t post_log_length;
+
+static bool test_firmware_post_uart_tx(void *context, uint8_t value) {
+    size_t *length = (size_t *)context;
+    if (!length || *length + 1u >= sizeof(post_log)) return false;
+    post_log[(*length)++] = (char)value;
+    post_log[*length] = '\0';
+    return true;
+}
+
 static void test_vb1_canonical_board_profile(void) {
     uint8_t *ram = (uint8_t *)malloc(DDVM_MACHINE_VB1_RAM_SIZE);
     assert(ram != NULL);
@@ -1739,6 +1750,10 @@ static void test_vb1_canonical_board_profile(void) {
         DDVM_MACHINE_VB1_RAM_SIZE - 1u));
     assert(ddvm_machine_config_init_vb1(&config, ram,
         DDVM_MACHINE_VB1_RAM_SIZE));
+    post_log_length = 0u;
+    post_log[0] = '\0';
+    config.uart_tx_context = &post_log_length;
+    config.uart_tx = test_firmware_post_uart_tx;
     assert(config.ram_base == UINT32_C(0x40000000));
     assert(config.ram_size == UINT32_C(0x10000000));
     assert(config.timer_base == UINT32_C(0x10000000));
@@ -1754,6 +1769,7 @@ static void test_vb1_canonical_board_profile(void) {
     assert(machine.firmware.boot_attempts == 1u);
     assert(machine.cpu.r[13] == 0u);
     ddvm_firmware_board_info board_info;
+    ddvm_firmware_diagnostics diagnostics;
     assert(ddvm_machine_firmware_get_board_info(&machine, &board_info));
     assert(board_info.ram_base == DDVM_MACHINE_VB1_RAM_BASE);
     assert(board_info.ram_size == DDVM_MACHINE_VB1_RAM_SIZE);
@@ -1792,7 +1808,19 @@ static void test_vb1_canonical_board_profile(void) {
     assert(ddvm_machine_step(&machine)); /* POST, then reset vector branch */
     assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_PASSED);
     assert(machine.firmware.post_checks == DDVM_FIRMWARE_POST_ALL);
-    assert(machine.firmware.post_failure == 0u);
+    assert(machine.firmware.post_failure == DDVM_FIRMWARE_POST_FAILURE_NONE);
+    assert(ddvm_machine_firmware_get_diagnostics(&machine, &diagnostics));
+    assert(diagnostics.post_status == DDVM_FIRMWARE_POST_PASSED);
+    assert(diagnostics.post_failure == DDVM_FIRMWARE_POST_FAILURE_NONE);
+    assert(diagnostics.post_checks == DDVM_FIRMWARE_POST_ALL);
+    assert(diagnostics.boot_attempts == 1u);
+    assert(strstr(post_log, "DDVM BIOS: POST START") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: RAM PASS") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: ROM PASS") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: UART PASS") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: GICv2 PASS") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: GENERIC TIMER PASS") != NULL);
+    assert(strstr(post_log, "DDVM BIOS: POST PASS") != NULL);
     assert(machine.gicv2.distributor_enabled);
     assert(machine.gicv2.cpu_interface_enabled);
     assert(machine.firmware.status == DDVM_FIRMWARE_EXECUTING);
@@ -1846,7 +1874,11 @@ static void test_vb1_canonical_board_profile(void) {
     machine.cpu.generic_timer_frequency = 0u;
     assert(!ddvm_machine_step(&machine));
     assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_FAILED);
-    assert(machine.firmware.post_failure == 5u);
+    assert(machine.firmware.post_failure == DDVM_FIRMWARE_POST_FAILURE_TIMER);
+    assert(ddvm_machine_firmware_get_diagnostics(&machine, &diagnostics));
+    assert(diagnostics.post_status == DDVM_FIRMWARE_POST_FAILED);
+    assert(diagnostics.post_failure == DDVM_FIRMWARE_POST_FAILURE_TIMER);
+    assert(strstr(post_log, "DDVM BIOS: POST FAIL: GENERIC TIMER") != NULL);
     assert(machine.firmware.status == DDVM_FIRMWARE_FAILED);
     ddvm_machine_reset(&machine);
     assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_NOT_RUN);

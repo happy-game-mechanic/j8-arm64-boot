@@ -126,6 +126,15 @@ typedef enum {
 #define DDVM_FIRMWARE_POST_TIMER     UINT32_C(0x10)
 #define DDVM_FIRMWARE_POST_ALL       UINT32_C(0x1f)
 
+typedef enum {
+    DDVM_FIRMWARE_POST_FAILURE_NONE = 0,
+    DDVM_FIRMWARE_POST_FAILURE_RAM = 1,
+    DDVM_FIRMWARE_POST_FAILURE_ROM = 2,
+    DDVM_FIRMWARE_POST_FAILURE_UART = 3,
+    DDVM_FIRMWARE_POST_FAILURE_GICV2 = 4,
+    DDVM_FIRMWARE_POST_FAILURE_TIMER = 5
+} ddvm_firmware_post_failure;
+
 typedef struct {
     ddvm_firmware_status status;
     ddvm_firmware_failure failure;
@@ -145,6 +154,15 @@ typedef struct {
     uint32_t gicd_base;
     uint32_t gicc_base;
 } ddvm_firmware_board_info;
+
+typedef struct {
+    ddvm_firmware_status firmware_status;
+    ddvm_firmware_failure firmware_failure;
+    ddvm_firmware_post_status post_status;
+    ddvm_firmware_post_failure post_failure;
+    uint32_t post_checks;
+    uint32_t boot_attempts;
+} ddvm_firmware_diagnostics;
 
 typedef struct {
     ddvm_arm32 cpu;
@@ -206,6 +224,8 @@ void ddvm_machine_stop(ddvm_machine *);
 void ddvm_machine_reset(ddvm_machine *);
 bool ddvm_machine_firmware_get_board_info(const ddvm_machine *,
                                           ddvm_firmware_board_info *);
+bool ddvm_machine_firmware_get_diagnostics(const ddvm_machine *,
+                                           ddvm_firmware_diagnostics *);
 bool ddvm_machine_firmware_run_post(ddvm_machine *);
 bool ddvm_machine_firmware_report_failure(ddvm_machine *,
                                           ddvm_firmware_failure);

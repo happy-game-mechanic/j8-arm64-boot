@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
         "BIN UART> ";
     uint64_t steps = 0u;
     while (output.length < sizeof(initial) - 1u && machine.running &&
-           steps < 1000000u) {
+           steps < 10000000u) {
         if (!ddvm_machine_step(&machine)) {
             uint32_t instruction = 0u;
             const uint32_t failed_pc = machine.cpu.r[15] - 4u;

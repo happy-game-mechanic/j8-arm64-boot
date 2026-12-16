@@ -476,7 +476,7 @@ internal object PartitionInventoryInspector {
 }
 
 
-private data class KernelDeviceTreeField(
+internal data class KernelDeviceTreeField(
     val label: String,
     val value: String,
     val status: String,
@@ -608,7 +608,7 @@ internal object KernelDeviceTreeInspector {
     }
 }
 
-private data class AuditExportResult(val success: Boolean, val message: String)
+internal data class AuditExportResult(val success: Boolean, val message: String)
 
 /** RDA.6: explicit MediaStore Downloads export; Android 10+; no storage permission. */
 internal object AuditReportExporter {

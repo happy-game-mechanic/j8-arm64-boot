@@ -50,6 +50,9 @@ typedef struct {
     ddvm_memory_region regions[DDVM_BUS_MAX_REGIONS];
     size_t region_count;
     ddvm_bus_fault fault;
+    bool exclusive_valid;
+    uint32_t exclusive_address;
+    unsigned exclusive_width;
 } ddvm_memory_bus;
 
 bool ddvm_bus_init(ddvm_memory_bus *bus);
@@ -68,6 +71,10 @@ bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
                                  unsigned width, uint32_t *value);
 bool ddvm_bus_write_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
                                   unsigned width, uint32_t value);
+bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
+                             unsigned width, uint32_t *value);
+bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
+                              unsigned width, uint32_t value, bool *stored);
 
 typedef struct {
     uint32_t r[16];

@@ -736,3 +736,23 @@ This is the first firmware execution path, not yet a complete U-Boot port,
 interactive BIOS menu, device discovery implementation, or USB boot selector.
 The handoff address is presently a fixed RAM entry point; subsequent firmware
 milestones will load and validate a boot image before transferring control.
+
+
+## C4.0.11 — ARM32 firmware runtime and BIOS execution framework
+
+The VB1 machine now tracks firmware lifecycle states from reset through ROM
+execution to RAM handoff, with explicit failure state and diagnostic failure
+codes. Firmware startup owns stack initialization; the host no longer seeds
+the VB1 stack before the ROM bootstrap runs. An invalid reset entry, an
+unhandled firmware exception vector, or a failed firmware instruction is
+reported as a firmware failure rather than silently becoming a guest handoff.
+
+A small platform-service interface exposes canonical VB1 board information
+(RAM, reset vector, PL011, and GICv2 addresses) and lets firmware code report
+a boot failure. Reset clears the failure status and begins a new counted boot
+attempt. Regression tests cover lifecycle transitions, board-service values,
+stack ownership, failure reporting, and reset recovery.
+
+This is the firmware execution and service foundation. It is not yet a
+complete U-Boot implementation, interactive BIOS menu, DTB generator,
+USB device discovery, or boot-image selector.

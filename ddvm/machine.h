@@ -97,6 +97,39 @@ typedef enum {
     DDVM_STOP_REQUESTED
 } ddvm_stop_reason;
 
+typedef enum {
+    DDVM_FIRMWARE_DISABLED = 0,
+    DDVM_FIRMWARE_RESET,
+    DDVM_FIRMWARE_EXECUTING,
+    DDVM_FIRMWARE_HANDED_OFF,
+    DDVM_FIRMWARE_FAILED
+} ddvm_firmware_status;
+
+typedef enum {
+    DDVM_FIRMWARE_FAILURE_NONE = 0,
+    DDVM_FIRMWARE_FAILURE_UNHANDLED_EXCEPTION = 1,
+    DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF = 2,
+    DDVM_FIRMWARE_FAILURE_EXECUTION_FAULT = 3,
+    DDVM_FIRMWARE_FAILURE_REPORTED = 4
+} ddvm_firmware_failure;
+
+typedef struct {
+    ddvm_firmware_status status;
+    ddvm_firmware_failure failure;
+    uint32_t handoff_entry;
+    uint32_t initial_stack;
+    uint32_t boot_attempts;
+} ddvm_firmware_state;
+
+typedef struct {
+    uint32_t ram_base;
+    uint32_t ram_size;
+    uint32_t reset_entry;
+    uint32_t uart_base;
+    uint32_t gicd_base;
+    uint32_t gicc_base;
+} ddvm_firmware_board_info;
+
 typedef struct {
     ddvm_arm32 cpu;
     ddvm_arm32_context caller_contexts[DDVM_GUEST_CONTEXT_DEPTH];
@@ -132,6 +165,7 @@ typedef struct {
     bool initialized;
     bool running;
     bool vb1_firmware_enabled;
+    ddvm_firmware_state firmware;
 } ddvm_machine;
 
 /* RAM storage is caller-owned and must outlive the machine. */
@@ -154,6 +188,10 @@ bool ddvm_machine_load_exec_elf32(ddvm_machine *, const void *image, size_t imag
 bool ddvm_machine_start(ddvm_machine *);
 void ddvm_machine_stop(ddvm_machine *);
 void ddvm_machine_reset(ddvm_machine *);
+bool ddvm_machine_firmware_get_board_info(const ddvm_machine *,
+                                          ddvm_firmware_board_info *);
+bool ddvm_machine_firmware_report_failure(ddvm_machine *,
+                                          ddvm_firmware_failure);
 bool ddvm_machine_step(ddvm_machine *);
 ddvm_stop_reason ddvm_machine_run(ddvm_machine *, uint64_t instruction_limit);
 void ddvm_machine_tick(ddvm_machine *, uint32_t ticks);

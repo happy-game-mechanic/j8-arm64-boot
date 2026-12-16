@@ -1749,6 +1749,18 @@ static void test_vb1_canonical_board_profile(void) {
     assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RESET_ENTRY));
     assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RESET_ENTRY);
     assert(machine.cpu.cpsr == (DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F));
+    assert(machine.firmware.status == DDVM_FIRMWARE_RESET);
+    assert(machine.firmware.failure == DDVM_FIRMWARE_FAILURE_NONE);
+    assert(machine.firmware.boot_attempts == 1u);
+    assert(machine.cpu.r[13] == 0u);
+    ddvm_firmware_board_info board_info;
+    assert(ddvm_machine_firmware_get_board_info(&machine, &board_info));
+    assert(board_info.ram_base == DDVM_MACHINE_VB1_RAM_BASE);
+    assert(board_info.ram_size == DDVM_MACHINE_VB1_RAM_SIZE);
+    assert(board_info.reset_entry == DDVM_MACHINE_VB1_RESET_ENTRY);
+    assert(board_info.uart_base == DDVM_MACHINE_VB1_PL011_BASE);
+    assert(board_info.gicd_base == DDVM_MACHINE_VB1_GICD_BASE);
+    assert(board_info.gicc_base == DDVM_MACHINE_VB1_GICC_BASE);
     bool ram_found = false, gicd_found = false, gicc_found = false;
     bool pl011_found = false;
     for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
@@ -1778,13 +1790,49 @@ static void test_vb1_canonical_board_profile(void) {
     assert(rom_word == UINT32_C(0xea000006));
     assert(!ddvm_bus_write(&machine.cpu.bus, 0u, 4u, 0u));
     assert(ddvm_machine_step(&machine)); /* reset vector branch */
+    assert(machine.firmware.status == DDVM_FIRMWARE_EXECUTING);
     assert(ddvm_machine_step(&machine)); /* establish stack */
     assert(ddvm_machine_step(&machine)); /* load RAM handoff */
     assert(ddvm_machine_step(&machine)); /* branch to RAM */
     assert(machine.cpu.r[13] == DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP);
     assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY);
+    assert(machine.firmware.status == DDVM_FIRMWARE_HANDED_OFF);
+    assert(ddvm_machine_firmware_report_failure(
+        &machine, DDVM_FIRMWARE_FAILURE_REPORTED) == false);
     ddvm_machine_reset(&machine);
     assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_RESET_ENTRY);
+    assert(machine.cpu.r[13] == 0u);
+    assert(machine.firmware.status == DDVM_FIRMWARE_RESET);
+    assert(machine.firmware.failure == DDVM_FIRMWARE_FAILURE_NONE);
+    assert(machine.firmware.boot_attempts == 2u);
+    assert(ddvm_machine_firmware_report_failure(
+        &machine, DDVM_FIRMWARE_FAILURE_REPORTED));
+    assert(machine.firmware.status == DDVM_FIRMWARE_FAILED);
+    assert(machine.firmware.failure == DDVM_FIRMWARE_FAILURE_REPORTED);
+    assert(!machine.running && machine.cpu.halted);
+    assert(!ddvm_machine_firmware_report_failure(
+        &machine, DDVM_FIRMWARE_FAILURE_REPORTED));
+    ddvm_machine_reset(&machine);
+    assert(machine.firmware.status == DDVM_FIRMWARE_RESET);
+    assert(machine.firmware.boot_attempts == 3u);
+    assert(ddvm_machine_step(&machine)); /* enter firmware execution */
+    machine.cpu.r[15] = UINT32_C(0x00000004);
+    assert(ddvm_machine_step(&machine)); /* unhandled exception vector */
+    assert(machine.firmware.status == DDVM_FIRMWARE_FAILED);
+    assert(machine.firmware.failure ==
+           DDVM_FIRMWARE_FAILURE_UNHANDLED_EXCEPTION);
+    assert(!machine.running);
+    ddvm_machine_reset(&machine);
+    assert(machine.firmware.boot_attempts == 4u);
+    machine.cpu.r[15] = UINT32_C(0x00000040);
+    assert(!ddvm_machine_step(&machine)); /* reject an invalid reset PC */
+    assert(machine.firmware.status == DDVM_FIRMWARE_FAILED);
+    assert(machine.firmware.failure == DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
+    ddvm_machine_reset(&machine);
+    assert(machine.firmware.status == DDVM_FIRMWARE_RESET);
+    assert(machine.firmware.boot_attempts == 5u);
+    assert(!ddvm_machine_firmware_report_failure(
+        &machine, (ddvm_firmware_failure)99));
     uint32_t value = 0u;
     assert(!ddvm_bus_read(&machine.cpu.bus, UINT32_C(0x0a000000),
                           4u, DDVM_ACCESS_READ, &value));

@@ -249,6 +249,13 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->exec_ram_size = (uint32_t)config->exec_ram_size;
     machine->reset_entry = entry;
     machine->vb1_firmware_enabled = config->vb1_firmware_enabled;
+    machine->firmware.status = config->vb1_firmware_enabled
+        ? DDVM_FIRMWARE_RESET : DDVM_FIRMWARE_DISABLED;
+    machine->firmware.handoff_entry = config->vb1_firmware_enabled
+        ? DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY : 0u;
+    machine->firmware.initial_stack = config->vb1_firmware_enabled
+        ? DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP : 0u;
+    machine->firmware.boot_attempts = config->vb1_firmware_enabled ? 1u : 0u;
     machine->timer_base = config->timer_base;
     machine->irqc_base = config->irqc_base;
     machine->uart_base = config->uart_base;
@@ -455,6 +462,8 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     if (!machine || !machine->initialized)
         return;
 
+    const uint32_t firmware_attempts = machine->vb1_firmware_enabled
+        ? machine->firmware.boot_attempts + 1u : 0u;
     ddvm_ramfs_init(&machine->ramfs);
     machine->caller_context_depth = 0u;
     machine->exec_program_active = false;
@@ -469,19 +478,28 @@ void ddvm_machine_reset(ddvm_machine *machine) {
         ddvm_arm32_reset_vb1(&machine->cpu);
     else
         ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
-    /* Establish an 8-byte-aligned AAPCS stack at the top of mapped RAM. */
-    uint64_t stack_end = 0u;
-    for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
-        const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
-        if (region->ram) {
-            /* Keep the default stack in primary RAM. The extra BIN window
-             * is a load region, not an ELF stack override. */
-            stack_end = (uint64_t)region->base + region->size;
-            break;
+    /* Non-firmware profiles retain the legacy host-established stack.
+     * VB1 firmware must establish SP itself before the RAM handoff. */
+    if (!machine->vb1_firmware_enabled) {
+        uint64_t stack_end = 0u;
+        for (size_t i = 0; i < machine->cpu.bus.region_count; ++i) {
+            const ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+            if (region->ram) {
+                stack_end = (uint64_t)region->base + region->size;
+                break;
+            }
         }
+        if (stack_end != 0u)
+            machine->cpu.r[13] = (uint32_t)(stack_end & ~UINT64_C(7));
     }
-    if (stack_end != 0u)
-        machine->cpu.r[13] = (uint32_t)(stack_end & ~UINT64_C(7));
+    machine->firmware.status = machine->vb1_firmware_enabled
+        ? DDVM_FIRMWARE_RESET : DDVM_FIRMWARE_DISABLED;
+    machine->firmware.failure = DDVM_FIRMWARE_FAILURE_NONE;
+    machine->firmware.handoff_entry = machine->vb1_firmware_enabled
+        ? DDVM_MACHINE_VB1_FIRMWARE_RAM_ENTRY : 0u;
+    machine->firmware.initial_stack = machine->vb1_firmware_enabled
+        ? DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP : 0u;
+    machine->firmware.boot_attempts = firmware_attempts;
     machine->last_exception = DDVM_MACHINE_EXCEPTION_NONE;
     machine->last_exception_address = 0u;
     machine->exit_status = 0u;
@@ -1105,17 +1123,80 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     return true;
 }
 
+bool ddvm_machine_firmware_get_board_info(
+    const ddvm_machine *machine, ddvm_firmware_board_info *info) {
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        !info)
+        return false;
+    info->ram_base = DDVM_MACHINE_VB1_RAM_BASE;
+    info->ram_size = DDVM_MACHINE_VB1_RAM_SIZE;
+    info->reset_entry = DDVM_MACHINE_VB1_RESET_ENTRY;
+    info->uart_base = DDVM_MACHINE_VB1_PL011_BASE;
+    info->gicd_base = DDVM_MACHINE_VB1_GICD_BASE;
+    info->gicc_base = DDVM_MACHINE_VB1_GICC_BASE;
+    return true;
+}
+
+bool ddvm_machine_firmware_report_failure(
+    ddvm_machine *machine, ddvm_firmware_failure failure) {
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        (machine->firmware.status != DDVM_FIRMWARE_RESET &&
+         machine->firmware.status != DDVM_FIRMWARE_EXECUTING) ||
+        failure <= DDVM_FIRMWARE_FAILURE_NONE ||
+        failure > DDVM_FIRMWARE_FAILURE_REPORTED)
+        return false;
+    machine->firmware.status = DDVM_FIRMWARE_FAILED;
+    machine->firmware.failure = failure;
+    machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+    machine->running = false;
+    machine->cpu.halted = true;
+    ddvm_ramfs_init(&machine->ramfs);
+    return true;
+}
+
+static void firmware_fail(ddvm_machine *machine,
+                          ddvm_firmware_failure failure) {
+    (void)ddvm_machine_firmware_report_failure(machine, failure);
+}
+
 bool ddvm_machine_step(ddvm_machine *machine) {
     if (!machine || !machine->initialized || !machine->running)
         return false;
+
+    if (machine->firmware.status == DDVM_FIRMWARE_RESET) {
+        if (machine->cpu.r[15] != DDVM_MACHINE_VB1_RESET_ENTRY) {
+            firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
+            return false;
+        }
+        machine->firmware.status = DDVM_FIRMWARE_EXECUTING;
+    }
 
     sync_irq(machine);
     const uint32_t old_mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
     const uint32_t old_pc = machine->cpu.r[15];
     const bool stepped = ddvm_arm32_step(&machine->cpu);
     if (!stepped) {
-        machine->running = false;
+        if (machine->firmware.status == DDVM_FIRMWARE_EXECUTING)
+            firmware_fail(machine, DDVM_FIRMWARE_FAILURE_EXECUTION_FAULT);
+        else
+            machine->running = false;
         return false;
+    }
+    if (machine->firmware.status == DDVM_FIRMWARE_EXECUTING) {
+        if (old_pc >= DDVM_MACHINE_VB1_FIRMWARE_BASE + 4u &&
+            old_pc < DDVM_MACHINE_VB1_FIRMWARE_BASE + 0x20u) {
+            firmware_fail(machine,
+                          DDVM_FIRMWARE_FAILURE_UNHANDLED_EXCEPTION);
+            return true;
+        }
+        if (machine->cpu.r[15] == machine->firmware.handoff_entry) {
+            machine->firmware.status = DDVM_FIRMWARE_HANDED_OFF;
+        } else if (machine->cpu.r[15] < DDVM_MACHINE_VB1_FIRMWARE_BASE ||
+                   machine->cpu.r[15] >= DDVM_MACHINE_VB1_FIRMWARE_BASE +
+                                           DDVM_MACHINE_VB1_FIRMWARE_SIZE) {
+            firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
+            return true;
+        }
     }
     capture_exception(machine, old_mode, old_pc);
     if (machine->last_exception_address == old_pc &&

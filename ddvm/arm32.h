@@ -32,7 +32,7 @@ typedef struct {
 } ddvm_bus_fault;
 
 typedef bool (*ddvm_mmio_read_fn)(void *context, uint32_t offset,
-                                  unsigned width, uint64_t *value);
+                                  unsigned width, uint32_t *value);
 typedef bool (*ddvm_mmio_write_fn)(void *context, uint32_t offset,
                                    unsigned width, uint32_t value);
 
@@ -72,7 +72,7 @@ bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
 bool ddvm_bus_write_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
                                   unsigned width, uint32_t value);
 bool ddvm_bus_load_exclusive(ddvm_memory_bus *bus, uint32_t address,
-                             unsigned width, uint32_t *value);
+                             unsigned width, uint64_t *value);
 bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
                               unsigned width, uint64_t value, bool *stored);
 

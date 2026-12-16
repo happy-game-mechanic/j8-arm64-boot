@@ -265,6 +265,21 @@ static void test_cpu_bus_faults_enter_abort(void) {
 }
 
 
+static void test_unaligned_ram_bus_access(void) {
+    uint8_t memory[16] = {0};
+    ddvm_memory_bus bus;
+    uint32_t value = 0;
+    assert(ddvm_bus_init(&bus));
+    assert(ddvm_bus_map_ram(&bus, 0x1000u, memory, sizeof(memory),
+                            DDVM_MEM_READ | DDVM_MEM_WRITE));
+    assert(ddvm_bus_write_unaligned_ram(&bus, 0x1001u, 4u, 0x78563412u));
+    assert(memory[1] == 0x12u && memory[2] == 0x34u &&
+           memory[3] == 0x56u && memory[4] == 0x78u);
+    assert(ddvm_bus_read_unaligned_ram(&bus, 0x1001u, 4u, &value));
+    assert(value == 0x78563412u);
+    assert(!ddvm_bus_read_unaligned_ram(&bus, 0x100fu, 4u, &value));
+}
+
 static void test_sctlr_alignment_faults(void) {
     uint8_t ram[128] = {0};
     ddvm_arm32 cpu;
@@ -1538,6 +1553,7 @@ int main(void) {
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
     test_sctlr_alignment_faults();
+    test_unaligned_ram_bus_access();
     test_sctlr_m_enables_mmu_for_block_transfers();
     test_mmu_ttbr_selection_and_n_alignment();
     test_mmu_ap_permission_matrix();

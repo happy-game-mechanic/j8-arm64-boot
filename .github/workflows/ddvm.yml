@@ -5,6 +5,9 @@ on:
       - "**"
     paths:
       - "ddvm/**"
+      - "src/device/**"
+      - "src/main32_raw.c"
+      - "linker32-raw.ld"
       - ".github/workflows/ddvm.yml"
   workflow_dispatch:
 jobs:

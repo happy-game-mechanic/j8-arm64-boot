@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "device/display/display_driver.h"
 
 #define UART0_BASE 0x09000000U
 #define UARTDR (*(volatile uint32_t *)(UART0_BASE + 0x00U))
@@ -33,6 +34,9 @@ void kernel_main(uint32_t machine_type, uintptr_t dtb_address)
 {
     (void)machine_type;
     (void)dtb_address;
+
+    /* Initialize the shared virtual display once, in the primary BIN. */
+    (void)ddvm_builtin_display_initialize();
 
     uart_puts("DroidDiag ARM32 raw payload\n");
     uart_puts("BIN: Hello World!\n");

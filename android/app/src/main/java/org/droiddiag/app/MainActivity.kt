@@ -439,6 +439,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(navigation)
         setContentView(root)
+        setVmUiLocked(false)
         showPage(0)
     }
 

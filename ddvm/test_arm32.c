@@ -1154,6 +1154,100 @@ static void test_mmu_helper_updates_cp15_fault_registers(void) {
     assert(cpu.mmu_dfsr == 0x123u && cpu.mmu_dfar == 0x456u);
 }
 
+
+static void test_vb1_reset_and_exception_profile(void) {
+    uint8_t memory[512] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+
+    /* VB1 reset is separate from the legacy payload reset. */
+    cpu.mmu_enabled = true;
+    cpu.mmu_sctlr = DDVM_ARM32_SCTLR_M | DDVM_ARM32_SCTLR_A;
+    cpu.mmu_ttbr0 = 0x12345000u;
+    cpu.mmu_ttbr1 = 0x23456000u;
+    cpu.mmu_ttbcr = 3u;
+    cpu.mmu_dacr = 0xffffffffu;
+    ddvm_arm32_reset_vb1(&cpu);
+    assert(cpu.r[15] == 0u);
+    assert(cpu.cpsr == (DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F));
+    assert((cpu.cpsr & DDVM_ARM32_T) == 0u);
+    assert(!cpu.mmu_enabled && cpu.mmu_sctlr == 0u);
+    assert(cpu.mmu_ttbr0 == 0u && cpu.mmu_ttbr1 == 0u);
+    assert(cpu.mmu_ttbcr == 0u && cpu.mmu_dacr == 0u);
+    assert(!cpu.irq_pending && !cpu.fiq_pending);
+    assert(cpu.exception_vector_base == 0u);
+
+    /* Vector base is 32-byte aligned and leaves room for all A32 vectors. */
+    assert(ddvm_arm32_set_vector_base(&cpu, 0x100u));
+    assert(!ddvm_arm32_set_vector_base(&cpu, 0x104u));
+    assert(!ddvm_arm32_set_vector_base(&cpu, UINT32_MAX - 0x1bu));
+    assert(cpu.exception_vector_base == 0x100u);
+
+    /* Undefined exception uses VB1 vector base + architectural offset. */
+    cpu.r[15] = 0x200u;
+    assert(ddvm_arm32_raise_undefined(&cpu, 0x200u));
+    assert(cpu.r[15] == 0x104u);
+    assert(cpu.r[14] == 0x204u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    assert(cpu.spsr[5] == (DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F));
+    assert((cpu.cpsr & DDVM_ARM32_I) != 0u);
+    assert((cpu.cpsr & DDVM_ARM32_T) == 0u);
+    assert(ddvm_arm32_exception_return(&cpu, 0x300u));
+    assert(cpu.r[15] == 0x300u);
+    assert(cpu.cpsr == (DDVM_ARM32_MODE_SVC | DDVM_ARM32_I | DDVM_ARM32_F));
+
+    /* VB1 reset masks both asynchronous interrupt classes. */
+    ddvm_arm32_reset_vb1(&cpu);
+    cpu.r[15] = 0x40u;
+    assert(!ddvm_arm32_raise_irq(&cpu));
+    assert(!ddvm_arm32_raise_fiq(&cpu));
+
+    /* IRQ enters IRQ mode, sets I, and uses vector base + 0x18. */
+    assert(ddvm_arm32_set_vector_base(&cpu, 0x100u));
+    cpu.cpsr &= ~DDVM_ARM32_I;
+    assert(ddvm_arm32_raise_irq(&cpu));
+    assert(cpu.r[15] == 0x118u && cpu.r[14] == 0x44u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
+    assert((cpu.cpsr & DDVM_ARM32_I) != 0u);
+    assert((cpu.cpsr & DDVM_ARM32_F) != 0u);
+
+    /* FIQ has its own bank/vector and masks both IRQ and FIQ on entry. */
+    ddvm_arm32_reset_vb1(&cpu);
+    assert(ddvm_arm32_set_vector_base(&cpu, 0x100u));
+    cpu.r[15] = 0x80u;
+    cpu.cpsr &= ~(DDVM_ARM32_I | DDVM_ARM32_F);
+    assert(ddvm_arm32_raise_fiq(&cpu));
+    assert(cpu.r[15] == 0x11cu && cpu.r[14] == 0x84u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_FIQ);
+    assert((cpu.cpsr & (DDVM_ARM32_I | DDVM_ARM32_F)) ==
+           (DDVM_ARM32_I | DDVM_ARM32_F));
+    assert(ddvm_arm32_exception_return(&cpu, 0x90u));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_SVC);
+    assert((cpu.cpsr & (DDVM_ARM32_I | DDVM_ARM32_F)) == 0u);
+
+    /* FIQ is prioritized over IRQ when both lines are pending and unmasked. */
+    ddvm_arm32_reset_vb1(&cpu);
+    assert(ddvm_arm32_set_vector_base(&cpu, 0x100u));
+    put32(memory, 0u, 0xe1a00000u); /* NOP: MOV r0,r0 */
+    cpu.cpsr &= ~(DDVM_ARM32_I | DDVM_ARM32_F);
+    ddvm_arm32_set_irq_line(&cpu, true);
+    ddvm_arm32_set_fiq_line(&cpu, true);
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x11cu);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_FIQ);
+
+    /* Exception return must not restore the unsupported Thumb state. */
+    ddvm_arm32_reset_vb1(&cpu);
+    cpu.spsr[3] = DDVM_ARM32_MODE_SVC | DDVM_ARM32_T;
+    assert(!ddvm_arm32_exception_return(&cpu, 0x100u));
+
+    /* Existing legacy reset semantics remain unchanged. */
+    ddvm_arm32_reset(&cpu, 0x24u);
+    assert(cpu.r[15] == 0x24u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert(!cpu.fiq_pending && cpu.exception_vector_base == 0u);
+}
+
 int main(void) {
     uint8_t memory[4096];
     memset(memory, 0, sizeof(memory));
@@ -1227,6 +1321,7 @@ int main(void) {
     test_block_addressing();
     test_rejects_wrapped_block_range();
     test_exception_vectors_and_irq_masking();
+    test_vb1_reset_and_exception_profile();
     test_memory_bus_regions_and_faults();
     test_cpu_bus_faults_enter_abort();
     test_sctlr_alignment_faults();

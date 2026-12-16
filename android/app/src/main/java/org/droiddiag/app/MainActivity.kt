@@ -167,6 +167,17 @@ class MainActivity : Activity() {
         }
         root.addView(statusLabel)
 
+        root.addView(Button(this).apply {
+            text = "Read-only Device Audit"
+            setOnClickListener {
+                startActivity(Intent(
+                    this@MainActivity,
+                    org.droiddiag.app.audit.DeviceAuditActivity::class.java
+                ))
+            }
+        })
+
+
         pageFlipper = object : ViewFlipper(this@MainActivity) {
             private var downX = 0f
             private var downY = 0f

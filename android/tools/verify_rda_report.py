@@ -39,7 +39,7 @@ def validate(report):
         boot = boot[1].split("RDA.4 ·", 1)[0]
         for label, allowed in BOOT_FIELDS.items():
             match = re.search(
-                rf"^{re.escape(label)}:\\s*(.+?)\\s*$",
+                rf"^{re.escape(label)}:\s*(.+?)\s*$",
                 boot, re.MULTILINE
             )
             if not match:
@@ -57,12 +57,12 @@ def validate(report):
     partition = report.split("RDA.4 · READ-ONLY PARTITION METADATA INVENTORY", 1)
     if len(partition) == 2:
         partition = partition[1].split("RDA.9 ·", 1)[0]
-        count = re.search(r"^Entries:\\s*(\\d+)\\s*$", partition, re.MULTILINE)
+        count = re.search(r"^Entries:\s*(\d+)\s*$", partition, re.MULTILINE)
         if not count:
             errors.append("Missing numeric RDA.4 Entries count.")
         else:
             rows = re.findall(
-                r"^[A-Za-z0-9._-]+\\s+major:minor=\\d+:\\d+\\s+size=\\d+ KiB",
+                r"^[A-Za-z0-9._-]+\s+major:minor=\d+:\d+\s+size=\d+ KiB",
                 partition, re.MULTILINE
             )
             if len(rows) != int(count.group(1)):
@@ -75,9 +75,9 @@ def validate(report):
         volumes = volumes[1].split("RDA.5 ·", 1)[0]
         if "Android logical storage volumes, not a physical partition map" not in volumes:
             errors.append("RDA.9 must explicitly distinguish logical volumes from physical partitions.")
-        if not re.search(r"^Status:\\s*[A-Z_]+\\s*$", volumes, re.MULTILINE):
+        if not re.search(r"^Status:\s*[A-Z_]+\s*$", volumes, re.MULTILINE):
             errors.append("Missing RDA.9 status.")
-        if not re.search(r"^Entries:\\s*\\d+\\s*$", volumes, re.MULTILINE):
+        if not re.search(r"^Entries:\s*\d+\s*$", volumes, re.MULTILINE):
             errors.append("Missing numeric RDA.9 Entries count.")
 
     safety = report.split("SAFETY", 1)

@@ -63,6 +63,11 @@ bool ddvm_bus_read(ddvm_memory_bus *bus, uint32_t address, unsigned width,
                    ddvm_access access, uint32_t *value);
 bool ddvm_bus_write(ddvm_memory_bus *bus, uint32_t address, unsigned width,
                     uint32_t value);
+/* Unaligned little-endian accesses are restricted to one contiguous RAM region. */
+bool ddvm_bus_read_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
+                                 unsigned width, uint32_t *value);
+bool ddvm_bus_write_unaligned_ram(ddvm_memory_bus *bus, uint32_t address,
+                                  unsigned width, uint32_t value);
 
 typedef struct {
     uint32_t r[16];
@@ -103,6 +108,7 @@ typedef struct {
 
 #define DDVM_ARM32_SCTLR_M UINT32_C(0x00000001)
 #define DDVM_ARM32_SCTLR_A UINT32_C(0x00000002)
+#define DDVM_ARM32_SCTLR_U UINT32_C(0x00400000)
 
 bool ddvm_arm32_init(ddvm_arm32 *cpu, void *memory, size_t memory_size);
 bool ddvm_arm32_step(ddvm_arm32 *cpu);

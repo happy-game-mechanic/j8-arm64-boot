@@ -14,9 +14,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * RDA.2–RDA.4: reads public Android identity fields, selected boot properties,
- * and partition metadata only. No partition contents, USB, privileged,
- * hidden-API, or device-identifier access.
+ * RDA.2–RDA.5: reads public Android identity fields, selected boot properties,
+ * partition metadata, kernel release, and selected device-tree descriptors.
+ * No partition contents, USB, privileged, hidden-API, or device identifiers.
  */
 class DeviceAuditActivity : Activity() {
     private lateinit var reportView: TextView
@@ -37,13 +37,13 @@ class DeviceAuditActivity : Activity() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "RDA.2–RDA.4 · Identity, boot security, and partition metadata"
+            text = "RDA.2–RDA.5 · Identity, boot security, partitions, and kernel"
             textSize = 13f
             setTextColor(0xff64748b.toInt())
             setPadding(0, 4, 0, 12)
         })
         root.addView(TextView(this).apply {
-            text = "This screen performs read-only device identification, boot-security inspection, and partition metadata inventory. It does not access personal identifiers, partition contents, USB devices, or firmware contents. No device settings are changed."
+            text = "This screen performs read-only device identification, boot-security inspection, partition metadata inventory, and limited kernel/device-tree inspection. It does not access personal identifiers, partition contents, USB devices, or firmware contents. No device settings are changed."
             textSize = 14f
             setTextColor(0xff334155.toInt())
             setPadding(12, 12, 12, 12)
@@ -92,6 +92,7 @@ class DeviceAuditActivity : Activity() {
             val identityFields = DeviceIdentityInspector.collect()
             val securityFields = BootSecurityInspector.collect(this)
             val partitionInventory = PartitionInventoryInspector.collect()
+            val kernelDeviceTree = KernelDeviceTreeInspector.collect()
             val report = buildString {
                 appendLine("READ-ONLY DEVICE AUDIT")
                 appendLine("Collected: $timestamp")
@@ -118,15 +119,23 @@ class DeviceAuditActivity : Activity() {
                 }
                 partitionInventory.note?.let { appendLine("Note: $it") }
                 appendLine()
+                appendLine("RDA.5 · READ-ONLY KERNEL AND DEVICE-TREE INSPECTION")
+                kernelDeviceTree.forEach { field ->
+                    appendLine("${field.label}: ${field.value}")
+                    appendLine("  Status: ${field.status}")
+                    appendLine("  Source: ${field.source}")
+                }
+                appendLine()
                 appendLine("SAFETY")
                 appendLine("- Read-only inspection; no settings changed")
                 appendLine("- No serial number, IMEI, Android ID, or account data")
                 appendLine("- No root access, hidden APIs, or security bypass")
                 appendLine("- No partition contents or raw block-device data read; only /proc/partitions metadata is inspected")
+                appendLine("- Kernel/device-tree reads are limited to release, model, compatible, and name descriptors")
                 appendLine("- OEM unlocking permission, bootloader lock, and Verified Boot are separate")
                 appendLine("- Missing or inaccessible properties are UNKNOWN, not inferred")
                 appendLine()
-                appendLine("RDA.5 onward (kernel/device-tree inspection, report export, and compatibility tests) are not included in this result.")
+                appendLine("RDA.6 onward (Download-folder report export and compatibility tests) are not included in this result.")
             }
             runOnUiThread {
                 if (!isFinishing && requestId == auditRequestId) reportView.text = report
@@ -413,6 +422,139 @@ internal object PartitionInventoryInspector {
             PartitionInventoryResult(
                 emptyList(), "READ_ERROR", SOURCE,
                 "An unexpected error prevented metadata inspection."
+            )
+        }
+    }
+}
+
+
+private data class KernelDeviceTreeField(
+    val label: String,
+    val value: String,
+    val status: String,
+    val source: String
+)
+
+/**
+ * RDA.5: limited read-only kernel and device-tree descriptor inspection.
+ *
+ * Only kernel release and the device-tree model/compatible/name properties
+ * are read. Values are size-bounded and sanitized. Serial-number, chosen,
+ * bootargs, memory, firmware, and partition-content nodes are never queried.
+ */
+internal object KernelDeviceTreeInspector {
+    private const val MAX_DESCRIPTOR_BYTES = 4096
+    private const val KERNEL_RELEASE_PATH = "/proc/sys/kernel/osrelease"
+    private val deviceTreeRoots = listOf(
+        "/proc/device-tree",
+        "/sys/firmware/devicetree/base"
+    )
+    private val allowedDescriptors = listOf(
+        "model" to "Device-tree model",
+        "compatible" to "Device-tree compatible",
+        "name" to "Device-tree root name"
+    )
+
+    fun collect(): List<KernelDeviceTreeField> {
+        val results = mutableListOf<KernelDeviceTreeField>()
+        results.add(readDescriptor(
+            "Kernel release",
+            KERNEL_RELEASE_PATH,
+            "System kernel release metadata"
+        ))
+        allowedDescriptors.forEach { (node, label) ->
+            results.add(readDeviceTreeDescriptor(node, label))
+        }
+        return results
+    }
+
+    private fun readDeviceTreeDescriptor(
+        node: String,
+        label: String
+    ): KernelDeviceTreeField {
+        var lastStatus = "NOT_SUPPORTED"
+        var lastSource = deviceTreeRoots.first() + "/" + node
+        for (root in deviceTreeRoots) {
+            val path = "$root/$node"
+            val field = readDescriptor(label, path, "Device-tree descriptor")
+            if (field.status == "READ_SUCCESS") return field
+            if (field.status == "PERMISSION_DENIED" ||
+                field.status == "READ_ERROR" ||
+                field.status == "READ_TOO_LARGE"
+            ) {
+                lastStatus = field.status
+                lastSource = path
+            }
+        }
+        return KernelDeviceTreeField(
+            label, "Unavailable", lastStatus, lastSource
+        )
+    }
+
+    private fun readDescriptor(
+        label: String,
+        path: String,
+        sourceDescription: String
+    ): KernelDeviceTreeField {
+        return try {
+            val file = java.io.File(path)
+            if (!file.exists() || !file.isFile) {
+                return KernelDeviceTreeField(
+                    label, "Unavailable", "NOT_SUPPORTED", path
+                )
+            }
+            val bytes = java.io.FileInputStream(file).use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(512)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_DESCRIPTOR_BYTES) {
+                        return KernelDeviceTreeField(
+                            label, "Unavailable", "READ_TOO_LARGE", path
+                        )
+                    }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            val decoded = String(bytes, Charsets.UTF_8)
+                .replace('\u0000', ',')
+                .replace(Regex("[\\r\\n\\t]+"), " ")
+                .replace(Regex("\\s*,\\s*"), ", ")
+                .replace(Regex("\\s+"), " ")
+                .trim(' ', ',')
+            val safeValue = decoded
+                .filter { it >= ' ' && it != '\u007f' }
+                .take(1024)
+                .trim()
+            if (safeValue.isEmpty()) {
+                KernelDeviceTreeField(
+                    label, "Unavailable", "UNKNOWN", path
+                )
+            } else {
+                KernelDeviceTreeField(
+                    label, safeValue, "READ_SUCCESS",
+                    "$sourceDescription ($path)"
+                )
+            }
+        } catch (_: SecurityException) {
+            KernelDeviceTreeField(
+                label, "Unavailable", "PERMISSION_DENIED", path
+            )
+        } catch (_: java.io.FileNotFoundException) {
+            KernelDeviceTreeField(
+                label, "Unavailable", "NOT_SUPPORTED", path
+            )
+        } catch (_: java.io.IOException) {
+            KernelDeviceTreeField(
+                label, "Unavailable", "READ_ERROR", path
+            )
+        } catch (_: Exception) {
+            KernelDeviceTreeField(
+                label, "Unavailable", "READ_ERROR", path
             )
         }
     }

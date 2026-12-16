@@ -871,6 +871,20 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
             overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0;
             break; /* ADC */
         }
+        case 0x6: {
+            const uint32_t borrow_in =
+                (c->cpsr & DDVM_ARM32_C) != 0u ? 0u : 1u;
+            const uint64_t subtrahend = (uint64_t)op2 + borrow_in;
+            const int64_t signed_result = (int64_t)(int32_t)a -
+                                          (int64_t)(int32_t)op2 -
+                                          (int64_t)borrow_in;
+            result = a - op2 - borrow_in;
+            arithmetic = true;
+            carry = (uint64_t)a >= subtrahend;
+            overflow = signed_result < -INT64_C(2147483648) ||
+                       signed_result > INT64_C(2147483647);
+            break; /* SBC */
+        }
         case 0x8: result = a & op2; write_result = false; break; /* TST */
         case 0x9: result = a ^ op2; write_result = false; break; /* TEQ */
         case 0xa: result = a - op2; write_result = false; arithmetic = true;

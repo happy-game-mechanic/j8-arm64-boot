@@ -439,6 +439,12 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
+    ddvm_display_init(&machine->display);
+    if (machine->framebuffer && machine->framebuffer_size != 0u) {
+        memset(machine->framebuffer, 0, machine->framebuffer_size);
+        machine->display.framebuffer_address = machine->framebuffer_base;
+        machine->display.framebuffer_size = machine->framebuffer_size;
+    }
     ddvm_arm32_reset(&machine->cpu, machine->reset_entry);
     /* Establish an 8-byte-aligned AAPCS stack at the top of mapped RAM. */
     uint64_t stack_end = 0u;

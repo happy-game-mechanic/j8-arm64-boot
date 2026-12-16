@@ -517,6 +517,57 @@ static void test_cp15_system_control(void) {
 }
 
 
+
+static uint32_t cp15_instruction(bool read, unsigned crn, unsigned rt,
+                                 unsigned crm, unsigned opc2) {
+    return UINT32_C(0xee000010) | (read ? (1u << 20) : 0u) |
+           ((uint32_t)crn << 16) | ((uint32_t)rt << 12) |
+           (15u << 8) | ((uint32_t)opc2 << 5) | (uint32_t)crm;
+}
+
+static void test_vb1_cp15_profile(void) {
+    uint8_t mem[256] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, mem, sizeof(mem)));
+    ddvm_arm32_reset_vb1(&cpu);
+
+    /* VBAR write masks RES0 low bits; read returns the effective base. */
+    const uint32_t program[] = {
+        cp15_instruction(false, 12u, 0u, 0u, 0u),
+        cp15_instruction(true, 12u, 1u, 0u, 0u),
+        /* I-cache, branch predictor, unified TLB maintenance. */
+        cp15_instruction(false, 7u, 0u, 5u, 0u),
+        cp15_instruction(false, 7u, 0u, 5u, 6u),
+        cp15_instruction(false, 8u, 0u, 7u, 0u),
+        /* CP15 DSB, ISB and DMB aliases; memory is synchronous. */
+        cp15_instruction(false, 7u, 0u, 10u, 4u),
+        cp15_instruction(false, 7u, 0u, 5u, 4u),
+        cp15_instruction(false, 7u, 0u, 10u, 5u)
+    };
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+        put32(mem, i * 4u, program[i]);
+    cpu.r[0] = 0x223u;
+    for (unsigned i = 0; i < sizeof(program) / sizeof(program[0]); ++i)
+        assert(ddvm_arm32_step(&cpu));
+    assert(cpu.exception_vector_base == 0x220u);
+    assert(cpu.r[1] == 0x220u);
+    assert(cpu.r[15] == sizeof(program));
+
+    /* Exceptions use the CP15-programmed VBAR. */
+    cpu.cpsr &= ~DDVM_ARM32_I;
+    cpu.r[15] = 0x80u;
+    assert(ddvm_arm32_raise_irq(&cpu));
+    assert(cpu.r[15] == 0x238u);
+
+    /* No cache/TLB state exists: accepted maintenance calls are safe NOPs.
+       Unadvertised CPU identity registers remain unsupported and trap. */
+    ddvm_arm32_reset_vb1(&cpu);
+    put32(mem, 0u, cp15_instruction(true, 0u, 1u, 0u, 0u)); /* MIDR */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 4u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+}
+
 static void test_cp15_fault_register_integration(void) {
     uint8_t mem[128]={0}; ddvm_arm32 cpu;
     assert(ddvm_arm32_init(&cpu,mem,sizeof(mem)));
@@ -1311,6 +1362,7 @@ int main(void) {
     test_pc_relative_literal_load();
     test_mode_banking_and_mrs_msr();
     test_cp15_system_control();
+    test_vb1_cp15_profile();
     test_cp15_fault_register_integration();
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();

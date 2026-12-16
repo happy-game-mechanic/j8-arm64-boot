@@ -1764,7 +1764,7 @@ static void test_vb1_canonical_board_profile(void) {
     assert(ram_found && gicd_found && gicc_found && pl011_found);
     uint32_t value = 0u;
     assert(!ddvm_bus_read(&machine.cpu.bus, UINT32_C(0x0a000000),
-                          &value, 4u));
+                          4u, DDVM_ACCESS_READ, &value));
 
     ddvm_machine_config invalid = config;
     invalid.ram_base = UINT32_C(0x08000000);

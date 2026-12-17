@@ -890,3 +890,19 @@ Core integration coverage boots a synthetic MBR/ext2 medium containing both
 images, executes BIN, enters the kernel, issues the return SVC, and verifies
 that BIN resumes at the next instruction. This validates the virtual
 firmware/kernel transition, not physical USB enumeration or real-device boot.
+
+
+## C4.0.17 — Reproducible firmware guest-kernel ELF build
+
+The firmware guest shell is built as a separate `firmware-kernel.elf` target
+using the existing `guest/start.c`, `guest/runtime.h`, and
+`guest/exec_linker.ld`. Its executable entry is linked into the dedicated
+ELF execution region at `0x81000000`; the ordinary `guest.elf` remains
+linked at `0x1000` and is unchanged. The new Core integration test places
+the generated kernel ELF at the root `/kernel.elf` path alongside
+`/DroidDiag.bin` on a synthetic MBR/ext2 disk, boots the BIN through the VB1
+firmware path, enters the real guest shell, exercises its version and return
+commands, and checks that BIN execution resumes after the handoff. The
+`guest-test` target builds and runs this test. This validates a reproducible
+virtual firmware/kernel build and handoff; it does not write USB media, build
+the Android APK, or validate physical hardware boot.

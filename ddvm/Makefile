@@ -57,7 +57,7 @@ real-ext2-test: test_ext2_image
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
 firmware-kernel.elf: guest/start.c guest/runtime.h guest/exec_linker.ld
-	$(ARM_CC) $(ARM_CFLAGS) -Os -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/start.c -o $@
+	$(ARM_CC) $(ARM_CFLAGS) -Os -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/start.c -lgcc -o $@
 firmware-kernel: firmware-kernel.elf
 	arm-linux-gnueabihf-readelf -h -l firmware-kernel.elf
 example.exec.elf: guest/example_exec.c guest/runtime.h guest/exec_linker.ld

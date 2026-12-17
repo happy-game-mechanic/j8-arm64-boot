@@ -1768,6 +1768,92 @@ static void test_adc_sbc_rsc_instructions(void) {
     assert((cpu.cpsr & DDVM_ARM32_N) != 0u);
 }
 
+static void test_put16(uint8_t *p, uint16_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+}
+static void test_put32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+static void make_firmware_boot_ext2(uint8_t *fs) {
+    memset(fs, 0, 64u * 1024u);
+    uint8_t *sb = fs + 1024u, *gd = fs + 2048u;
+    test_put32(sb, 16u); test_put32(sb + 4u, 64u);
+    test_put32(sb + 12u, 57u); test_put32(sb + 16u, 6u);
+    test_put32(sb + 20u, 1u); test_put32(sb + 32u, 63u);
+    test_put32(sb + 36u, 63u); test_put32(sb + 40u, 16u);
+    test_put16(sb + 56u, DDVM_EXT2_SUPER_MAGIC);
+    test_put16(sb + 58u, 1u); test_put16(sb + 60u, 1u);
+    test_put32(sb + 76u, 1u); test_put32(sb + 84u, 11u);
+    test_put16(sb + 88u, 128u); test_put32(sb + 96u, 2u);
+    test_put32(gd, 3u); test_put32(gd + 4u, 4u);
+    test_put32(gd + 8u, 5u); test_put16(gd + 12u, 57u);
+    test_put16(gd + 14u, 6u); test_put16(gd + 16u, 1u);
+    for (uint32_t block = 1u; block <= 6u; ++block) {
+        uint32_t bit = block - 1u;
+        fs[3u * 1024u + bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+    }
+    for (uint32_t bit = 63u; bit < 8192u; ++bit)
+        fs[3u * 1024u + bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+    for (uint32_t bit = 0u; bit < 10u; ++bit)
+        fs[4u * 1024u + bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+    for (uint32_t bit = 16u; bit < 8192u; ++bit)
+        fs[4u * 1024u + bit / 8u] |= (uint8_t)(1u << (bit % 8u));
+    uint8_t *root = fs + 5u * 1024u + 128u;
+    test_put16(root, 0x41edu); test_put32(root + 4u, 1024u);
+    test_put16(root + 26u, 2u); test_put32(root + 28u, 2u);
+    test_put32(root + 40u, 6u);
+    uint8_t *dir = fs + 6u * 1024u;
+    test_put32(dir, 2u); test_put16(dir + 4u, 12u);
+    dir[6] = 1u; dir[7] = 2u; dir[8] = '.';
+    test_put32(dir + 12u, 2u); test_put16(dir + 16u, 1012u);
+    dir[18] = 2u; dir[19] = 2u; dir[20] = '.'; dir[21] = '.';
+}
+static void test_firmware_boot_image_handoff(void) {
+    enum { DISK_SECTORS = 256u, PARTITION_START = 16u,
+           PARTITION_SECTORS = 128u, FS_BYTES = 64u * 1024u };
+    uint8_t *disk = (uint8_t *)calloc(DISK_SECTORS, 512u);
+    uint8_t *ram = (uint8_t *)calloc(1u, DDVM_MACHINE_VB1_RAM_SIZE);
+    uint8_t fs[FS_BYTES];
+    static const uint8_t firmware_code[4] = {0x42u, 0x40u, 0xa0u, 0xe3u};
+    assert(disk && ram);
+    make_firmware_boot_ext2(fs);
+    ddvm_block_device device;
+    assert(ddvm_block_device_init(&device, fs, sizeof(fs)));
+    ddvm_ext2_fs ext2;
+    assert(ddvm_ext2_mount(&ext2, &device));
+    assert(ddvm_ext2_create_file(&ext2, "/", "DroidDiag.bin", 0755u,
+                                 firmware_code, sizeof(firmware_code), NULL));
+    memcpy(disk + (size_t)PARTITION_START * 512u, fs, sizeof(fs));
+    disk[510] = 0x55u; disk[511] = 0xaau;
+    disk[450] = 0x83u;
+    test_put32(disk + 454u, PARTITION_START);
+    test_put32(disk + 458u, PARTITION_SECTORS);
+
+    ddvm_machine_config config;
+    assert(ddvm_machine_config_init_vb1(&config, ram,
+        DDVM_MACHINE_VB1_RAM_SIZE));
+    config.block_storage = disk;
+    config.block_storage_size = DISK_SECTORS * 512u;
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RESET_ENTRY));
+    assert(ddvm_machine_step(&machine)); /* POST, discovery, full BIN load, ROM branch */
+    assert(machine.firmware.boot_device_status == DDVM_FIRMWARE_BOOT_DEVICE_READY);
+    assert(machine.firmware.boot_image_loaded);
+    assert(machine.image_load_address == DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS);
+    assert(machine.image_size == sizeof(firmware_code));
+    assert(ram[0] == firmware_code[0] && ram[3] == firmware_code[3]);
+    assert(ddvm_machine_step(&machine)); /* ROM establishes SP */
+    assert(ddvm_machine_step(&machine)); /* ROM loads firmware entry */
+    assert(ddvm_machine_step(&machine)); /* ROM branches to BIN entry */
+    assert(machine.firmware.status == DDVM_FIRMWARE_HANDED_OFF);
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS);
+    assert(ddvm_machine_step(&machine)); /* execute the loaded firmware instruction */
+    assert(machine.cpu.r[4] == 0x42u);
+    free(ram);
+    free(disk);
+}
+
 static void test_firmware_boot_device_discovery(void) {
     uint8_t *ram = (uint8_t *)malloc(DDVM_MACHINE_VB1_RAM_SIZE);
     assert(ram != NULL);
@@ -2085,6 +2171,7 @@ int main(void) {
     test_machine_integration();
     test_vb1_canonical_board_profile();
     test_firmware_boot_device_discovery();
+    test_firmware_boot_image_handoff();
     test_machine_realtime_generic_timer_clock();
     test_machine_guest_runtime_abi();
     test_machine_elf32_loader();

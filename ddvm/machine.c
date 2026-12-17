@@ -467,6 +467,7 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_ramfs_init(&machine->ramfs);
     machine->caller_context_depth = 0u;
     machine->exec_program_active = false;
+    machine->firmware.boot_image_loaded = false;
     memset(machine->caller_context_exec, 0, sizeof(machine->caller_context_exec));
 
     ddvm_irqc_init(&machine->irqc);
@@ -1223,6 +1224,77 @@ bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *machine) {
     firmware_post_uart_text(machine,
         "DDVM BIOS: USB BOOT DEVICE READY\r\n");
     return true;
+}
+
+bool ddvm_machine_firmware_load_boot_image(ddvm_machine *machine) {
+    ddvm_block_device partition = {0};
+    ddvm_ext2_fs filesystem = {0};
+    ddvm_ext2_inode inode;
+    uint32_t inode_number = 0u;
+    uint8_t *staging = NULL;
+    size_t bytes_read = 0u;
+    ddvm_memory_region *ram_region = NULL;
+    bool loaded = false;
+
+    if (!machine || !machine->initialized || !machine->vb1_firmware_enabled ||
+        machine->firmware.boot_device_status != DDVM_FIRMWARE_BOOT_DEVICE_READY ||
+        machine->firmware.boot_target != DDVM_FIRMWARE_BOOT_TARGET_USB ||
+        machine->firmware.boot_image_loaded ||
+        machine->firmware.boot_partition_sector_count == 0u ||
+        (machine->firmware.status != DDVM_FIRMWARE_RESET &&
+         machine->firmware.status != DDVM_FIRMWARE_EXECUTING))
+        return false;
+
+    /* Recreate the exact partition selected by the read-only discovery pass. */
+    if (!ddvm_block_device_init_view(&partition, &machine->block_device,
+            machine->firmware.boot_partition_first_sector,
+            machine->firmware.boot_partition_sector_count) ||
+        !ddvm_ext2_mount(&filesystem, &partition) ||
+        !ddvm_ext2_lookup(&filesystem, "/DroidDiag.bin", &inode_number) ||
+        !ddvm_ext2_read_inode(&filesystem, inode_number, &inode) ||
+        (inode.mode & DDVM_EXT2_MODE_TYPE) != DDVM_EXT2_MODE_REG ||
+        inode.size < 4u ||
+        inode.size > DDVM_MACHINE_VB1_BOOT_IMAGE_MAX_SIZE)
+        return false;
+
+    /* Stage and verify the complete file before touching guest RAM. */
+    staging = (uint8_t *)malloc(inode.size);
+    if (!staging)
+        return false;
+    if (!ddvm_ext2_read_file(&filesystem, &inode, 0u, staging,
+                             inode.size, &bytes_read) ||
+        bytes_read != inode.size)
+        goto done;
+
+    for (size_t i = 0u; i < machine->cpu.bus.region_count; ++i) {
+        ddvm_memory_region *region = &machine->cpu.bus.regions[i];
+        const uint64_t image_end =
+            (uint64_t)DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS + inode.size;
+        if (region->ram &&
+            region->base == DDVM_MACHINE_VB1_RAM_BASE &&
+            region->size == DDVM_MACHINE_VB1_RAM_SIZE &&
+            DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS >= region->base &&
+            image_end <= (uint64_t)region->base + region->size &&
+            (region->permissions & (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) ==
+                (DDVM_MEM_WRITE | DDVM_MEM_EXEC)) {
+            ram_region = region;
+            break;
+        }
+    }
+    if (!ram_region)
+        goto done;
+
+    memcpy(ram_region->ram +
+               (DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS - ram_region->base),
+           staging, inode.size);
+    machine->image_load_address = DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS;
+    machine->image_size = inode.size;
+    machine->firmware.boot_image_loaded = true;
+    loaded = true;
+
+done:
+    free(staging);
+    return loaded;
 }
 
 bool ddvm_machine_firmware_run_post(ddvm_machine *machine) {

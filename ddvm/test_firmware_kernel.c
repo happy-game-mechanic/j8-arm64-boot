@@ -54,15 +54,6 @@ static uint32_t raw32(const uint8_t *p) {
     return (uint32_t)p[0]|((uint32_t)p[1]<<8)|
            ((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
 }
-static bool diagnostic_block_allocated(const ddvm_ext2_fs *fs,uint32_t number) {
-    ddvm_ext2_group group; uint8_t bitmap[4096];
-    if(number<fs->first_data_block||number>=fs->block_count)return false;
-    uint32_t group_index=(number-fs->first_data_block)/fs->blocks_per_group;
-    if(!ddvm_ext2_read_group(fs,group_index,&group)||
-       !ddvm_ext2_read_block(fs,group.block_bitmap,bitmap,sizeof(bitmap)))return false;
-    uint32_t bit=number-(fs->first_data_block+group_index*fs->blocks_per_group);
-    return (bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
-}
 static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *name) {
     ddvm_ext2_group group;
     ddvm_ext2_inode inode;

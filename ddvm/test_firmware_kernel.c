@@ -77,10 +77,34 @@ int main(int argc,char **argv) {
     assert(ddvm_ext2_create_file(&ext2,"/","DroidDiag.bin",0755u,bin,sizeof(bin),NULL));
     assert(ddvm_ext2_create_file(&ext2,"/","kernel.elf",0644u,kernel,kernel_size,NULL));
     {
-        uint32_t source_bin_inode=0u,source_kernel_inode=0u;
-        if(!ddvm_ext2_lookup(&ext2,"/DroidDiag.bin",&source_bin_inode) ||
-           !ddvm_ext2_lookup(&ext2,"/kernel.elf",&source_kernel_inode)) {
-            fputs("Firmware test fixture: files not visible before disk copy\\n",stderr);
+        uint32_t source_bin_inode=0u,source_kernel_inode=0u,root_inode=0u;
+        bool bin_found=ddvm_ext2_lookup(&ext2,"/DroidDiag.bin",&source_bin_inode);
+        bool kernel_found=ddvm_ext2_lookup(&ext2,"/kernel.elf",&source_kernel_inode);
+        if(!bin_found || !kernel_found) {
+            ddvm_ext2_inode root_info;
+            uint8_t directory[4096];
+            if(ddvm_ext2_lookup(&ext2,"/",&root_inode) &&
+               ddvm_ext2_read_inode(&ext2,root_inode,&root_info) &&
+               ddvm_ext2_read_block(&ext2,root_info.block[0],directory,sizeof(directory))) {
+                fprintf(stderr,"Firmware fixture root: inode=%u size=%u links=%u block0=%u block1=%u\\n",
+                        root_inode,root_info.size,root_info.links_count,
+                        root_info.block[0],root_info.block[1]);
+                for(uint32_t pos=0u;pos<ext2.block_size;) {
+                    uint32_t child=(uint32_t)directory[pos]|
+                        ((uint32_t)directory[pos+1u]<<8)|
+                        ((uint32_t)directory[pos+2u]<<16)|
+                        ((uint32_t)directory[pos+3u]<<24);
+                    uint16_t rec=(uint16_t)directory[pos+4u]|
+                        (uint16_t)((uint16_t)directory[pos+5u]<<8);
+                    uint8_t nl=directory[pos+6u];
+                    fprintf(stderr,"  dirent pos=%u inode=%u rec=%u name_len=%u name=%.*s\\n",
+                            pos,child,rec,nl,(int)nl,(const char *)&directory[pos+8u]);
+                    if(rec<8u || (rec&3u) || rec>ext2.block_size-pos) break;
+                    pos+=rec;
+                }
+            }
+            fprintf(stderr,"Firmware fixture lookup failure: BIN=%u inode=%u kernel=%u inode=%u\\n",
+                    bin_found?1u:0u,source_bin_inode,kernel_found?1u:0u,source_kernel_inode);
             return 2;
         }
         fprintf(stderr,"Firmware test fixture: source lookup BIN inode=%u kernel inode=%u\\n",

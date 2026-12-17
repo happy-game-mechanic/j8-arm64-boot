@@ -80,6 +80,63 @@ int main(int argc,char **argv) {
     disk[510]=0x55u;disk[511]=0xaau;disk[450]=0x83u;
     put32(disk+454u,PARTITION_START);put32(disk+458u,PARTITION_SECTORS);
 
+    /* Validate the exact on-disk boot path before involving the machine. */
+    ddvm_block_device disk_device;
+    uint32_t detected_start=0u,detected_sectors=0u;
+    assert(ddvm_block_device_init(&disk_device,disk,
+                                  (size_t)DISK_SECTORS*512u));
+    if(!ddvm_mbr_find_linux_partition_index(&disk_device,0u,
+                                             &detected_start,&detected_sectors)) {
+        fprintf(stderr,"Firmware test preflight: MBR Linux partition detection failed "
+                       "(signature=%02x%02x type=%02x start=%u sectors=%u)\\n",
+                disk[510],disk[511],disk[450],
+                (unsigned)(disk[454]|((uint32_t)disk[455]<<8)|
+                           ((uint32_t)disk[456]<<16)|((uint32_t)disk[457]<<24)),
+                (unsigned)(disk[458]|((uint32_t)disk[459]<<8)|
+                           ((uint32_t)disk[460]<<16)|((uint32_t)disk[461]<<24)));
+        return 2;
+    }
+    if(detected_start!=PARTITION_START || detected_sectors!=PARTITION_SECTORS) {
+        fprintf(stderr,"Firmware test preflight: unexpected partition bounds "
+                       "(start=%u sectors=%u)\\n",
+                detected_start,detected_sectors);
+        return 2;
+    }
+    ddvm_block_device boot_partition;
+    ddvm_ext2_fs boot_fs;
+    uint32_t bin_inode=0u,kernel_inode=0u;
+    ddvm_ext2_inode bin_info,kernel_info;
+    if(!ddvm_block_device_init_view(&boot_partition,&disk_device,
+                                     detected_start,detected_sectors)) {
+        fputs("Firmware test preflight: partition view initialization failed\\n",stderr);
+        return 2;
+    }
+    if(!ddvm_ext2_mount(&boot_fs,&boot_partition)) {
+        fputs("Firmware test preflight: ext2 mount failed\\n",stderr);
+        return 2;
+    }
+    if(!ddvm_ext2_lookup(&boot_fs,"/DroidDiag.bin",&bin_inode) ||
+       !ddvm_ext2_read_inode(&boot_fs,bin_inode,&bin_info) ||
+       (bin_info.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG ||
+       bin_info.size!=sizeof(bin)) {
+        fprintf(stderr,"Firmware test preflight: /DroidDiag.bin invalid "
+                       "(inode=%u mode=%06o size=%u expected=%zu)\\n",
+                bin_inode,(unsigned)bin_info.mode,bin_info.size,sizeof(bin));
+        return 2;
+    }
+    if(!ddvm_ext2_lookup(&boot_fs,"/kernel.elf",&kernel_inode) ||
+       !ddvm_ext2_read_inode(&boot_fs,kernel_inode,&kernel_info) ||
+       (kernel_info.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG ||
+       kernel_info.size!=kernel_size) {
+        fprintf(stderr,"Firmware test preflight: /kernel.elf invalid "
+                       "(inode=%u mode=%06o size=%u expected=%zu)\\n",
+                kernel_inode,(unsigned)kernel_info.mode,kernel_info.size,kernel_size);
+        return 2;
+    }
+    fprintf(stderr,"Firmware test preflight: MBR/ext2 valid; "
+                   "partition=%u+%u sectors BIN=%u bytes kernel=%u bytes\\n",
+            detected_start,detected_sectors,bin_info.size,kernel_info.size);
+
     guest_output captured={{0},0u};
     ddvm_machine_config config;
     assert(ddvm_machine_config_init_vb1(&config,ram,DDVM_MACHINE_VB1_RAM_SIZE));

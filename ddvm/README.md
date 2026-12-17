@@ -832,6 +832,21 @@ the image into guest RAM or change the ROM handoff sequence; those are later
 C4.0.15 stages.
 
 
+## C4.0.15C — ROM-to-firmware-stage handoff
+
+The VB1 BIOS boot path now invokes the C4.0.15B atomic loader immediately
+after a bootable MBR/GPT Linux partition has been discovered. A ready USB
+candidate must load the complete validated `/DroidDiag.bin` before the ROM
+bootstrap can hand off to guest RAM. A load failure is reported as a firmware
+failure and prevents the ROM-to-RAM handoff. The ROM continues to establish
+the initial stack before branching to the fixed BIN load address
+(`0x40000000`, entry offset zero). The Core regression test constructs a
+bootable MBR/ext2 image, verifies the image is loaded, follows the ROM
+instructions, and executes the first instruction from the loaded firmware
+stage. `/kernel.elf` remains a separate final-kernel image and is not loaded
+or executed by BIOS. This validates a synthetic virtual block-device boot
+path, not Android physical USB enumeration or physical-device boot.
+
 ## C4.0.15B — Atomic primary BIN loading
 
 The firmware can load the discovered `/DroidDiag.bin` from the selected MBR/GPT

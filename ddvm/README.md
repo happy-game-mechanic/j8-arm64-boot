@@ -830,3 +830,24 @@ existing ELF execution command.
 This milestone defines and validates the layout only. It does not yet read
 the image into guest RAM or change the ROM handoff sequence; those are later
 C4.0.15 stages.
+
+
+## C4.0.15B — Atomic primary BIN loading
+
+The firmware can load the discovered `/DroidDiag.bin` from the selected MBR/GPT
+Linux partition into VB1 RAM at `0x40000000`. It recreates the exact partition
+view recorded by read-only discovery, mounts ext2 read-only, validates the
+regular-file type and bounded image size, stages the complete file in host
+memory, and requires an exact full-length read before modifying guest RAM.
+The destination is checked against the canonical VB1 RAM mapping and the
+reserved top-of-RAM stack boundary. A read, allocation, media, or destination
+failure leaves guest RAM untouched. The source block device is never written.
+
+The loader records the loaded image address and size but deliberately does not
+change the ROM bootstrap, CPU handoff, or kernel execution path. `/DroidDiag.bin`
+is the firmware-stage image; `/kernel.elf` remains the separate final kernel
+and continues to use the existing ELF execution command. Core regression tests
+cover rejection when no bootable device or invalid media is selected and verify
+that those failures do not modify guest RAM. A successful end-to-end load from
+a constructed bootable MBR/GPT ext2 image remains to be added; physical USB
+enumeration and hardware boot are not validated by this milestone.

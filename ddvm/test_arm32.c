@@ -1783,6 +1783,9 @@ static void test_firmware_boot_device_discovery(void) {
     assert(ddvm_machine_firmware_discover_boot_device(&machine));
     assert(machine.firmware.boot_device_status ==
            DDVM_FIRMWARE_BOOT_DEVICE_NONE);
+    ram[0] = 0x5au;
+    assert(!ddvm_machine_firmware_load_boot_image(&machine));
+    assert(ram[0] == 0x5au);
     assert(machine.firmware.boot_target == DDVM_FIRMWARE_BOOT_TARGET_SETUP);
     assert(machine.firmware.boot_partition_scheme ==
            DDVM_FIRMWARE_BOOT_PARTITION_NONE);
@@ -1810,6 +1813,9 @@ static void test_firmware_boot_device_discovery(void) {
     assert(machine.firmware.boot_device_status ==
            DDVM_FIRMWARE_BOOT_DEVICE_INVALID);
     assert(machine.firmware.boot_target == DDVM_FIRMWARE_BOOT_TARGET_SETUP);
+    ram[0] = 0xa5u;
+    assert(!ddvm_machine_firmware_load_boot_image(&machine));
+    assert(ram[0] == 0xa5u);
     assert(machine.firmware.boot_partition_scheme ==
            DDVM_FIRMWARE_BOOT_PARTITION_NONE);
     assert(ddvm_machine_firmware_get_diagnostics(&machine, &diagnostics));

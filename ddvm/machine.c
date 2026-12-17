@@ -1157,13 +1157,13 @@ static const char *firmware_post_failure_name(ddvm_firmware_post_failure failure
 }
 
 static bool firmware_boot_file_valid(const ddvm_ext2_fs *filesystem,
-                                       const char *path) {
+                                       const char *path, uint32_t maximum_size) {
     uint32_t inode_number = 0u;
     ddvm_ext2_inode inode;
     return ddvm_ext2_lookup(filesystem, path, &inode_number) &&
            ddvm_ext2_read_inode(filesystem, inode_number, &inode) &&
            (inode.mode & DDVM_EXT2_MODE_TYPE) == DDVM_EXT2_MODE_REG &&
-           inode.size >= 4u;
+           inode.size >= 4u && inode.size <= maximum_size;
 }
 
 bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *machine) {
@@ -1205,8 +1205,8 @@ bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *machine) {
         !ddvm_block_device_init_view(&partition, &machine->block_device,
                                      first_sector, sector_count) ||
         !ddvm_ext2_mount(&filesystem, &partition) ||
-        !firmware_boot_file_valid(&filesystem, "/DroidDiag.bin") ||
-        !firmware_boot_file_valid(&filesystem, "/kernel.elf")) {
+        !firmware_boot_file_valid(&filesystem, "/DroidDiag.bin",
+            DDVM_MACHINE_VB1_BOOT_IMAGE_MAX_SIZE)) {
         machine->firmware.boot_device_status =
             DDVM_FIRMWARE_BOOT_DEVICE_INVALID;
         machine->firmware.boot_target = DDVM_FIRMWARE_BOOT_TARGET_SETUP;

@@ -1882,6 +1882,18 @@ static void test_firmware_boot_image_handoff(void) {
     assert(ddvm_machine_step(&machine)); /* BIN: MOV r4, #0x42 */
     assert(machine.cpu.r[4] == 0x42u);
     assert(ddvm_machine_step(&machine)); /* BIN SVC #12 loads /kernel.elf */
+    if (!machine.exec_program_active) {
+        fprintf(stderr, "kernel launch diagnostic: r0=%08x r1=%08x pc=%08x mode=%02x fw=%u boot=%u target=%u loaded=%u exec=%p/%08x/%u mounted=%u stop=%u depth=%u\\n",
+            machine.cpu.r[0], machine.cpu.r[1], machine.cpu.r[15],
+            machine.cpu.cpsr & DDVM_ARM32_MODE_MASK,
+            (unsigned)machine.firmware.status,
+            (unsigned)machine.firmware.boot_device_status,
+            (unsigned)machine.firmware.boot_target,
+            machine.firmware.boot_image_loaded,
+            machine.exec_ram, machine.exec_ram_base, machine.exec_ram_size,
+            machine.filesystem_mounted, (unsigned)machine.stop_reason,
+            machine.caller_context_depth);
+    }
     assert(machine.exec_program_active);
     assert(machine.caller_context_depth == 1u);
     assert(machine.cpu.r[15] == DDVM_MACHINE_EXEC_RAM_BASE);

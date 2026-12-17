@@ -1844,6 +1844,15 @@ static void test_vb1_canonical_board_profile(void) {
     config.uart_tx = test_firmware_post_uart_tx;
     assert(config.ram_base == UINT32_C(0x40000000));
     assert(config.ram_size == UINT32_C(0x10000000));
+    assert(DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS ==
+           DDVM_MACHINE_VB1_RAM_BASE);
+    assert(DDVM_MACHINE_VB1_BOOT_IMAGE_ENTRY_OFFSET == 0u);
+    assert(DDVM_MACHINE_VB1_BOOT_IMAGE_MAX_SIZE ==
+           DDVM_MACHINE_VB1_RAM_SIZE - DDVM_MACHINE_EXEC_STACK_SIZE);
+    assert((uint64_t)DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS +
+           DDVM_MACHINE_VB1_BOOT_IMAGE_MAX_SIZE ==
+           (uint64_t)DDVM_MACHINE_VB1_FIRMWARE_STACK_TOP -
+           DDVM_MACHINE_EXEC_STACK_SIZE);
     assert(config.timer_base == UINT32_C(0x10000000));
     assert(config.irqc_base == UINT32_C(0x10000100));
     assert(config.uart_base == UINT32_C(0x10000200));

@@ -172,6 +172,7 @@ typedef struct {
     ddvm_firmware_boot_target boot_target;
     uint32_t boot_partition_first_sector;
     uint32_t boot_partition_sector_count;
+    bool boot_image_loaded;
 } ddvm_firmware_state;
 
 typedef struct {
@@ -262,6 +263,8 @@ bool ddvm_machine_firmware_get_diagnostics(const ddvm_machine *,
 bool ddvm_machine_firmware_run_post(ddvm_machine *);
 /* Read-only discovery of the already attached boot block device. */
 bool ddvm_machine_firmware_discover_boot_device(ddvm_machine *);
+/* Load the discovered primary BIN atomically into VB1 RAM; source remains read-only. */
+bool ddvm_machine_firmware_load_boot_image(ddvm_machine *);
 bool ddvm_machine_firmware_report_failure(ddvm_machine *,
                                           ddvm_firmware_failure);
 bool ddvm_machine_step(ddvm_machine *);

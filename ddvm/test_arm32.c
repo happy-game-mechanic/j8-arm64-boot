@@ -857,6 +857,43 @@ static void test_generic_timer_counter_and_virtual_channel(void) {
     assert(ddvm_arm32_generic_timer_virtual_irq_asserted(&cpu));
     assert(!ddvm_arm32_generic_timer_irq_asserted(&cpu));
 
+    /* CNTPCT starts at zero and exposes both 32-bit halves. */
+    ddvm_arm32_reset_vb1(&cpu);
+    cpu.generic_timer_counter = 0u;
+    put32(mem, 0u, cp15_mrrc_counter(0u, 2u, 3u));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[2] == 0u && cpu.r[3] == 0u);
+
+    /* The low word rolls over naturally into the high word. */
+    ddvm_arm32_reset_vb1(&cpu);
+    cpu.generic_timer_counter = UINT64_C(0x00000000fffffffe);
+    ddvm_arm32_generic_timer_tick(&cpu, 3u);
+    put32(mem, 0u, cp15_mrrc_counter(0u, 2u, 3u));
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.generic_timer_counter == UINT64_C(0x0000000100000001));
+    assert(cpu.r[2] == 1u && cpu.r[3] == 1u);
+
+    /* Unsupported MRRC selectors and operand combinations are Undefined. */
+    ddvm_arm32_reset_vb1(&cpu);
+    put32(mem, 0u, cp15_mrrc_counter(0u, 2u, 3u) | 1u); /* wrong CRm */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    ddvm_arm32_reset_vb1(&cpu);
+    put32(mem, 0u, cp15_mrrc_counter(2u, 2u, 3u)); /* unsupported opc1 */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    ddvm_arm32_reset_vb1(&cpu);
+    put32(mem, 0u, cp15_mrrc_counter(0u, 2u, 2u)); /* duplicate registers */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
+    ddvm_arm32_reset_vb1(&cpu);
+    put32(mem, 0u, cp15_mrrc_counter(0u, 2u, 3u) & ~(1u << 20)); /* MCRR */
+    assert(ddvm_arm32_step(&cpu));
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+
     /* PL0 counter reads use independent physical and virtual permissions. */
     cpu.cpsr = DDVM_ARM32_MODE_USR;
     cpu.r[15] = 28u;

@@ -40,6 +40,13 @@ static void make_ext2(uint8_t *fs) {
     dir[20]='.'; dir[21]='.';
 }
 
+typedef struct { char bytes[8192]; size_t length; } guest_output;
+static bool capture_output(void *context,uint32_t fd,const uint8_t *data,size_t length) {
+    guest_output *out=(guest_output *)context;
+    if(!out||fd!=1u||length>sizeof(out->bytes)-out->length)return false;
+    memcpy(out->bytes+out->length,data,length);out->length+=length;return true;
+}
+
 static uint8_t *read_file(const char *path,size_t *length) {
     FILE *f=fopen(path,"rb"); if(!f)return NULL;
     if(fseek(f,0,SEEK_END)!=0){fclose(f);return NULL;}
@@ -73,11 +80,13 @@ int main(int argc,char **argv) {
     disk[510]=0x55u;disk[511]=0xaau;disk[450]=0x83u;
     put32(disk+454u,PARTITION_START);put32(disk+458u,PARTITION_SECTORS);
 
+    guest_output captured={{0},0u};
     ddvm_machine_config config;
     assert(ddvm_machine_config_init_vb1(&config,ram,DDVM_MACHINE_VB1_RAM_SIZE));
     config.block_storage=disk;config.block_storage_size=DISK_SECTORS*512u;
     config.exec_ram=exec_ram;config.exec_ram_size=DDVM_MACHINE_EXEC_RAM_SIZE;
     config.exec_ram_base=DDVM_MACHINE_EXEC_RAM_BASE;
+    config.guest_io_context=&captured;config.guest_write=capture_output;
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine,&config,DDVM_MACHINE_VB1_RESET_ENTRY));
     assert(ddvm_machine_step(&machine));
@@ -94,27 +103,19 @@ int main(int argc,char **argv) {
 
     static const char input[]="version\nreturn\n";
     size_t sent=0u;
-    char output[8192];size_t used=0u;
     for(uint64_t steps=0u;steps<3000000u && machine.exec_program_active;++steps) {
         if(!machine.uart.rx_ready && sent<sizeof(input)-1u) {
             assert(ddvm_machine_uart_receive(&machine,(uint8_t)input[sent++]));
         }
         assert(ddvm_machine_step(&machine));
-        if(machine.uart.tx_count && used<sizeof(output)-1u) {
-            while(machine.uart.tx_count && used<sizeof(output)-1u) {
-                uint8_t ch=0u;
-                if(!ddvm_uart_read_tx(&machine.uart,&ch))break;
-                output[used++]=(char)ch;
-            }
-        }
     }
-    output[used]='\0';
     assert(sent==sizeof(input)-1u);
     assert(!machine.exec_program_active);
     assert(machine.caller_context_depth==0u);
     assert(machine.cpu.r[15]==DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+8u);
-    assert(strstr(output,"DroidDiag DDVM console")!=NULL);
-    assert(strstr(output,"DroidDiag guest 0.1 (ARM32)")!=NULL);
+    captured.bytes[captured.length]='\0';
+    assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
+    assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
     assert(machine.cpu.r[4]==0x42u);
     assert(ddvm_machine_step(&machine));
     assert(machine.cpu.r[5]==0x55u);

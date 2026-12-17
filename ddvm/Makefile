@@ -10,7 +10,7 @@ ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linke
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
-.PHONY: all test test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin clean
+.PHONY: all test test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin firmware-kernel clean
 all: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
 test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
@@ -56,6 +56,10 @@ real-ext2-test: test_ext2_image
 	./test_real_ext2.sh
 guest.elf: guest/start.c guest/runtime.h guest/linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
+firmware-kernel.elf: guest/start.c guest/runtime.h guest/exec_linker.ld
+	$(ARM_CC) $(ARM_CFLAGS) -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/start.c -o $@
+firmware-kernel: firmware-kernel.elf
+	arm-linux-gnueabihf-readelf -h -l firmware-kernel.elf
 example.exec.elf: guest/example_exec.c guest/runtime.h guest/exec_linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/example_exec.c -o $@
 guest_runner: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c guest_runner.c arm32.h mmu.h devices.h blockdev.h partition.h ext2.h machine.h fs_policy.h boot_contract.h
@@ -79,7 +83,9 @@ test_elf_to_bin: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c m
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_elf_to_bin.c -o $@
 test_single_init_handoff: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h guest.elf raw-bin
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_single_init_handoff.c -o $@
-guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff
+test_firmware_kernel: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_firmware_kernel.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h firmware-kernel.elf
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_firmware_kernel.c -o $@
+guest-test: test guest.elf example.exec.elf firmware-kernel.elf guest_runner raw-bin test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_firmware_kernel
 	$(ARM_OBJDUMP) -d guest.elf
 	arm-linux-gnueabihf-readelf -l guest.elf
 	./guest_runner guest.elf
@@ -87,5 +93,6 @@ guest-test: test guest.elf example.exec.elf guest_runner raw-bin test_bin_boot t
 	./test_bin_to_elf guest.elf
 	./test_elf_to_bin guest.elf $(RAW_BIN)
 	./test_single_init_handoff guest.elf $(RAW_BIN)
+	./test_firmware_kernel firmware-kernel.elf
 clean:
-	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader test_gicv2 example.exec.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader test_gicv2 test_firmware_kernel example.exec.elf firmware-kernel.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

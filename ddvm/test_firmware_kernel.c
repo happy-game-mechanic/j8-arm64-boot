@@ -47,6 +47,24 @@ static bool capture_output(void *context,uint32_t fd,const uint8_t *data,size_t 
     memcpy(out->bytes+out->length,data,length);out->length+=length;return true;
 }
 
+static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *name) {
+    ddvm_ext2_group group; ddvm_ext2_inode inode; uint8_t raw[4096],bitmap[4096];
+    bool read_ok=false,bitmap_ok=false,allocated=false; uint32_t gi,bit,block,off; uint64_t bo;
+    if(!fs||!number||number>fs->inode_count){fprintf(stderr,"inode %s: invalid number %u\\n",name,number);return;}
+    gi=(number-1u)/fs->inodes_per_group; bit=(number-1u)%fs->inodes_per_group;
+    if(!ddvm_ext2_read_group(fs,gi,&group)){fprintf(stderr,"inode %s #%u: group read failed\\n",name,number);return;}
+    bo=(uint64_t)bit*fs->inode_size; block=group.inode_table+(uint32_t)(bo/fs->block_size); off=(uint32_t)(bo%fs->block_size);
+    if(off+fs->inode_size>fs->block_size||!ddvm_ext2_read_block(fs,block,raw,sizeof(raw))){fprintf(stderr,"inode %s #%u: raw read failed table=%u block=%u offset=%u\\n",name,number,group.inode_table,block,off);return;}
+    bitmap_ok=ddvm_ext2_read_block(fs,group.inode_bitmap,bitmap,sizeof(bitmap)); if(bitmap_ok)allocated=(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
+    read_ok=ddvm_ext2_read_inode(fs,number,&inode);
+    fprintf(stderr,"inode %s #%u read=%u mode=%06o size=%u links=%u blocks512=%u flags=%08x bitmap=%u bit=%u bitmap_read=%u allocated=%u\\n",name,number,read_ok?1u:0u,
+      (unsigned)((uint16_t)raw[off]|((uint16_t)raw[off+1u]<<8)),
+      (unsigned)((uint32_t)raw[off+4u]|((uint32_t)raw[off+5u]<<8)|((uint32_t)raw[off+6u]<<16)|((uint32_t)raw[off+7u]<<24)),
+      (unsigned)((uint16_t)raw[off+26u]|((uint16_t)raw[off+27u]<<8)),
+      (unsigned)((uint32_t)raw[off+28u]|((uint32_t)raw[off+29u]<<8)|((uint32_t)raw[off+30u]<<16)|((uint32_t)raw[off+31u]<<24)),
+      (unsigned)((uint32_t)raw[off+32u]|((uint32_t)raw[off+33u]<<8)|((uint32_t)raw[off+34u]<<16)|((uint32_t)raw[off+35u]<<24)),group.inode_bitmap,bit,bitmap_ok?1u:0u,allocated?1u:0u);
+    if(read_ok)fprintf(stderr,"  parsed blocks: %u %u %u; block12=%u\\n",inode.block[0],inode.block[1],inode.block[2],inode.block[12]);
+}
 static uint8_t *read_file(const char *path,size_t *length) {
     FILE *f=fopen(path,"rb"); if(!f)return NULL;
     if(fseek(f,0,SEEK_END)!=0){fclose(f);return NULL;}
@@ -81,6 +99,8 @@ int main(int argc,char **argv) {
         bool bin_found=ddvm_ext2_lookup(&ext2,"/DroidDiag.bin",&source_bin_inode);
         bool kernel_found=ddvm_ext2_lookup(&ext2,"/kernel.elf",&source_kernel_inode);
         if(!bin_found || !kernel_found) {
+            diagnose_inode(&ext2,11u,"DroidDiag.bin");
+            diagnose_inode(&ext2,12u,"kernel.elf");
             ddvm_ext2_inode root_info;
             uint8_t directory[4096];
             if(ddvm_ext2_lookup(&ext2,"/",&root_inode) &&

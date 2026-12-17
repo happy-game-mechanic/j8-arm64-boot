@@ -47,23 +47,112 @@ static bool capture_output(void *context,uint32_t fd,const uint8_t *data,size_t 
     memcpy(out->bytes+out->length,data,length);out->length+=length;return true;
 }
 
+static uint16_t raw16(const uint8_t *p) {
+    return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);
+}
+static uint32_t raw32(const uint8_t *p) {
+    return (uint32_t)p[0]|((uint32_t)p[1]<<8)|
+           ((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+static bool diagnostic_block_allocated(const ddvm_ext2_fs *fs,uint32_t number) {
+    ddvm_ext2_group group; uint8_t bitmap[4096];
+    if(number<fs->first_data_block||number>=fs->block_count)return false;
+    uint32_t group_index=(number-fs->first_data_block)/fs->blocks_per_group;
+    if(!ddvm_ext2_read_group(fs,group_index,&group)||
+       !ddvm_ext2_read_block(fs,group.block_bitmap,bitmap,sizeof(bitmap)))return false;
+    uint32_t bit=number-(fs->first_data_block+group_index*fs->blocks_per_group);
+    return (bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
+}
 static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *name) {
-    ddvm_ext2_group group; ddvm_ext2_inode inode; uint8_t raw[4096],bitmap[4096];
-    bool read_ok=false,bitmap_ok=false,allocated=false; uint32_t gi,bit,block,off; uint64_t bo;
-    if(!fs||!number||number>fs->inode_count){fprintf(stderr,"inode %s: invalid number %u\\n",name,number);return;}
+    ddvm_ext2_group group; ddvm_ext2_inode inode;
+    uint8_t raw[4096],bitmap[4096],indirect[4096];
+    bool read_ok=false,bitmap_ok=false,allocated=false;
+    uint32_t gi,bit,block,off; uint64_t bo;
+    if(!fs||!number||number>fs->inode_count) {
+        fprintf(stderr,"inode %s: invalid number %u\n",name,number); return;
+    }
     gi=(number-1u)/fs->inodes_per_group; bit=(number-1u)%fs->inodes_per_group;
-    if(!ddvm_ext2_read_group(fs,gi,&group)){fprintf(stderr,"inode %s #%u: group read failed\\n",name,number);return;}
-    bo=(uint64_t)bit*fs->inode_size; block=group.inode_table+(uint32_t)(bo/fs->block_size); off=(uint32_t)(bo%fs->block_size);
-    if(off+fs->inode_size>fs->block_size||!ddvm_ext2_read_block(fs,block,raw,sizeof(raw))){fprintf(stderr,"inode %s #%u: raw read failed table=%u block=%u offset=%u\\n",name,number,group.inode_table,block,off);return;}
-    bitmap_ok=ddvm_ext2_read_block(fs,group.inode_bitmap,bitmap,sizeof(bitmap)); if(bitmap_ok)allocated=(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
+    if(!ddvm_ext2_read_group(fs,gi,&group)) {
+        fprintf(stderr,"inode %s #%u: group read failed\n",name,number); return;
+    }
+    bo=(uint64_t)bit*fs->inode_size;
+    block=group.inode_table+(uint32_t)(bo/fs->block_size); off=(uint32_t)(bo%fs->block_size);
+    if(off+fs->inode_size>fs->block_size||
+       !ddvm_ext2_read_block(fs,block,raw,sizeof(raw))) {
+        fprintf(stderr,"inode %s #%u: raw read failed table=%u block=%u offset=%u\n",
+                name,number,group.inode_table,block,off); return;
+    }
+    bitmap_ok=ddvm_ext2_read_block(fs,group.inode_bitmap,bitmap,sizeof(bitmap));
+    if(bitmap_ok)allocated=(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
     read_ok=ddvm_ext2_read_inode(fs,number,&inode);
-    fprintf(stderr,"inode %s #%u read=%u mode=%06o size=%u links=%u blocks512=%u flags=%08x bitmap=%u bit=%u bitmap_read=%u allocated=%u\\n",name,number,read_ok?1u:0u,
-      (unsigned)((uint16_t)raw[off]|((uint16_t)raw[off+1u]<<8)),
-      (unsigned)((uint32_t)raw[off+4u]|((uint32_t)raw[off+5u]<<8)|((uint32_t)raw[off+6u]<<16)|((uint32_t)raw[off+7u]<<24)),
-      (unsigned)((uint16_t)raw[off+26u]|((uint16_t)raw[off+27u]<<8)),
-      (unsigned)((uint32_t)raw[off+28u]|((uint32_t)raw[off+29u]<<8)|((uint32_t)raw[off+30u]<<16)|((uint32_t)raw[off+31u]<<24)),
-      (unsigned)((uint32_t)raw[off+32u]|((uint32_t)raw[off+33u]<<8)|((uint32_t)raw[off+34u]<<16)|((uint32_t)raw[off+35u]<<24)),group.inode_bitmap,bit,bitmap_ok?1u:0u,allocated?1u:0u);
-    if(read_ok)fprintf(stderr,"  parsed blocks: %u %u %u; block12=%u\\n",inode.block[0],inode.block[1],inode.block[2],inode.block[12]);
+    const uint8_t *p=raw+off;
+    uint16_t mode=raw16(p); uint32_t size=raw32(p+4u);
+    uint32_t sectors=raw32(p+28u),flags=raw32(p+32u);
+    uint32_t pointers[15]; uint64_t file_blocks=((uint64_t)size+fs->block_size-1u)/fs->block_size;
+    uint32_t data_count=0u,metadata_count=0u; bool pointer_error=false;
+    for(unsigned i=0u;i<15u;i++)pointers[i]=raw32(p+40u+i*4u);
+    fprintf(stderr,"inode %s #%u read=%u mode=%06o size=%u links=%u blocks512=%u flags=%08x bitmap=%u bit=%u bitmap_read=%u allocated=%u file_blocks=%llu\n",
+            name,number,read_ok?1u:0u,(unsigned)mode,size,
+            (unsigned)raw16(p+26u),sectors,flags,group.inode_bitmap,bit,
+            bitmap_ok?1u:0u,allocated?1u:0u,(unsigned long long)file_blocks);
+    fprintf(stderr,"  raw i_block[0..14]:");
+    for(unsigned i=0u;i<15u;i++)fprintf(stderr," %u",pointers[i]);
+    fputc('\n',stderr);
+    for(unsigned i=0u;i<12u;i++) {
+        uint32_t value=pointers[i];
+        if(!value)continue;
+        ++data_count;
+        bool valid=(uint64_t)i<file_blocks&&value<fs->block_count&&
+                   diagnostic_block_allocated(fs,value);
+        fprintf(stderr,"  direct[%u]=%u valid=%u\n",i,value,valid?1u:0u);
+        if(!valid)pointer_error=true;
+        for(unsigned j=0u;j<i;j++)if(value==pointers[j]) {
+            fprintf(stderr,"  REJECT candidate: direct[%u] duplicates direct[%u]\n",i,j);
+            pointer_error=true;
+        }
+    }
+    if(pointers[12]) {
+        uint32_t root=pointers[12];
+        bool root_valid=12u<file_blocks&&root<fs->block_count&&
+                        diagnostic_block_allocated(fs,root);
+        fprintf(stderr,"  single_indirect root=%u valid=%u\n",root,root_valid?1u:0u);
+        if(!root_valid)pointer_error=true;
+        else if(ddvm_ext2_read_block(fs,root,indirect,sizeof(indirect))) {
+            ++metadata_count;
+            for(uint32_t i=0u;i<fs->block_size/4u;i++) {
+                uint32_t value=raw32(indirect+i*4u);
+                if(!value)continue;
+                ++data_count;
+                bool valid=(12u+(uint64_t)i)<file_blocks&&
+                           value<fs->block_count&&diagnostic_block_allocated(fs,value);
+                fprintf(stderr,"  indirect[%u]=%u logical=%llu valid=%u\n",
+                        i,value,(unsigned long long)(12u+i),valid?1u:0u);
+                if(!valid)pointer_error=true;
+                for(unsigned j=0u;j<12u;j++)if(value==pointers[j]) {
+                    fprintf(stderr,"  REJECT candidate: indirect[%u] duplicates direct[%u]\n",i,j);
+                    pointer_error=true;
+                }
+                for(uint32_t j=0u;j<i;j++)if(raw32(indirect+j*4u)==value) {
+                    fprintf(stderr,"  REJECT candidate: indirect[%u] duplicates indirect[%u]\n",i,j);
+                    pointer_error=true;
+                }
+            }
+        } else {
+            fprintf(stderr,"  REJECT candidate: indirect block read failed\n");
+            pointer_error=true;
+        }
+    }
+    for(unsigned i=13u;i<15u;i++)if(pointers[i])
+        fprintf(stderr,"  REJECT candidate: unsupported fixture double/triple indirect pointer[%u]=%u\n",i,pointers[i]);
+    uint64_t expected_sectors=(uint64_t)(data_count+metadata_count)*(fs->block_size/512u);
+    fprintf(stderr,"  validation summary: data_blocks=%u indirect_metadata=%u expected_sectors=%llu actual_sectors=%u sectors_aligned=%u pointer_error=%u acl_block=%u\n",
+            data_count,metadata_count,(unsigned long long)expected_sectors,sectors,
+            (sectors%(fs->block_size/512u))==0u?1u:0u,pointer_error?1u:0u,raw32(p+104u));
+    if(expected_sectors>sectors)
+        fprintf(stderr,"  REJECT candidate: allocated block sectors exceed i_blocks (%llu > %u)\n",
+                (unsigned long long)expected_sectors,sectors);
+    if((sectors%(fs->block_size/512u))!=0u)
+        fprintf(stderr,"  REJECT candidate: i_blocks is not block-size aligned\n");
 }
 static uint8_t *read_file(const char *path,size_t *length) {
     FILE *f=fopen(path,"rb"); if(!f)return NULL;

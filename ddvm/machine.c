@@ -1581,25 +1581,28 @@ bool ddvm_machine_step(ddvm_machine *machine) {
                 .r2 = machine->cpu.r[2],
                 .cpsr = DDVM_EXEC_INITIAL_CPSR
             };
-            if (!machine->firmware.boot_image_loaded ||
-                machine->image_load_address != handoff.entry_point ||
-                machine->image_size < 4u ||
-                !find_load_ram(machine, handoff.entry_point,
-                               machine->image_size, true) ||
-                handoff.stack_pointer < 8u ||
-                !guest_ram_range(machine, handoff.stack_pointer - 8u,
-                                 8u, true) ||
-                !ddvm_arm32_handoff_valid(&handoff)) {
-                firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
-                return true;
+            if (machine->firmware.boot_image_loaded) {
+                if (machine->image_load_address != handoff.entry_point ||
+                    machine->image_size < 4u ||
+                    !find_load_ram(machine, handoff.entry_point,
+                                   machine->image_size, true) ||
+                    handoff.stack_pointer < 8u ||
+                    !guest_ram_range(machine, handoff.stack_pointer - 8u,
+                                     8u, true) ||
+                    !ddvm_arm32_handoff_valid(&handoff)) {
+                    firmware_fail(machine,
+                                  DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
+                    return true;
+                }
+                machine->cpu.spsr[3] = handoff.cpsr;
+                if (!ddvm_arm32_exception_return(&machine->cpu,
+                                                 handoff.entry_point)) {
+                    firmware_fail(machine,
+                                  DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
+                    return true;
+                }
+                machine->cpu.r[13] = handoff.stack_pointer;
             }
-            machine->cpu.spsr[3] = handoff.cpsr;
-            if (!ddvm_arm32_exception_return(&machine->cpu,
-                                             handoff.entry_point)) {
-                firmware_fail(machine, DDVM_FIRMWARE_FAILURE_INVALID_HANDOFF);
-                return true;
-            }
-            machine->cpu.r[13] = handoff.stack_pointer;
             machine->firmware.status = DDVM_FIRMWARE_HANDED_OFF;
         } else if (machine->cpu.r[15] >= DDVM_MACHINE_VB1_FIRMWARE_BASE +
                                            DDVM_MACHINE_VB1_FIRMWARE_SIZE) {

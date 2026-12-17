@@ -1471,6 +1471,12 @@ bool ddvm_machine_step(ddvm_machine *machine) {
             return false;
         if (!ddvm_machine_firmware_discover_boot_device(machine))
             return false;
+        if (machine->firmware.boot_device_status ==
+                DDVM_FIRMWARE_BOOT_DEVICE_READY &&
+            !ddvm_machine_firmware_load_boot_image(machine)) {
+            firmware_fail(machine, DDVM_FIRMWARE_FAILURE_BOOT_IMAGE_LOAD);
+            return false;
+        }
         machine->firmware.status = DDVM_FIRMWARE_EXECUTING;
     }
 

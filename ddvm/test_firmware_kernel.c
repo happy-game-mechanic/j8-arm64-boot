@@ -96,6 +96,24 @@ int main(int argc,char **argv) {
     assert(machine.firmware.status==DDVM_FIRMWARE_HANDED_OFF);
     assert(ddvm_machine_step(&machine));
     assert(ddvm_machine_step(&machine));
+    if(!machine.exec_program_active) {
+        fprintf(stderr,
+                "Firmware kernel launch diagnostic: pc=0x%08x r0=0x%08x "
+                "cpsr=0x%08x running=%u stop=%u firmware=%u "
+                "boot_loaded=%u device_status=%u target=%u "
+                "partition_sectors=%u exec_entry=0x%08x "
+                "caller_depth=%u exception=%u exception_pc=0x%08x\\n",
+                machine.cpu.r[15],machine.cpu.r[0],machine.cpu.cpsr,
+                machine.running?1u:0u,(unsigned)machine.stop_reason,
+                (unsigned)machine.firmware.status,
+                machine.firmware.boot_image_loaded?1u:0u,
+                (unsigned)machine.firmware.boot_device_status,
+                (unsigned)machine.firmware.boot_target,
+                machine.firmware.boot_partition_sector_count,
+                machine.exec_entry,machine.caller_context_depth,
+                (unsigned)machine.last_exception,
+                machine.last_exception_address);
+    }
     assert(machine.exec_program_active);
     assert(machine.cpu.r[15]==DDVM_MACHINE_EXEC_RAM_BASE);
     assert(machine.cpu.r[13]>=DDVM_MACHINE_EXEC_RAM_BASE);

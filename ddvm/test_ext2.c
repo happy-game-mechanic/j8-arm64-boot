@@ -1494,14 +1494,14 @@ static void writable_create_file_tests(void){
  memcpy(before,disk,sizeof disk);
  assert(!ddvm_ext2_create_file(&fs,"/sub","created.bin",0640u,payload,sizeof(payload)-1u,NULL));
  assert(memcmp(before,disk,sizeof disk)==0);
- assert(!ddvm_ext2_create_file(&fs,"/sub","too-large",0644u,payload,12u*1024u+1u,NULL));
+ assert(!ddvm_ext2_create_file(&fs,"/sub","too-large",0644u,payload,(12u+1024u/4u)*1024u+1u,NULL));
  assert(memcmp(before,disk,sizeof disk)==0);
  {
-  uint8_t large[2500],large_verify[2500];
+  uint8_t large[13u*1024u+37u],large_verify[13u*1024u+37u];
   for(size_t i=0u;i<sizeof large;i++)large[i]=(uint8_t)(i*37u+11u);
   free_blocks=fs.free_blocks_count;
   assert(ddvm_ext2_create_file(&fs,"/sub","large.bin",0644u,large,sizeof large,&inode));
-  assert(fs.free_blocks_count==free_blocks-3u);
+  assert(fs.free_blocks_count==free_blocks-14u);
   memset(large_verify,0,sizeof large_verify);
   assert(ddvm_ext2_read_path(&fs,"/sub/large.bin",0u,large_verify,sizeof large_verify,&got));
   assert(got==sizeof large&&memcmp(large,large_verify,sizeof large)==0);

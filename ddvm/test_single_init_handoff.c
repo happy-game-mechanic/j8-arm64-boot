@@ -274,7 +274,7 @@ static void test_real_bin_to_elf(const uint8_t *elf, size_t elf_size,
     static const char initial[] =
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
-        "Type elf to launch the ELF guest.\r\n"
+        "Type elf to load /kernel.elf from USB.\r\n"
         "BIN UART> ";
     drive_until_uart_length(&machine, &uart, sizeof(initial) - 1u, NULL, 0u);
     assert(memcmp(uart.bytes, initial, sizeof(initial) - 1u) == 0);
@@ -294,12 +294,12 @@ static void test_real_bin_to_elf(const uint8_t *elf, size_t elf_size,
     assert(&machine.timer == shared_timer);
     assert(&machine.irqc == shared_irqc);
 
-    static const char returned[] = "ELF guest returned to BIN.\r\nBIN UART> ";
+    static const char returned[] = "Kernel returned to BIN.\r\nBIN UART> ";
     const size_t returned_target = uart.length + sizeof(returned) - 1u;
     drive_until_uart_length(&machine, &uart, returned_target, NULL, 0u);
     assert(uart.length < sizeof(uart.bytes));
     uart.bytes[uart.length] = '\0';
-    assert(strstr(uart.bytes, "Starting ELF guest...\r\n") != NULL);
+    assert(strstr(uart.bytes, "Kernel loading...\r\n") != NULL);
     assert(strstr(uart.bytes, returned) != NULL);
 
     static const char hello[] = "hello\n";

@@ -894,6 +894,7 @@ static void test_generic_timer_counter_and_virtual_channel(void) {
     assert(ddvm_arm32_step(&cpu));
     assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
 
+    cpu.generic_timer_kctl = UINT32_C(0x303);
     /* PL0 counter reads use independent physical and virtual permissions. */
     cpu.cpsr = DDVM_ARM32_MODE_USR;
     cpu.r[15] = 28u;

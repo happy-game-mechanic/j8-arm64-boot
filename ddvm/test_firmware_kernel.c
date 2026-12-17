@@ -1,0 +1,124 @@
+#include "machine.h"
+
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { DISK_SECTORS = 256u, PARTITION_START = 16u,
+       PARTITION_SECTORS = 128u, FS_BYTES = 64u * 1024u };
+
+static void put16(uint8_t *p, uint16_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
+}
+static void put32(uint8_t *p, uint32_t v) {
+    p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
+    p[2]=(uint8_t)(v>>16); p[3]=(uint8_t)(v>>24);
+}
+static void make_ext2(uint8_t *fs) {
+    memset(fs,0,FS_BYTES);
+    uint8_t *sb=fs+1024u,*gd=fs+2048u;
+    put32(sb,16u); put32(sb+4u,64u); put32(sb+12u,56u);
+    put32(sb+16u,6u); put32(sb+20u,1u); put32(sb+32u,63u);
+    put32(sb+36u,63u); put32(sb+40u,16u);
+    put16(sb+56u,DDVM_EXT2_SUPER_MAGIC); put16(sb+58u,1u);
+    put16(sb+60u,1u); put32(sb+76u,1u); put32(sb+84u,11u);
+    put16(sb+88u,128u); put32(sb+96u,2u);
+    put32(gd,3u); put32(gd+4u,4u); put32(gd+8u,5u);
+    put16(gd+12u,56u); put16(gd+14u,6u); put16(gd+16u,1u);
+    for(uint32_t b=1u;b<=7u;++b) fs[3u*1024u+(b-1u)/8u]|=(uint8_t)(1u<<((b-1u)%8u));
+    for(uint32_t b=63u;b<8192u;++b) fs[3u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
+    for(uint32_t b=0u;b<10u;++b) fs[4u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
+    for(uint32_t b=16u;b<8192u;++b) fs[4u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
+    uint8_t *root=fs+5u*1024u+128u;
+    put16(root,0x41edu); put32(root+4u,1024u); put16(root+26u,2u);
+    put32(root+28u,2u); put32(root+40u,7u);
+    uint8_t *dir=fs+7u*1024u;
+    put32(dir,2u); put16(dir+4u,12u); dir[6]=1u; dir[7]=2u; dir[8]='.';
+    put32(dir+12u,2u); put16(dir+16u,1012u); dir[18]=2u; dir[19]=2u;
+    dir[20]='.'; dir[21]='.';
+}
+
+static uint8_t *read_file(const char *path,size_t *length) {
+    FILE *f=fopen(path,"rb"); if(!f)return NULL;
+    if(fseek(f,0,SEEK_END)!=0){fclose(f);return NULL;}
+    long n=ftell(f); if(n<52||fseek(f,0,SEEK_SET)!=0){fclose(f);return NULL;}
+    uint8_t *data=(uint8_t *)malloc((size_t)n);
+    if(!data||fread(data,1u,(size_t)n,f)!=(size_t)n){free(data);fclose(f);return NULL;}
+    fclose(f);*length=(size_t)n;return data;
+}
+
+int main(int argc,char **argv) {
+    assert(argc==2);
+    size_t kernel_size=0u;
+    uint8_t *kernel=read_file(argv[1],&kernel_size);
+    assert(kernel!=NULL);
+
+    uint8_t *disk=(uint8_t *)calloc(DISK_SECTORS,512u);
+    uint8_t *ram=(uint8_t *)calloc(1u,DDVM_MACHINE_VB1_RAM_SIZE);
+    uint8_t *exec_ram=(uint8_t *)calloc(1u,DDVM_MACHINE_EXEC_RAM_SIZE);
+    uint8_t fs[FS_BYTES];
+    static const uint8_t bin[]={0x42u,0x40u,0xa0u,0xe3u,0x0cu,0x00u,0x00u,0xefu,
+                                0x55u,0x50u,0xa0u,0xe3u};
+    assert(disk&&ram&&exec_ram);
+    make_ext2(fs);
+    ddvm_block_device device;
+    assert(ddvm_block_device_init(&device,fs,sizeof(fs)));
+    ddvm_ext2_fs ext2;
+    assert(ddvm_ext2_mount(&ext2,&device));
+    assert(ddvm_ext2_create_file(&ext2,"/","DroidDiag.bin",0755u,bin,sizeof(bin),NULL));
+    assert(ddvm_ext2_create_file(&ext2,"/","kernel.elf",0644u,kernel,kernel_size,NULL));
+    memcpy(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs));
+    disk[510]=0x55u;disk[511]=0xaau;disk[450]=0x83u;
+    put32(disk+454u,PARTITION_START);put32(disk+458u,PARTITION_SECTORS);
+
+    ddvm_machine_config config;
+    assert(ddvm_machine_config_init_vb1(&config,ram,DDVM_MACHINE_VB1_RAM_SIZE));
+    config.block_storage=disk;config.block_storage_size=DISK_SECTORS*512u;
+    config.exec_ram=exec_ram;config.exec_ram_size=DDVM_MACHINE_EXEC_RAM_SIZE;
+    config.exec_ram_base=DDVM_MACHINE_EXEC_RAM_BASE;
+    ddvm_machine machine;
+    assert(ddvm_machine_init(&machine,&config,DDVM_MACHINE_VB1_RESET_ENTRY));
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(machine.firmware.status==DDVM_FIRMWARE_HANDED_OFF);
+    assert(ddvm_machine_step(&machine));
+    assert(ddvm_machine_step(&machine));
+    assert(machine.exec_program_active);
+    assert(machine.cpu.r[15]==DDVM_MACHINE_EXEC_RAM_BASE);
+    assert(machine.cpu.r[13]>=DDVM_MACHINE_EXEC_RAM_BASE);
+    assert(machine.cpu.r[13]<(uint64_t)DDVM_MACHINE_EXEC_RAM_BASE+DDVM_MACHINE_EXEC_RAM_SIZE);
+
+    static const char input[]="version\nreturn\n";
+    size_t sent=0u;
+    char output[8192];size_t used=0u;
+    for(uint64_t steps=0u;steps<3000000u && machine.exec_program_active;++steps) {
+        if(!machine.uart.rx_ready && sent<sizeof(input)-1u) {
+            assert(ddvm_machine_uart_receive(&machine,(uint8_t)input[sent++]));
+        }
+        assert(ddvm_machine_step(&machine));
+        if(machine.uart.tx_count && used<sizeof(output)-1u) {
+            while(machine.uart.tx_count && used<sizeof(output)-1u) {
+                uint8_t ch=0u;
+                if(!ddvm_uart_read_tx(&machine.uart,&ch))break;
+                output[used++]=(char)ch;
+            }
+        }
+    }
+    output[used]='\0';
+    assert(sent==sizeof(input)-1u);
+    assert(!machine.exec_program_active);
+    assert(machine.caller_context_depth==0u);
+    assert(machine.cpu.r[15]==DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+8u);
+    assert(strstr(output,"DroidDiag DDVM console")!=NULL);
+    assert(strstr(output,"DroidDiag guest 0.1 (ARM32)")!=NULL);
+    assert(machine.cpu.r[4]==0x42u);
+    assert(ddvm_machine_step(&machine));
+    assert(machine.cpu.r[5]==0x55u);
+    puts("DDVM firmware boot with real guest kernel ELF and return: PASS");
+    free(kernel);free(exec_ram);free(ram);free(disk);
+    return 0;
+}

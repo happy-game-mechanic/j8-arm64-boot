@@ -328,14 +328,15 @@ static void duplicate_direct_indirect_data_pointer_tests(void){
  uint8_t disk[256u*1024u];ddvm_block_device dev;ddvm_ext2_fs fs;ddvm_ext2_inode inode;
  uint8_t *raw;
  tree_make(disk,sizeof disk);raw=disk+5u*1024u+3u*128u;
- /* Direct block 8 must not also be referenced by a single-indirect leaf. */
+ /* A single-indirect data pointer may not duplicate direct block 8. */
  p32(raw+4u,13u*1024u);p32(raw+28u,8u);p32(raw+40u+12u*4u,11u);
- mark_block(disk,11u);mark_block(disk,12u);p32(disk+11u*1024u,12u);p32(disk+12u*1024u,8u);
+ mark_block(disk,11u);p32(disk+11u*1024u,8u);
  test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(!ddvm_ext2_read_inode(&fs,4u,&inode));
- /* A distinct allocated indirect data block is a valid control. */
- p32(disk+12u*1024u,13u);mark_block(disk,13u);
+ /* A distinct data block remains valid even when its payload resembles a
+    block pointer. Payload bytes must not be parsed as indirect metadata. */
+ p32(disk+11u*1024u,13u);mark_block(disk,13u);p32(disk+13u*1024u,8u);
  test_finalize_accounting(disk);
  assert(ddvm_block_device_init(&dev,disk,sizeof disk));memset(&fs,0,sizeof fs);
  assert(ddvm_ext2_mount(&fs,&dev));assert(ddvm_ext2_read_inode(&fs,4u,&inode));

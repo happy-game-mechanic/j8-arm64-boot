@@ -104,7 +104,7 @@ static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *na
         fputs(" blocks:",stderr);
         for(unsigned i=0u;i<15u;i++) fprintf(stderr," %u",raw32(p+40u+i*4u));
     }
-    fputc('\\n',stderr);
+    fputc('\n',stderr);
 }
 static uint8_t *read_file(const char *path,size_t *length) {
     FILE *f=fopen(path,"rb"); if(!f)return NULL;

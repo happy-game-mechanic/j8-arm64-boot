@@ -815,6 +815,64 @@ static bool guest_exec_path(ddvm_machine *machine, const char *path) {
     return loaded && guest_launch_exec_elf(machine);
 }
 
+
+static bool firmware_launch_kernel_elf(ddvm_machine *machine) {
+    ddvm_block_device partition = {0};
+    ddvm_ext2_fs filesystem = {0};
+    ddvm_ext2_inode inode;
+    uint32_t inode_number = 0u;
+    uint8_t *staging = NULL;
+    size_t bytes_read = 0u;
+    bool launched = false;
+
+    if (!machine || !machine->initialized || !machine->running ||
+        !machine->vb1_firmware_enabled ||
+        machine->firmware.status != DDVM_FIRMWARE_HANDED_OFF ||
+        !machine->firmware.boot_image_loaded ||
+        machine->firmware.boot_device_status !=
+            DDVM_FIRMWARE_BOOT_DEVICE_READY ||
+        machine->firmware.boot_target != DDVM_FIRMWARE_BOOT_TARGET_USB ||
+        machine->firmware.boot_partition_sector_count == 0u ||
+        !machine->exec_ram ||
+        machine->exec_ram_size <= DDVM_MACHINE_EXEC_STACK_SIZE ||
+        machine->exec_program_active ||
+        machine->caller_context_depth >= DDVM_GUEST_CONTEXT_DEPTH ||
+        (machine->cpu.cpsr & DDVM_ARM32_MODE_MASK) != DDVM_ARM32_MODE_SVC)
+        return false;
+
+    /* Reopen only the partition selected by BIOS discovery. This firmware
+       service intentionally bypasses the ordinary guest exec-path policy. */
+    if (!ddvm_block_device_init_view(&partition, &machine->block_device,
+            machine->firmware.boot_partition_first_sector,
+            machine->firmware.boot_partition_sector_count) ||
+        !ddvm_ext2_mount(&filesystem, &partition) ||
+        !ddvm_ext2_lookup(&filesystem, "/kernel.elf", &inode_number) ||
+        !ddvm_ext2_read_inode(&filesystem, inode_number, &inode) ||
+        (inode.mode & DDVM_EXT2_MODE_TYPE) != DDVM_EXT2_MODE_REG ||
+        inode.size < 52u || inode.size > DDVM_GUEST_EXEC_MAX_IMAGE_SIZE)
+        return false;
+
+    staging = (uint8_t *)malloc(inode.size);
+    if (!staging)
+        return false;
+    if (!ddvm_ext2_read_file(&filesystem, &inode, 0u, staging,
+                             inode.size, &bytes_read) ||
+        bytes_read != inode.size ||
+        !ddvm_machine_load_exec_elf32(machine, staging, inode.size))
+        goto done;
+
+    /* The existing ELF guest runner saves the complete SVC/BIN context.
+       A zero return value is restored to BIN when the kernel issues return. */
+    machine->cpu.r[0] = 0u;
+    launched = guest_launch_exec_elf(machine);
+    if (!launched)
+        machine->cpu.r[0] = UINT32_MAX;
+
+done:
+    free(staging);
+    return launched;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
@@ -822,7 +880,20 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     const uint32_t number = instruction & 0x00ffffffu;
     uint32_t result = UINT32_MAX;
     if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
-        if (!guest_launch_elf(machine)) {
+        if (machine->vb1_firmware_enabled &&
+            machine->firmware.status == DDVM_FIRMWARE_HANDED_OFF &&
+            machine->firmware.boot_image_loaded) {
+            if (!firmware_launch_kernel_elf(machine)) {
+                machine->cpu.r[0] = UINT32_MAX;
+                if (!ddvm_arm32_exception_return(&machine->cpu,
+                                                  machine->cpu.r[14])) {
+                    machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+                    machine->running = false;
+                    machine->cpu.halted = true;
+                    return false;
+                }
+            }
+        } else if (!guest_launch_elf(machine)) {
             machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
             machine->running = false;
             machine->cpu.halted = true;

@@ -36,7 +36,7 @@ void kernel_main(uint32_t machine_type, uintptr_t dtb_address)
 
     uart_puts("DroidDiag ARM32 raw payload\n");
     uart_puts("BIN: Hello World!\n");
-    uart_puts("Type elf to launch the ELF guest.\n");
+    uart_puts("Type elf to load /kernel.elf from USB.\n");
     uart_puts("BIN UART> ");
 
     /*
@@ -57,9 +57,18 @@ void kernel_main(uint32_t machine_type, uintptr_t dtb_address)
             line[used] = '\0';
             if (used == 3u && line[0] == 'e' &&
                 line[1] == 'l' && line[2] == 'f') {
-                uart_puts("Starting ELF guest...\n");
-                __asm__ volatile("svc #12" : : : "memory", "cc");
-                uart_puts("ELF guest returned to BIN.\n");
+                uart_puts("Kernel loading...\n");
+                register uint32_t kernel_result __asm__("r0");
+                __asm__ volatile("svc #12"
+                                 : "=r"(kernel_result)
+                                 :
+                                 : "memory", "cc", "r1", "r2", "r3",
+                                   "r12", "lr");
+                if (kernel_result == 0u) {
+                    uart_puts("Kernel returned to BIN.\n");
+                } else {
+                    uart_puts("Kernel load failed.\n");
+                }
             } else {
                 uart_puts("BIN UART received: ");
                 uart_puts(line);

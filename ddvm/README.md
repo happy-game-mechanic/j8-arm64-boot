@@ -866,3 +866,27 @@ cover rejection when no bootable device or invalid media is selected and verify
 that those failures do not modify guest RAM. A successful end-to-end load from
 a constructed bootable MBR/GPT ext2 image remains to be added; physical USB
 enumeration and hardware boot are not validated by this milestone.
+
+
+## C4.0.16 — BIN-to-kernel ELF handoff and return
+
+The BIN firmware UART command `elf` now invokes the firmware-owned kernel
+loader only after the BIOS has handed off a validated primary
+`/DroidDiag.bin`. The service reopens the exact MBR/GPT partition selected by
+BIOS discovery, reads only the root-level `/kernel.elf` from a read-only ext2
+view, stages the complete file, and uses the existing ELF32/ARM program-header
+validator to check every load segment, memory bound, alignment, and executable
+entry before modifying the separate guest ELF execution region. This special
+firmware operation does not change the ordinary guest filesystem execution
+policy and does not automatically launch the kernel at BIN startup.
+
+The existing ARM exception-context mechanism preserves the BIN register state,
+stack, status and return address while the ELF kernel runs in its own mapped
+execution region. The kernel's `return` command uses the existing return SVC
+to restore that context and resume the BIN immediately after its `elf`
+command; the USB filesystem and virtual devices remain attached. Failed kernel
+lookup or validation returns an error to BIN without transferring control.
+Core integration coverage boots a synthetic MBR/ext2 medium containing both
+images, executes BIN, enters the kernel, issues the return SVC, and verifies
+that BIN resumes at the next instruction. This validates the virtual
+firmware/kernel transition, not physical USB enumeration or real-device boot.

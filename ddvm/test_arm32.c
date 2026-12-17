@@ -1814,9 +1814,35 @@ static void test_firmware_boot_image_handoff(void) {
            PARTITION_SECTORS = 128u, FS_BYTES = 64u * 1024u };
     uint8_t *disk = (uint8_t *)calloc(DISK_SECTORS, 512u);
     uint8_t *ram = (uint8_t *)calloc(1u, DDVM_MACHINE_VB1_RAM_SIZE);
+    uint8_t *exec_ram = (uint8_t *)calloc(1u, DDVM_MACHINE_EXEC_RAM_SIZE);
     uint8_t fs[FS_BYTES];
-    static const uint8_t firmware_code[4] = {0x42u, 0x40u, 0xa0u, 0xe3u};
-    assert(disk && ram);
+    static const uint8_t firmware_code[12] = {
+        0x42u, 0x40u, 0xa0u, 0xe3u, /* MOV r4, #0x42 */
+        0x0cu, 0x00u, 0x00u, 0xefu, /* SVC #12: BIN UART elf command */
+        0x55u, 0x50u, 0xa0u, 0xe3u  /* MOV r5, #0x55 after return */
+    };
+    uint8_t kernel_elf[88] = {0};
+    assert(disk && ram && exec_ram);
+    kernel_elf[0] = 0x7fu; kernel_elf[1] = 'E';
+    kernel_elf[2] = 'L'; kernel_elf[3] = 'F';
+    kernel_elf[4] = 1u; kernel_elf[5] = 1u; kernel_elf[6] = 1u;
+    test_put16(kernel_elf + 16u, 2u);
+    test_put16(kernel_elf + 18u, 40u);
+    test_put32(kernel_elf + 20u, 1u);
+    test_put32(kernel_elf + 24u, DDVM_MACHINE_EXEC_RAM_BASE);
+    test_put32(kernel_elf + 28u, 52u);
+    test_put16(kernel_elf + 40u, 52u);
+    test_put16(kernel_elf + 42u, 32u);
+    test_put16(kernel_elf + 44u, 1u);
+    test_put32(kernel_elf + 52u, 1u);
+    test_put32(kernel_elf + 56u, 84u);
+    test_put32(kernel_elf + 60u, DDVM_MACHINE_EXEC_RAM_BASE);
+    test_put32(kernel_elf + 64u, DDVM_MACHINE_EXEC_RAM_BASE);
+    test_put32(kernel_elf + 68u, 4u);
+    test_put32(kernel_elf + 72u, 4u);
+    test_put32(kernel_elf + 76u, 5u);
+    test_put32(kernel_elf + 80u, 4u);
+    test_put32(kernel_elf + 84u, UINT32_C(0xef00000e)); /* SVC #14: return */
     make_firmware_boot_ext2(fs);
     ddvm_block_device device;
     assert(ddvm_block_device_init(&device, fs, sizeof(fs)));
@@ -1824,6 +1850,8 @@ static void test_firmware_boot_image_handoff(void) {
     assert(ddvm_ext2_mount(&ext2, &device));
     assert(ddvm_ext2_create_file(&ext2, "/", "DroidDiag.bin", 0755u,
                                  firmware_code, sizeof(firmware_code), NULL));
+    assert(ddvm_ext2_create_file(&ext2, "/", "kernel.elf", 0644u,
+                                 kernel_elf, sizeof(kernel_elf), NULL));
     memcpy(disk + (size_t)PARTITION_START * 512u, fs, sizeof(fs));
     disk[510] = 0x55u; disk[511] = 0xaau;
     disk[450] = 0x83u;
@@ -1835,6 +1863,9 @@ static void test_firmware_boot_image_handoff(void) {
         DDVM_MACHINE_VB1_RAM_SIZE));
     config.block_storage = disk;
     config.block_storage_size = DISK_SECTORS * 512u;
+    config.exec_ram = exec_ram;
+    config.exec_ram_size = DDVM_MACHINE_EXEC_RAM_SIZE;
+    config.exec_ram_base = DDVM_MACHINE_EXEC_RAM_BASE;
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, DDVM_MACHINE_VB1_RESET_ENTRY));
     assert(ddvm_machine_step(&machine)); /* POST, discovery, full BIN load, ROM branch */
@@ -1848,8 +1879,21 @@ static void test_firmware_boot_image_handoff(void) {
     assert(ddvm_machine_step(&machine)); /* ROM branches to BIN entry */
     assert(machine.firmware.status == DDVM_FIRMWARE_HANDED_OFF);
     assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS);
-    assert(ddvm_machine_step(&machine)); /* execute the loaded firmware instruction */
+    assert(ddvm_machine_step(&machine)); /* BIN: MOV r4, #0x42 */
     assert(machine.cpu.r[4] == 0x42u);
+    assert(ddvm_machine_step(&machine)); /* BIN SVC #12 loads /kernel.elf */
+    assert(machine.exec_program_active);
+    assert(machine.caller_context_depth == 1u);
+    assert(machine.cpu.r[15] == DDVM_MACHINE_EXEC_RAM_BASE);
+    assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert(ddvm_machine_step(&machine)); /* ELF SVC #14 returns to saved BIN */
+    assert(!machine.exec_program_active);
+    assert(machine.caller_context_depth == 0u);
+    assert(machine.cpu.r[15] == DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS + 8u);
+    assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+    assert(ddvm_machine_step(&machine)); /* BIN resumes after elf command */
+    assert(machine.cpu.r[5] == 0x55u);
+    free(exec_ram);
     free(ram);
     free(disk);
 }

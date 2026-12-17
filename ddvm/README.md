@@ -715,9 +715,10 @@ timer, IRQ controller, and UART windows are explicitly retained at
 do not replace the architectural Generic Timer or GICv2. Android native
 initialization now uses the VB1 configuration helper and allocates the full
 board RAM size. Core regression tests validate the profile, mapped hardware
-windows, rejected overlapping RAM, and an unmapped address. The reset entry
-remains the start of the RAM image in this milestone; a ROM/firmware mapping
-and reset-vector implementation at address zero are separate future work.
+windows, rejected overlapping RAM, and an unmapped address. The canonical map is subsequently paired with the read-only firmware ROM
+and architectural reset vector introduced in C4.0.10; those later firmware
+features do not change the VB1 RAM, GICv2, PL011, or compatibility-device
+addresses.
 
 
 ## C4.0.10 — Firmware ROM, reset vector and BIOS boot foundation

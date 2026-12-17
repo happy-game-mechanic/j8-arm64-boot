@@ -1501,7 +1501,7 @@ static void writable_create_file_tests(void){
   for(size_t i=0u;i<sizeof large;i++)large[i]=(uint8_t)(i*37u+11u);
   free_blocks=fs.free_blocks_count;
   assert(ddvm_ext2_create_file(&fs,"/sub","large.bin",0644u,large,sizeof large,&inode));
-  assert(fs.free_blocks_count==free_blocks-14u);
+  assert(fs.free_blocks_count==free_blocks-15u);
   memset(large_verify,0,sizeof large_verify);
   assert(ddvm_ext2_read_path(&fs,"/sub/large.bin",0u,large_verify,sizeof large_verify,&got));
   assert(got==sizeof large&&memcmp(large,large_verify,sizeof large)==0);

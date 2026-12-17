@@ -558,12 +558,11 @@ static bool validate_indirect_tree(const ddvm_ext2_fs*f,uint32_t block,unsigned 
    }
   }
   if(depth==1u){
-   uint8_t leaf[4096];
-   if(!ddvm_ext2_read_block(f,child,leaf,sizeof(leaf)))return false;
-   for(uint32_t k=0u;k<f->block_size/4u;k++){
-    uint32_t data=rd32(leaf+k*4u);if(!data)continue;
-    for(unsigned d=0u;d<12u;d++)if(direct[d]&&direct[d]==data)return false;
-   }
+   /* At single-indirect depth, child is a data block, not another
+      pointer block. Compare its block number with direct data pointers;
+      never interpret the file's payload as an array of block numbers. */
+   for(unsigned d=0u;d<12u;d++)
+    if(direct[d]&&direct[d]==child)return false;
   }
   --*budget;
   if(depth>1u){if(!validate_indirect_tree(f,child,depth-1u,budget,allocated,ancestors,level+1u,direct,child_logical,file_blocks))return false;}

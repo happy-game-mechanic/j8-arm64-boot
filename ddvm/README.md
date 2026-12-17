@@ -794,14 +794,16 @@ service, not yet ARM BIOS code implementing diagnostics itself.
 
 ## C4.0.14 — BIOS boot manager and boot-device discovery
 
-The VB1 firmware now performs a read-only discovery pass after POST against
+The VB1 firmware performs a read-only discovery pass after POST against
 the block device explicitly attached to the machine. It validates a bounded
 primary MBR Linux partition or a CRC-validated GPT Linux filesystem partition,
-mounts the candidate through a temporary read-only ext2 view, and requires
-both regular, non-empty `/DroidDiag.bin` and `/kernel.elf` files before
-marking the medium boot-ready. Discovery reports no-device, invalid-media,
-and ready states, records the selected partition scheme and sector bounds,
-and selects USB as the preferred target only for a validated candidate.
+mounts the candidate through a temporary read-only ext2 view, and requires a
+regular, non-empty `/DroidDiag.bin` primary boot image that fits the VB1 boot
+image limit. `/kernel.elf` is not a prerequisite for primary BIN boot; it is
+available to the guest through the existing ELF execution command. Discovery
+reports no-device, invalid-media, and ready states, records the selected
+partition scheme and sector bounds, and selects USB as the preferred target
+only for a validated candidate.
 Missing or invalid media selects the firmware-setup fallback. Structured
 diagnostics expose the result, and PL011 reports the decision when configured.
 
@@ -812,3 +814,19 @@ the ROM bootstrap to the selected medium. The USB runtime contract remains
 read-only. The Core tests cover absent media, malformed/unsupported media,
 and reset clearing the discovery result; a complete bootable-media image
 integration test and physical Android USB enumeration remain later work.
+
+
+## C4.0.15A — Primary BIN boot-image layout and validation
+
+The VB1 primary boot image is `/DroidDiag.bin`. Its fixed load address is
+`0x40000000`, the beginning of the canonical 256 MiB VB1 RAM, and its entry
+offset is zero, matching the current ROM bootstrap target. The maximum image
+size reserves the top 64 KiB of RAM for the initial firmware stack. Discovery
+rejects a missing, non-regular, undersized, or oversized primary image before
+marking the attached read-only medium boot-ready. The optional `/kernel.elf`
+is not required for primary BIN boot and remains accessible through the
+existing ELF execution command.
+
+This milestone defines and validates the layout only. It does not yet read
+the image into guest RAM or change the ROM handoff sequence; those are later
+C4.0.15 stages.

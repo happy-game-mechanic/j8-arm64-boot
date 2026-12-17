@@ -1866,7 +1866,8 @@ static void test_vb1_canonical_board_profile(void) {
     assert(board_info.gicd_base == DDVM_MACHINE_VB1_GICD_BASE);
     assert(board_info.gicc_base == DDVM_MACHINE_VB1_GICC_BASE);
     bool ram_found = false, gicd_found = false, gicc_found = false;
-    bool pl011_found = false;
+    bool pl011_found = false, compat_timer_found = false;
+    bool compat_irqc_found = false, compat_uart_found = false;
     for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
         const ddvm_memory_region *region = &machine.cpu.bus.regions[i];
         if (region->base == DDVM_MACHINE_VB1_RAM_BASE &&
@@ -1878,6 +1879,12 @@ static void test_vb1_canonical_board_profile(void) {
             gicc_found = true;
         if (region->base == DDVM_MACHINE_VB1_PL011_BASE && !region->ram)
             pl011_found = true;
+        if (region->base == DDVM_MACHINE_VB1_COMPAT_TIMER_BASE && !region->ram)
+            compat_timer_found = true;
+        if (region->base == DDVM_MACHINE_VB1_COMPAT_IRQC_BASE && !region->ram)
+            compat_irqc_found = true;
+        if (region->base == DDVM_MACHINE_VB1_COMPAT_UART_BASE && !region->ram)
+            compat_uart_found = true;
     }
     bool firmware_found = false;
     for (size_t i = 0; i < machine.cpu.bus.region_count; ++i) {
@@ -1889,6 +1896,7 @@ static void test_vb1_canonical_board_profile(void) {
             firmware_found = true;
     }
     assert(ram_found && gicd_found && gicc_found && pl011_found && firmware_found);
+    assert(compat_timer_found && compat_irqc_found && compat_uart_found);
     uint32_t rom_word = 0u;
     assert(ddvm_bus_read(&machine.cpu.bus, 0u, 4u, DDVM_ACCESS_READ, &rom_word));
     assert(rom_word == UINT32_C(0xea000006));
@@ -1972,9 +1980,21 @@ static void test_vb1_canonical_board_profile(void) {
     assert(machine.firmware.post_status == DDVM_FIRMWARE_POST_NOT_RUN);
     assert(machine.firmware.post_checks == 0u);
 
-    ddvm_machine_config invalid = config;
-    invalid.ram_base = UINT32_C(0x08000000);
-    assert(!ddvm_machine_init(&machine, &invalid, invalid.ram_base));
+    /* Generic machine configurations must reject RAM over reserved MMIO. */
+    uint8_t overlap_ram[64] = {0};
+    ddvm_machine_config overlap_config = {
+        .ram = overlap_ram, .ram_size = sizeof(overlap_ram),
+        .ram_base = DDVM_MACHINE_GICD_BASE,
+        .timer_base = DDVM_MACHINE_VB1_COMPAT_TIMER_BASE,
+        .irqc_base = DDVM_MACHINE_VB1_COMPAT_IRQC_BASE,
+        .uart_base = DDVM_MACHINE_VB1_COMPAT_UART_BASE,
+        .timer_irq = 4u, .uart_irq = 5u
+    };
+    assert(!ddvm_machine_init(&machine, &overlap_config,
+                              overlap_config.ram_base));
+    overlap_config.ram_base = DDVM_MACHINE_VB1_PL011_BASE;
+    assert(!ddvm_machine_init(&machine, &overlap_config,
+                              overlap_config.ram_base));
     free(ram);
 }
 

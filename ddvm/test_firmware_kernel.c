@@ -73,28 +73,16 @@ static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *na
     }
     gi=(number-1u)/fs->inodes_per_group; bit=(number-1u)%fs->inodes_per_group;
     if(!ddvm_ext2_read_group(fs,gi,&group)) {
-        fprintf(stderr,"inode %s #%u: group read failed\n",name,number); return;
-    }
-    bo=(uint64_t)bit*fs->inode_size;
-    block=group.inode_table+(uint32_t)(bo/fs->block_size); off=(uint32_t)(bo%fs->block_size);
-    if(off+fs->inode_size>fs->block_size||
-       !ddvm_ext2_read_block(fs,block,raw,sizeof(raw))) {
-        fprintf(stderr,"inode %s #%u: raw read failed table=%u block=%u offset=%u\n",
-                name,number,group.inode_table,block,off); return;
-    }
-    bitmap_ok=ddvm_ext2_read_block(fs,group.inode_bitmap,bitmap,sizeof(bitmap));
-    if(bitmap_ok)allocated=(bitmap[bit/8u]&(uint8_t)(1u<<(bit%8u)))!=0u;
-    read_ok=ddvm_ext2_read_inode(fs,number,&inode);
-    const uint8_t *p=raw+off;
-    uint16_t mode=raw16(p); uint32_t size=raw32(p+4u);
-    uint32_t sectors=raw32(p+28u),flags=raw32(p+32u);
-    uint32_t pointers[15]; uint64_t file_blocks=((uint64_t)size+fs->block_size-1u)/fs->block_size;
-    uint32_t data_count=0u,metadata_count=0u; bool pointer_error=false;
-    for(unsigned i=0u;i<15u;i++)pointers[i]=raw32(p+40u+i*4u);
-    fprintf(stderr,"inode %s #%u read=%u mode=%06o size=%u links=%u blocks512=%u flags=%08x bitmap=%u bit=%u bitmap_read=%u allocated=%u file_blocks=%llu\n",
+        fprintf(stderr,"inode %s #%u read=%u mode=%06o size=%u links=%u dtime=%u blocks512=%u flags=%08x file_acl=%u dir_acl=%u bitmap=%u bit=%u bitmap_read=%u allocated=%u file_blocks=%llu\\n",
             name,number,read_ok?1u:0u,(unsigned)mode,size,
-            (unsigned)raw16(p+26u),sectors,flags,group.inode_bitmap,bit,
-            bitmap_ok?1u:0u,allocated?1u:0u,(unsigned long long)file_blocks);
+            (unsigned)raw16(p+26u),dtime,sectors,flags,file_acl,dir_acl,
+            group.inode_bitmap,bit,bitmap_ok?1u:0u,allocated?1u:0u,
+            (unsigned long long)file_blocks);
+    if(raw16(p+26u)==0u)fprintf(stderr,"  REJECT candidate: i_links_count is zero\\n");
+    if(dtime!=0u)fprintf(stderr,"  REJECT candidate: i_dtime is nonzero (%u)\\n",dtime);
+    if((flags&~0x000304fbu)!=0u)fprintf(stderr,"  REJECT candidate: unsupported inode flags (%08x)\\n",flags);
+    if((mode&0xf000u)==0x8000u&&dir_acl!=0u)
+        fprintf(stderr,"  REJECT candidate: regular-file i_dir_acl is nonzero (%u)\\n",dir_acl);
     fprintf(stderr,"  raw i_block[0..14]:");
     for(unsigned i=0u;i<15u;i++)fprintf(stderr," %u",pointers[i]);
     fputc('\n',stderr);

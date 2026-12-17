@@ -76,7 +76,21 @@ int main(int argc,char **argv) {
     assert(ddvm_ext2_mount(&ext2,&device));
     assert(ddvm_ext2_create_file(&ext2,"/","DroidDiag.bin",0755u,bin,sizeof(bin),NULL));
     assert(ddvm_ext2_create_file(&ext2,"/","kernel.elf",0644u,kernel,kernel_size,NULL));
+    {
+        uint32_t source_bin_inode=0u,source_kernel_inode=0u;
+        if(!ddvm_ext2_lookup(&ext2,"/DroidDiag.bin",&source_bin_inode) ||
+           !ddvm_ext2_lookup(&ext2,"/kernel.elf",&source_kernel_inode)) {
+            fputs("Firmware test fixture: files not visible before disk copy\\n",stderr);
+            return 2;
+        }
+        fprintf(stderr,"Firmware test fixture: source lookup BIN inode=%u kernel inode=%u\\n",
+                source_bin_inode,source_kernel_inode);
+    }
     memcpy(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs));
+    if(memcmp(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs))!=0) {
+        fputs("Firmware test fixture: partition copy mismatch\\n",stderr);
+        return 2;
+    }
     disk[510]=0x55u;disk[511]=0xaau;disk[450]=0x83u;
     put32(disk+454u,PARTITION_START);put32(disk+458u,PARTITION_SECTORS);
 

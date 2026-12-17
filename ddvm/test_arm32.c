@@ -1779,7 +1779,7 @@ static void make_firmware_boot_ext2(uint8_t *fs) {
     memset(fs, 0, 64u * 1024u);
     uint8_t *sb = fs + 1024u, *gd = fs + 2048u;
     test_put32(sb, 16u); test_put32(sb + 4u, 64u);
-    test_put32(sb + 12u, 57u); test_put32(sb + 16u, 6u);
+    test_put32(sb + 12u, 56u); test_put32(sb + 16u, 6u);
     test_put32(sb + 20u, 1u); test_put32(sb + 32u, 63u);
     test_put32(sb + 36u, 63u); test_put32(sb + 40u, 16u);
     test_put16(sb + 56u, DDVM_EXT2_SUPER_MAGIC);
@@ -1787,9 +1787,9 @@ static void make_firmware_boot_ext2(uint8_t *fs) {
     test_put32(sb + 76u, 1u); test_put32(sb + 84u, 11u);
     test_put16(sb + 88u, 128u); test_put32(sb + 96u, 2u);
     test_put32(gd, 3u); test_put32(gd + 4u, 4u);
-    test_put32(gd + 8u, 5u); test_put16(gd + 12u, 57u);
+    test_put32(gd + 8u, 5u); test_put16(gd + 12u, 56u);
     test_put16(gd + 14u, 6u); test_put16(gd + 16u, 1u);
-    for (uint32_t block = 1u; block <= 6u; ++block) {
+    for (uint32_t block = 1u; block <= 7u; ++block) {
         uint32_t bit = block - 1u;
         fs[3u * 1024u + bit / 8u] |= (uint8_t)(1u << (bit % 8u));
     }
@@ -1802,8 +1802,8 @@ static void make_firmware_boot_ext2(uint8_t *fs) {
     uint8_t *root = fs + 5u * 1024u + 128u;
     test_put16(root, 0x41edu); test_put32(root + 4u, 1024u);
     test_put16(root + 26u, 2u); test_put32(root + 28u, 2u);
-    test_put32(root + 40u, 6u);
-    uint8_t *dir = fs + 6u * 1024u;
+    test_put32(root + 40u, 7u);
+    uint8_t *dir = fs + 7u * 1024u;
     test_put32(dir, 2u); test_put16(dir + 4u, 12u);
     dir[6] = 1u; dir[7] = 2u; dir[8] = '.';
     test_put32(dir + 12u, 2u); test_put16(dir + 16u, 1012u);

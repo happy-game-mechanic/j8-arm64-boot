@@ -242,6 +242,12 @@ static int script_assign(char *line) {
     return copy_text(script_vars[slot].value,value,sizeof(script_vars[slot].value))?1:-1;
 }
 
+/* Freestanding libgcc division-by-zero hook; no hosted signal runtime exists. */
+int raise(int signal_number) {
+    (void)signal_number;
+    return 0;
+}
+
 /* Freestanding guest: provide the compiler's required memory primitive. */
 void *memset(void *destination, int value, size_t count) {
     unsigned char *bytes = (unsigned char *)destination;

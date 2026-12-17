@@ -162,7 +162,7 @@ int main(int argc, char **argv) {
 
         send_line(&machine, "return\n");
         wait_uart_text(&machine, &uart,
-                       "ELF guest returned to BIN.\r\nBIN UART> ");
+                       "Kernel returned to BIN.\r\nBIN UART> ");
 
         char probe[32];
         (void)snprintf(probe, sizeof(probe), "probe-%u\n", cycle);
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
 
     assert(count_text(uart.bytes, "DroidDiag ARM32 raw payload\r\n") == 1u);
     assert(count_text(uart.bytes, "BIN: Hello World!\r\n") == 1u);
-    assert(count_text(uart.bytes, "ELF guest returned to BIN.\r\n") ==
+    assert(count_text(uart.bytes, "Kernel returned to BIN.\r\n") ==
            TEST_CYCLES);
     assert(count_text(console.bytes, "DroidDiag DDVM console\n") ==
            TEST_CYCLES);

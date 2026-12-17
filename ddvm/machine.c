@@ -893,10 +893,15 @@ static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
                     return false;
                 }
             }
-        } else if (!guest_launch_elf(machine)) {
-            machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
-            machine->running = false;
-            machine->cpu.halted = true;
+        } else {
+            /* Preserve the legacy preloaded-ELF route for non-firmware
+               machines, with a zero status returned to the BIN caller. */
+            machine->cpu.r[0] = 0u;
+            if (!guest_launch_elf(machine)) {
+                machine->stop_reason = DDVM_STOP_BAD_SYSCALL;
+                machine->running = false;
+                machine->cpu.halted = true;
+            }
         }
         return true;
     }

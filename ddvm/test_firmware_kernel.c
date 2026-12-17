@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { DISK_SECTORS = 256u, PARTITION_START = 16u,
-       PARTITION_SECTORS = 128u, FS_BYTES = 64u * 1024u };
+enum { DISK_SECTORS = 1024u, PARTITION_START = 16u,
+       PARTITION_SECTORS = 512u, FS_BYTES = 256u * 1024u };
 
 static void put16(uint8_t *p, uint16_t v) {
     p[0]=(uint8_t)v; p[1]=(uint8_t)(v>>8);
@@ -19,16 +19,16 @@ static void put32(uint8_t *p, uint32_t v) {
 static void make_ext2(uint8_t *fs) {
     memset(fs,0,FS_BYTES);
     uint8_t *sb=fs+1024u,*gd=fs+2048u;
-    put32(sb,16u); put32(sb+4u,64u); put32(sb+12u,56u);
-    put32(sb+16u,6u); put32(sb+20u,1u); put32(sb+32u,63u);
-    put32(sb+36u,63u); put32(sb+40u,16u);
+    put32(sb,16u); put32(sb+4u,256u); put32(sb+12u,248u);
+    put32(sb+16u,6u); put32(sb+20u,1u); put32(sb+32u,255u);
+    put32(sb+36u,255u); put32(sb+40u,16u);
     put16(sb+56u,DDVM_EXT2_SUPER_MAGIC); put16(sb+58u,1u);
     put16(sb+60u,1u); put32(sb+76u,1u); put32(sb+84u,11u);
     put16(sb+88u,128u); put32(sb+96u,2u);
     put32(gd,3u); put32(gd+4u,4u); put32(gd+8u,5u);
-    put16(gd+12u,56u); put16(gd+14u,6u); put16(gd+16u,1u);
+    put16(gd+12u,248u); put16(gd+14u,6u); put16(gd+16u,1u);
     for(uint32_t b=1u;b<=7u;++b) fs[3u*1024u+(b-1u)/8u]|=(uint8_t)(1u<<((b-1u)%8u));
-    for(uint32_t b=63u;b<8192u;++b) fs[3u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
+    for(uint32_t b=255u;b<8192u;++b) fs[3u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
     for(uint32_t b=0u;b<10u;++b) fs[4u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
     for(uint32_t b=16u;b<8192u;++b) fs[4u*1024u+b/8u]|=(uint8_t)(1u<<(b%8u));
     uint8_t *root=fs+5u*1024u+128u;

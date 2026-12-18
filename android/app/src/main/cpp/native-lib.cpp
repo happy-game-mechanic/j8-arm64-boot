@@ -477,6 +477,65 @@ Java_org_droiddiag_app_MainActivity_nativeStop(JNIEnv *, jobject) {
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_org_droiddiag_app_MainActivity_nativeNetworkSetLink(JNIEnv *, jobject,
+                                                          jint interface_id,
+                                                          jboolean link_up) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized || interface_id < 0 ||
+        interface_id >= static_cast<jint>(DDVM_NET_INTERFACE_COUNT))
+        return JNI_FALSE;
+    return ddvm_machine_network_set_link(&g_engine->machine,
+        static_cast<unsigned>(interface_id), link_up == JNI_TRUE)
+        ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_droiddiag_app_MainActivity_nativeNetworkDequeueTx(JNIEnv *env, jobject,
+                                                            jint interface_id) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized || interface_id < 0 ||
+        interface_id >= static_cast<jint>(DDVM_NET_INTERFACE_COUNT))
+        return nullptr;
+    uint8_t packet[DDVM_NET_MAX_PACKET_SIZE];
+    size_t length = 0u;
+    if (!ddvm_machine_network_dequeue_tx(&g_engine->machine,
+            static_cast<unsigned>(interface_id), packet, sizeof(packet), &length) ||
+        length == 0u || length > sizeof(packet))
+        return nullptr;
+    jbyteArray result = env->NewByteArray(static_cast<jsize>(length));
+    if (!result) return nullptr;
+    env->SetByteArrayRegion(result, 0, static_cast<jsize>(length),
+                            reinterpret_cast<const jbyte *>(packet));
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(result);
+        return nullptr;
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_droiddiag_app_MainActivity_nativeNetworkReceive(JNIEnv *env, jobject,
+                                                          jint interface_id,
+                                                          jbyteArray packet_array) {
+    if (!packet_array) return JNI_FALSE;
+    const jsize length = env->GetArrayLength(packet_array);
+    if (length < static_cast<jsize>(DDVM_NET_MIN_PACKET_SIZE) ||
+        length > static_cast<jsize>(DDVM_NET_MAX_PACKET_SIZE) ||
+        interface_id < 0 ||
+        interface_id >= static_cast<jint>(DDVM_NET_INTERFACE_COUNT))
+        return JNI_FALSE;
+    std::vector<jbyte> packet(static_cast<size_t>(length));
+    env->GetByteArrayRegion(packet_array, 0, length, packet.data());
+    if (env->ExceptionCheck()) return JNI_FALSE;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_engine || !g_engine->initialized) return JNI_FALSE;
+    return ddvm_machine_network_receive(&g_engine->machine,
+        static_cast<unsigned>(interface_id), packet.data(),
+        static_cast<size_t>(length)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_org_droiddiag_app_MainActivity_nativeReset(JNIEnv *, jobject) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_engine || !g_engine->initialized) return JNI_FALSE;

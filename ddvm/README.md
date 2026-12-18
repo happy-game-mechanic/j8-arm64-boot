@@ -978,3 +978,22 @@ This is guest-side virtual-device/protocol code only; no Android host socket
 backend, physical Wi-Fi association, or simultaneous physical radio support
 is added.
 
+
+
+## MWIFI.6.1 — Android DDVM network-controller attachment
+
+The Android native library now compiles the existing virtual network controller
+and attaches it to the VB1 machine used by the Android VM. The Android profile
+maps the controller at `0x10001000` and routes its shared receive interrupt
+through legacy IRQ 6. The canonical VB1 configuration helper remains unchanged
+and keeps networking disabled unless a platform explicitly supplies a network
+MMIO base and IRQ. All four virtual interfaces therefore become visible to
+the Android-hosted guest, but their host-controlled links remain down until a
+later Android network-backend milestone supplies packet ingress/egress and
+link-state updates.
+
+This attachment does not request Android network permissions, discover host
+networks, create sockets, associate with Wi-Fi, or claim physical multi-radio
+support. Android native compilation and device execution must be validated by
+the Android-specific build/test workflow; Core CI alone does not establish
+those results.

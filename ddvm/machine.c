@@ -1762,3 +1762,11 @@ bool ddvm_machine_network_dequeue_tx(ddvm_machine *machine,
     return ddvm_net_controller_dequeue_tx(&machine->network, interface_id,
                                           packet, capacity, length);
 }
+
+bool ddvm_machine_network_set_link(ddvm_machine *machine,
+                                   unsigned interface_id, bool link_up) {
+    if (!machine || !machine->initialized || machine->network_base == 0u)
+        return false;
+    return ddvm_net_controller_set_link(&machine->network, interface_id,
+                                        link_up);
+}

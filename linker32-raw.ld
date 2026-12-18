@@ -2,7 +2,8 @@ ENTRY(_start)
 
 SECTIONS
 {
-    . = 0x80008000;
+    /* Legacy BIN defaults to 0x80008000; VB1 firmware passes its load base. */
+    . = DEFINED(__ddvm_raw_load_address) ? __ddvm_raw_load_address : 0x80008000;
 
     .text : ALIGN(16) {
         KEEP(*(.text.boot))

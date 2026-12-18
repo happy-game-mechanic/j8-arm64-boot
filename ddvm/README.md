@@ -1026,3 +1026,17 @@ real `/kernel.elf` through the existing `elf` command, and checks return to
 BIN. On non-VB1 machine profiles BIOS POST is correctly reported as
 `NOT RUN`. These are virtual integration tests; they do not replace Android
 compilation or physical-device testing.
+
+
+## C4.0.17A — VB1-addressed primary BIN build
+
+The firmware boot loader places `/DroidDiag.bin` at `0x40000000`, so the
+primary firmware image must also be linked for that address. The existing
+legacy `raw-bin` remains linked at `0x80008000` for the secondary high-RAM
+BIN loader and its existing tests. The new `firmware-bin` target builds the
+same raw BIN sources with a VB1 link base of `0x40000000`; the startup stack
+and BSS symbols therefore resolve inside the canonical VB1 RAM mapping.
+The firmware integration test now places this VB1-addressed image at
+`/DroidDiag.bin` on its synthetic ext2 boot disk. This keeps legacy BIN
+loading unchanged while testing the real firmware load address. It is still
+virtual integration coverage, not physical-device testing.

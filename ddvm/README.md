@@ -954,3 +954,27 @@ queue-full and invalid-input rejection, per-interface interrupt clearing,
 CPU IRQ-line synchronization, and architectural IRQ exception delivery.
 This remains a virtual packet boundary: no Android socket backend, IP stack,
 or physical Wi-Fi connection is introduced.
+
+## MWIFI.5 — Guest Ethernet, ARP, and IPv4 foundation
+
+The freestanding ARM32 guest now includes a reusable MMIO NIC driver in
+`guest/net.h` and `guest/net.c`. It selects one of the four discovered
+interfaces, validates the controller capability contract, reads its MAC
+address, enables/disables the interface, checks host-controlled link state,
+and transfers complete Ethernet frames through the bounded TX/RX staging
+windows. The driver does not assume that a virtual link is physically backed
+by Wi-Fi.
+
+The protocol helpers provide bounded Ethernet-II parsing, ARP request frame
+construction and ARP packet validation, plus IPv4 header validation,
+length/checksum checks, and source/destination extraction. IPv4 transport
+protocols, address configuration, routing, DHCP, DNS, TCP, and UDP are not
+implemented in this foundation step.
+
+The native `test_guest_net` target validates Ethernet bounds, ARP request
+encoding/decoding, and IPv4 header checksums and malformed-header rejection.
+The guest ELF build also compiles the driver into the freestanding image.
+This is guest-side virtual-device/protocol code only; no Android host socket
+backend, physical Wi-Fi association, or simultaneous physical radio support
+is added.
+

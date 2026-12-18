@@ -128,6 +128,23 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
          overlaps(config->exec_ram_base, exec_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
          overlaps(config->exec_ram_base, exec_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
         return false;
+    if (config->network_base != 0u &&
+        (overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->ram_base, ram_size) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
+         (config->bin_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->bin_ram_base, bin_ram_size)) ||
+         (config->exec_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->exec_ram_base, exec_ram_size)))
+        return false;
+
     return !overlaps(config->ram_base, ram_size, DDVM_MACHINE_PL011_UART_BASE,
                      DDVM_MACHINE_PL011_UART_SIZE) &&
            !overlaps(config->timer_base, DDVM_MACHINE_TIMER_SIZE,
@@ -259,8 +276,10 @@ bool ddvm_machine_init(ddvm_machine *machine,
     machine->timer_base = config->timer_base;
     machine->irqc_base = config->irqc_base;
     machine->uart_base = config->uart_base;
+    machine->network_base = config->network_base;
     machine->timer_irq = config->timer_irq;
     machine->uart_irq = config->uart_irq;
+    machine->network_irq = config->network_irq;
     machine->uart_tx_context = config->uart_tx_context;
     machine->uart_tx = config->uart_tx;
     machine->guest_io_context = config->guest_io_context;
@@ -475,6 +494,9 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
+    if (machine->network_base != 0u)
+        ddvm_net_controller_init(&machine->network, &machine->irqc,
+                                 machine->network_irq);
     if (machine->vb1_firmware_enabled)
         ddvm_arm32_reset_vb1(&machine->cpu);
     else

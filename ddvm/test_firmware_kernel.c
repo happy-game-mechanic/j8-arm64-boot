@@ -285,6 +285,22 @@ int main(int argc,char **argv) {
         assert(ddvm_machine_step(&machine));
         ++bin_steps;
     }
+    if (strstr(uart_log.bytes,"DDVM HARDWARE DIAGNOSTICS")==NULL) {
+        fprintf(stderr,
+                "Firmware BIN diagnostic SVC failure: pc=0x%08x "
+                "cpsr=0x%08x spsr_svc=0x%08x lr_svc=0x%08x "
+                "svc_immediate=0x%08x exception=%u exception_pc=0x%08x "
+                "running=%u stop=%u firmware=%u instructions=%llu "
+                "uart_bytes=%zu\\n",
+                machine.cpu.r[15],machine.cpu.cpsr,machine.cpu.spsr[3],
+                machine.cpu.banked[3][6],machine.cpu.svc_immediate,
+                (unsigned)machine.last_exception,machine.last_exception_address,
+                machine.running?1u:0u,(unsigned)machine.stop_reason,
+                (unsigned)machine.firmware.status,
+                (unsigned long long)machine.cpu.instructions,uart_log.length);
+        fprintf(stderr,"Firmware BIN UART capture (%zu bytes):\\n%.*s\\n",
+                uart_log.length,(int)uart_log.length,uart_log.bytes);
+    }
     assert(strstr(uart_log.bytes,"DDVM HARDWARE DIAGNOSTICS")!=NULL);
     assert(strstr(uart_log.bytes,"BIOS POST: PASS")!=NULL);
     assert(strstr(uart_log.bytes,"RAM: PASS")!=NULL);

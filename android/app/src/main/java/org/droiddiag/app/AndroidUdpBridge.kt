@@ -38,7 +38,9 @@ internal class AndroidUdpBridge(
         val socket: DatagramSocket,
         val guestIp: Int,
         val guestPort: Int,
-        var guestMac: ByteArray
+        var guestMac: ByteArray,
+        @Volatile var active: Boolean = true,
+        @Volatile var lastActivityNanos: Long = System.nanoTime()
     )
 
     @Volatile private var running = false
@@ -77,10 +79,26 @@ internal class AndroidUdpBridge(
         val flows = LinkedHashMap<FlowKey, Flow>()
         var boundNetwork: Network? = null
         var linkUp = false
+        var lastProbeNanos = 0L
 
         fun closeFlows() {
-            flows.values.forEach { it.socket.close() }
+            flows.values.forEach {
+                it.active = false
+                it.socket.close()
+            }
             flows.clear()
+        }
+
+        fun probeNetwork(network: Network): Boolean {
+            lastProbeNanos = System.nanoTime()
+            val probe = try {
+                DatagramSocket(null).also { socket ->
+                    network.bindSocket(socket)
+                    socket.bind(InetSocketAddress(0))
+                }
+            } catch (_: Exception) { null }
+            probe?.close()
+            return probe != null
         }
         fun updateLink(value: Boolean) {
             if (linkUp != value) {
@@ -96,15 +114,24 @@ internal class AndroidUdpBridge(
                     closeFlows()
                     updateLink(false)
                     boundNetwork = requestedNetwork
-                    if (requestedNetwork != null) {
-                        val probe = try {
-                            DatagramSocket(null).also { socket ->
-                                requestedNetwork.bindSocket(socket)
-                                socket.bind(InetSocketAddress(0))
-                            }
-                        } catch (_: Exception) { null }
-                        probe?.close()
-                        updateLink(probe != null)
+                    if (requestedNetwork != null) updateLink(probeNetwork(requestedNetwork))
+                } else if (requestedNetwork != null &&
+                    System.nanoTime() - lastProbeNanos >= 2_000_000_000L) {
+                    if (!probeNetwork(requestedNetwork)) {
+                        closeFlows()
+                        updateLink(false)
+                    } else {
+                        updateLink(true)
+                    }
+                }
+
+                val staleFlows = flows.entries.iterator()
+                while (staleFlows.hasNext()) {
+                    val flow = staleFlows.next().value
+                    if (System.nanoTime() - flow.lastActivityNanos >= 120_000_000_000L) {
+                        flow.active = false
+                        flow.socket.close()
+                        staleFlows.remove()
                     }
                 }
 
@@ -219,17 +246,20 @@ internal class AndroidUdpBridge(
 
         val activeFlow = flow ?: return
         val payload = frame.copyOfRange(udp + 8, udp + udpLength)
+        activeFlow.lastActivityNanos = System.nanoTime()
         activeFlow.socket.send(DatagramPacket(payload, payload.size, remoteAddress, remotePort))
     }
 
     private fun startReceiver(interfaceId: Int, key: FlowKey, flow: Flow, remoteIp: ByteArray) {
         Thread({
             val buffer = ByteArray(MAX_UDP_PAYLOAD)
-            while (running && !flow.socket.isClosed) {
+            while (running && flow.active && !flow.socket.isClosed) {
                 try {
                     val packet = DatagramPacket(buffer, buffer.size)
                     flow.socket.receive(packet)
-                    if (!packet.address.address.contentEquals(remoteIp) || packet.port != key.remotePort) continue
+                    if (!flow.active || !packet.address.address.contentEquals(remoteIp) ||
+                        packet.port != key.remotePort) continue
+                    flow.lastActivityNanos = System.nanoTime()
                     val reply = buildUdpReply(
                         flow.guestMac, flow.guestIp, flow.guestPort,
                         remoteIp, key.remotePort, packet.data.copyOf(packet.length)

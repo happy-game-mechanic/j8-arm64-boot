@@ -278,5 +278,11 @@ void ddvm_machine_tick(ddvm_machine *, uint32_t ticks);
 /* Advance the architectural Generic Timer from elapsed virtual nanoseconds. */
 void ddvm_machine_advance_time_ns(ddvm_machine *, uint64_t elapsed_ns);
 bool ddvm_machine_uart_receive(ddvm_machine *, uint8_t value);
+/* Host-side packet boundary for an attached virtual network controller. */
+bool ddvm_machine_network_receive(ddvm_machine *, unsigned interface_id,
+                                  const void *packet, size_t length);
+bool ddvm_machine_network_dequeue_tx(ddvm_machine *, unsigned interface_id,
+                                     void *packet, size_t capacity,
+                                     size_t *length);
 
 #endif

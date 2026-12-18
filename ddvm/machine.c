@@ -933,6 +933,7 @@ static uint32_t guest_hardware_diagnostics(ddvm_machine *machine) {
 
     uint32_t version = 0u, count = 0u, capabilities = 0u;
     uint32_t selected = 0u;
+    bool selected_valid = false;
     const uint32_t required_capabilities =
         DDVM_NET_CAP_MULTI_INTERFACE |
         DDVM_NET_CAP_INDEPENDENT_MAC |
@@ -955,6 +956,7 @@ static uint32_t guest_hardware_diagnostics(ddvm_machine *machine) {
             machine->network_base + DDVM_NET_REG_SELECT, 4u,
             DDVM_ACCESS_READ, &selected) &&
         selected < DDVM_NET_INTERFACE_COUNT;
+    selected_valid = passed;
 
     uint32_t mac_low[DDVM_NET_INTERFACE_COUNT] = {0};
     uint32_t mac_high[DDVM_NET_INTERFACE_COUNT] = {0};
@@ -992,7 +994,7 @@ static uint32_t guest_hardware_diagnostics(ddvm_machine *machine) {
     }
 
     /* Preserve the guest-visible interface selection across diagnostics. */
-    if (selected < DDVM_NET_INTERFACE_COUNT &&
+    if (selected_valid &&
         !ddvm_bus_write(&machine->cpu.bus,
             machine->network_base + DDVM_NET_REG_SELECT, 4u, selected))
         passed = false;

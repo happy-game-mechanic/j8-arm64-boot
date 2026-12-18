@@ -1740,3 +1740,25 @@ bool ddvm_machine_uart_receive(ddvm_machine *machine, uint8_t value) {
     sync_irq(machine);
     return accepted;
 }
+
+bool ddvm_machine_network_receive(ddvm_machine *machine,
+                                  unsigned interface_id,
+                                  const void *packet, size_t length) {
+    if (!machine || !machine->initialized || machine->network_base == 0u)
+        return false;
+    if (!ddvm_net_controller_receive(&machine->network, interface_id,
+                                     packet, length))
+        return false;
+    sync_irq(machine);
+    return true;
+}
+
+bool ddvm_machine_network_dequeue_tx(ddvm_machine *machine,
+                                     unsigned interface_id,
+                                     void *packet, size_t capacity,
+                                     size_t *length) {
+    if (!machine || !machine->initialized || machine->network_base == 0u)
+        return false;
+    return ddvm_net_controller_dequeue_tx(&machine->network, interface_id,
+                                          packet, capacity, length);
+}

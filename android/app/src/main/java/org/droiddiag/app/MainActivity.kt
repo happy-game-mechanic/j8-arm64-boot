@@ -1115,6 +1115,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unregisterAndroidNetworkDiscovery()
         stopExecution()
         destroyEngine()
         super.onDestroy()

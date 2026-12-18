@@ -1092,6 +1092,12 @@ static void test_machine_network_controller(void) {
                           DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
     assert(ddvm_net_controller_set_link(&machine.network, 2u, true));
     assert(ddvm_irqc_set_enabled(&machine.irqc, config.network_irq, true));
+    assert(machine.network.irqc == &machine.irqc);
+    assert(machine.network.interfaces[2].mtu == 1500u);
+    assert(machine.network.interfaces[2].control ==
+           (DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
+    assert(machine.network.interfaces[2].link_up);
+    assert(machine.network.interfaces[2].rx_count == 0u);
     assert(ddvm_net_controller_receive(&machine.network, 2u, packet,
                                         sizeof(packet)));
     assert(ddvm_irqc_irq_asserted(&machine.irqc));

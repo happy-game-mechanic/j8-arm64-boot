@@ -8,6 +8,7 @@
 #include "ext2.h"
 #include "partition.h"
 #include "ramfs.h"
+#include "network.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -79,7 +80,8 @@ typedef struct {
     void *block_read_context;
     ddvm_block_read_fn block_read;
     uint32_t ram_base, timer_base, irqc_base, uart_base;
-    unsigned timer_irq, uart_irq;
+    uint32_t network_base;
+    unsigned timer_irq, uart_irq, network_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;
     void *guest_io_context;
@@ -217,10 +219,12 @@ typedef struct {
     ddvm_gicv2 gicv2;
     ddvm_virtual_timer timer;
     ddvm_uart uart;
+    ddvm_net_controller network;
     uint32_t reset_entry, elf_entry, timer_base, irqc_base, uart_base;
+    uint32_t network_base;
     uint32_t image_load_address, image_size;
     uint32_t last_exception_address;
-    unsigned timer_irq, uart_irq;
+    unsigned timer_irq, uart_irq, network_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;
     void *guest_io_context;

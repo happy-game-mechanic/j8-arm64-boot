@@ -255,8 +255,10 @@ class MainActivity : Activity() {
                     position: Int, id: Long
                 ) {
                     if (!renderingNetworkBindings) {
+                        val currentPosition = spinner.selectedItemPosition
                         setSelectedNetworkForInterface(
-                            interfaceId, if (position == 0) null else entries.getOrNull(position - 1)?.key
+                            interfaceId,
+                            if (currentPosition == 0) null else entries.getOrNull(currentPosition - 1)?.key
                         )
                     }
                 }

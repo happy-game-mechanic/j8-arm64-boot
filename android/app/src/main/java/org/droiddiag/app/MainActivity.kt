@@ -706,7 +706,8 @@ class MainActivity : Activity() {
     private fun showPage(index: Int) {
         if (operationInProgress) return
         val target = index.coerceIn(0, 2)
-        if (target > 0 && (usbDevice == null || usbDeviceInfo == null)) {
+        if (target > pageFlipper.displayedChild && target > 0 &&
+            (usbDevice == null || usbDeviceInfo == null)) {
             statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
             return
         }

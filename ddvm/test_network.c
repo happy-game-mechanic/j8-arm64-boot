@@ -45,6 +45,22 @@ static void test_virtual_network_controller(void) {
     assert(!ddvm_net_controller_dequeue_tx(&network, 0u, received,
                                             sizeof(received), &length));
 
+    for (size_t queued = 0; queued < DDVM_NET_QUEUE_DEPTH; ++queued) {
+        assert(ddvm_bus_write(&bus, 0x3114u, 4u, sizeof(frame)));
+        for (size_t i = 0; i < sizeof(frame); ++i)
+            assert(ddvm_bus_write(&bus, 0x3200u + (uint32_t)i, 1u, frame[i]));
+        assert(ddvm_bus_write(&bus, 0x3118u, 4u, 1u));
+    }
+    assert(ddvm_bus_read(&bus, 0x3104u, 4u, DDVM_ACCESS_READ, &value));
+    assert((value & DDVM_NET_STATUS_TX_FULL) != 0u);
+    assert(ddvm_bus_write(&bus, 0x3114u, 4u, sizeof(frame)));
+    for (size_t i = 0; i < sizeof(frame); ++i)
+        assert(ddvm_bus_write(&bus, 0x3200u + (uint32_t)i, 1u, frame[i]));
+    assert(!ddvm_bus_write(&bus, 0x3118u, 4u, 1u));
+    for (size_t queued = 0; queued < DDVM_NET_QUEUE_DEPTH; ++queued)
+        assert(ddvm_net_controller_dequeue_tx(&network, 0u, received,
+                                               sizeof(received), &length));
+
     assert(ddvm_net_controller_receive(&network, 0u, frame, sizeof(frame)));
     assert(ddvm_irqc_set_enabled(&irqc, 7u, true));
     assert(ddvm_irqc_irq_asserted(&irqc));
@@ -64,8 +80,14 @@ static void test_virtual_network_controller(void) {
     select_interface(&bus, 1u);
     assert(ddvm_bus_write(&bus, 0x3100u, 4u, DDVM_NET_CONTROL_ENABLE));
     assert(ddvm_net_controller_set_link(&network, 1u, true));
-    assert(ddvm_net_controller_receive(&network, 1u, frame, sizeof(frame)));
+    for (size_t queued = 0; queued < DDVM_NET_QUEUE_DEPTH; ++queued)
+        assert(ddvm_net_controller_receive(&network, 1u, frame, sizeof(frame)));
+    assert(!ddvm_net_controller_receive(&network, 1u, frame, sizeof(frame)));
+    assert(network.interfaces[1].rx_count == DDVM_NET_QUEUE_DEPTH);
     assert(!ddvm_irqc_irq_asserted(&irqc));
+    for (size_t queued = 0; queued < DDVM_NET_QUEUE_DEPTH; ++queued) {
+        assert(ddvm_bus_write(&bus, 0x3120u, 4u, 1u));
+    }
     assert(!ddvm_net_controller_receive(&network, 4u, frame, sizeof(frame)));
     assert(!ddvm_net_controller_receive(&network, 1u, frame, 0u));
     assert(!ddvm_net_controller_receive(&network, 1u, frame,

@@ -93,5 +93,48 @@ interfaces to Android networks, forward guest packets, create sockets, configure
 DHCP/DNS, scan for Wi-Fi access points, or associate with Wi-Fi networks.
 Multiple Android network records do not guarantee simultaneous physical Wi-Fi
 associations; availability is determined by Android and the device hardware.
-The callback is unregistered with the activity lifecycle. No VM boot or native
-controller behavior is changed by this milestone.
+The callback is normally unregistered when the activity stops; while a VM is
+running it remains registered so network-loss events can clear the selected
+binding. It is released when the activity is destroyed. No VM boot or native
+controller behavior was changed by the discovery milestone.
+
+
+## MWIFI.6.3A — per-interface Android UDP bridge
+
+The VM page provides four independent Android-network selectors, one for each
+DDVM virtual interface. Every selector starts **Unbound**; no interface is
+silently assigned to the default network. A user may select the same Android
+`Network` for multiple virtual interfaces or choose different networks. The
+selected Android `Network` is used to bind that interface's UDP sockets with
+`Network.bindSocket`. A successful socket-binding probe controls the virtual
+link state; it does not prove internet reachability or a physical Wi-Fi
+association.
+
+The bridge uses this fixed guest IPv4 plan:
+
+| DDVM interface | Guest IPv4 |
+| --- | --- |
+| Gateway | `10.77.0.1` |
+| vNIC 0 | `10.77.0.2/24` |
+| vNIC 1 | `10.77.0.3/24` |
+| vNIC 2 | `10.77.0.4/24` |
+| vNIC 3 | `10.77.0.5/24` |
+
+The gateway MAC is `02:44:44:56:00:01`. The host answers ARP requests for
+`10.77.0.1` and translates valid guest IPv4/UDP frames into UDP datagrams on
+the selected Android network. UDP replies are reconstructed as guest Ethernet,
+IPv4, and UDP frames. Each interface has its own worker and socket-flow table,
+with at most 16 concurrent flows and a 120-second idle-flow expiry. Network
+rebinding or loss closes that interface's flows and lowers its virtual link;
+other interfaces and the DDVM VM lifecycle remain independent.
+
+This is a deliberately narrow UDP gateway, **not** a general Ethernet bridge
+or complete guest IP stack. The guest must use the documented static IPv4
+address and gateway; DHCP and automatic guest address configuration are not
+implemented. TCP, DNS, ICMP, IPv6, fragmented IPv4, raw 802.11, Wi-Fi scanning,
+SSID access, and Wi-Fi association are not implemented. The bridge does not
+create additional physical radios or guarantee simultaneous Wi-Fi associations;
+Android and device hardware decide which networks can actually be active.
+
+The Android manifest permissions for this path are `INTERNET` and
+`ACCESS_NETWORK_STATE`; no location or Wi-Fi-scan permission is requested.

@@ -1079,7 +1079,7 @@ static void test_machine_network_controller(void) {
     };
     ddvm_machine machine;
     uint32_t value = 0u;
-    const uint8_t packet[] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u};
+    const uint8_t packet[64] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u};
 
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(ddvm_bus_read(&machine.cpu.bus, config.network_base +

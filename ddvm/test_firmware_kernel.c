@@ -271,7 +271,7 @@ int main(int argc,char **argv) {
                 machine.last_exception_address);
     }
     assert(machine.exec_program_active);
-    assert(machine.cpu.r[15]==DDVM_MACHINE_EXEC_RAM_BASE);
+    assert(machine.cpu.r[15]==machine.exec_entry);
     assert(machine.cpu.r[13]>=DDVM_MACHINE_EXEC_RAM_BASE);
     assert(machine.cpu.r[13]<(uint64_t)DDVM_MACHINE_EXEC_RAM_BASE+DDVM_MACHINE_EXEC_RAM_SIZE);
 

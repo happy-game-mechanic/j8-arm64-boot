@@ -239,7 +239,7 @@ class MainActivity : Activity() {
             val selectedIndex = previous?.let { selected ->
                 entries.indexOfFirst { it.key == selected }.takeIf { it >= 0 }?.plus(1)
             } ?: 0
-            if (previous != null && selectedIndex == 0) selectedAndroidNetworks[interfaceId] = null
+            if (previous != null && selectedIndex == 0) setSelectedNetworkForInterface(interfaceId, null)
             val labels = listOf("Unbound — select Android network") +
                 entries.mapIndexed { index, entry -> "${index + 1}. ${entry.value}" }
             val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
@@ -248,7 +248,7 @@ class MainActivity : Activity() {
             spinner.setSelection(selectedIndex, false)
             spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: AdapterView<*>?) {
-                    selectedAndroidNetworks[interfaceId] = null
+                    setSelectedNetworkForInterface(interfaceId, null)
                 }
                 override fun onItemSelected(
                     parent: AdapterView<*>?, view: android.view.View?,
@@ -497,7 +497,7 @@ class MainActivity : Activity() {
         vmPage.addView(networkLabel)
         vmPage.addView(sectionHeading("VIRTUAL INTERFACE NETWORK BINDINGS"))
         vmPage.addView(TextView(this).apply {
-            text = "Choose each binding explicitly. Unbound interfaces remain disconnected; one Android Network may be selected for more than one virtual interface. UDP bridge activation is implemented separately."
+            text = "Choose each binding explicitly. Unbound interfaces remain disconnected; one Android Network may serve multiple vNICs. The VM forwards IPv4 UDP only; TCP, DHCP and DNS are not provided."
             textSize = 12f
             setTextColor(0xff64748b.toInt())
             setPadding(0, 0, 0, 8)
@@ -1095,7 +1095,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        unregisterAndroidNetworkDiscovery()
+        if (!executionRequested) unregisterAndroidNetworkDiscovery()
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false

@@ -336,14 +336,21 @@ int main(int argc,char **argv) {
     assert(sent==sizeof(input)-1u);
     assert(!machine.exec_program_active);
     assert(machine.caller_context_depth==0u);
-    assert(machine.cpu.r[15]==DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+8u);
+    uint64_t return_steps=0u;
+    while(!strstr(uart_log.bytes,"Kernel returned to BIN.") && machine.running &&
+          return_steps<1000000u) {
+        assert(ddvm_machine_step(&machine));
+        ++return_steps;
+    }
+    assert(strstr(uart_log.bytes,"Kernel returned to BIN.")!=NULL);
+    assert(strstr(uart_log.bytes,"BIN UART> ")!=NULL);
+    assert(machine.firmware.status==DDVM_FIRMWARE_HANDED_OFF);
+    assert(machine.cpu.r[15]>=DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS);
+    assert(machine.cpu.r[15]<(uint64_t)DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+bin_size);
     captured.bytes[captured.length]='\0';
     assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
     assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
-    assert(machine.cpu.r[4]==0x42u);
-    assert(ddvm_machine_step(&machine));
-    assert(machine.cpu.r[5]==0x55u);
-    puts("DDVM firmware boot with real guest kernel ELF and return: PASS");
+    puts("DDVM actual BIN hardware diagnostics, kernel ELF handoff and return: PASS");
     free(bin);free(kernel);free(exec_ram);free(ram);free(disk);
     return 0;
 }

@@ -22,6 +22,9 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.Spinner
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.ProgressBar
 import android.text.InputType
@@ -119,6 +122,9 @@ class MainActivity : Activity() {
 
     private var networkCallbackRegistered = false
     private val observedAndroidNetworks = LinkedHashMap<Network, String>()
+    private val selectedAndroidNetworks = arrayOfNulls<Network>(4)
+    private val networkBindingSpinners = mutableListOf<Spinner>()
+    private var renderingNetworkBindings = false
 
     private val androidNetworkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -216,13 +222,49 @@ class MainActivity : Activity() {
             "${index + 1}. ${entry.value}$active"
         }
         networkLabel.text = if (lines.isEmpty()) {
-            "No Android networks currently reported. This is host discovery only; no guest packet bridge is active."
+            "No Android networks currently reported. Select a network for each virtual interface when one becomes available."
         } else {
-            "Android networks detected: ${lines.size}\n" +
-                lines.joinToString("\n") +
-                "\nHost discovery only · guest traffic is not bridged."
+            "Android networks detected: ${lines.size}\n" + lines.joinToString("\n")
         }
+        renderNetworkBindings()
     }
+
+    private fun renderNetworkBindings() {
+        if (networkBindingSpinners.size != 4) return
+        renderingNetworkBindings = true
+        val entries = observedAndroidNetworks.entries.toList()
+        networkBindingSpinners.forEachIndexed { interfaceId, spinner ->
+            val previous = selectedAndroidNetworks[interfaceId]
+            val selectedIndex = previous?.let { selected ->
+                entries.indexOfFirst { it.key == selected }.takeIf { it >= 0 }?.plus(1)
+            } ?: 0
+            if (previous != null && selectedIndex == 0) selectedAndroidNetworks[interfaceId] = null
+            val labels = listOf("Unbound — select Android network") +
+                entries.mapIndexed { index, entry -> "${index + 1}. ${entry.value}" }
+            val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            spinner.adapter = adapter
+            spinner.setSelection(selectedIndex, false)
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {
+                    selectedAndroidNetworks[interfaceId] = null
+                }
+                override fun onItemSelected(
+                    parent: AdapterView<*>?, view: android.view.View?,
+                    position: Int, id: Long
+                ) {
+                    if (!renderingNetworkBindings) {
+                        selectedAndroidNetworks[interfaceId] =
+                            if (position == 0) null else entries.getOrNull(position - 1)?.key
+                    }
+                }
+            }
+        }
+        renderingNetworkBindings = false
+    }
+
+    private fun selectedNetworkForInterface(interfaceId: Int): Network? =
+        if (interfaceId in 0..3) selectedAndroidNetworks[interfaceId] else null
 
     private fun registerAndroidNetworkDiscovery() {
         if (networkCallbackRegistered) return
@@ -445,6 +487,29 @@ class MainActivity : Activity() {
             setBackgroundColor(0xffffffff.toInt())
         }
         vmPage.addView(networkLabel)
+        vmPage.addView(sectionHeading("VIRTUAL INTERFACE NETWORK BINDINGS"))
+        vmPage.addView(TextView(this).apply {
+            text = "Choose each binding explicitly. Unbound interfaces remain disconnected; one Android Network may be selected for more than one virtual interface. UDP bridge activation is implemented separately."
+            textSize = 12f
+            setTextColor(0xff64748b.toInt())
+            setPadding(0, 0, 0, 8)
+        })
+        repeat(4) { interfaceId ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(TextView(this).apply {
+                text = "vNIC $interfaceId"
+                textSize = 13f
+                setTextColor(0xff334155.toInt())
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val spinner = Spinner(this)
+            networkBindingSpinners.add(spinner)
+            row.addView(spinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+            vmPage.addView(row)
+        }
+        renderNetworkBindings()
 
         val controlsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

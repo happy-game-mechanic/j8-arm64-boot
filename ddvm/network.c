@@ -98,6 +98,17 @@ static bool network_read(void *context, uint32_t offset, unsigned width,
             *value = DDVM_NET_VERSION;
             return true;
         }
+        if (offset == DDVM_NET_REG_INTERFACE_COUNT) {
+            *value = DDVM_NET_INTERFACE_COUNT;
+            return true;
+        }
+        if (offset == DDVM_NET_REG_CAPABILITIES) {
+            *value = DDVM_NET_CAP_MULTI_INTERFACE |
+                     DDVM_NET_CAP_INDEPENDENT_MAC |
+                     DDVM_NET_CAP_INDEPENDENT_QUEUES |
+                     DDVM_NET_CAP_PER_INTERFACE_LINK;
+            return true;
+        }
         if (offset == DDVM_NET_REG_IRQ_STATUS) {
             *value = controller->irq_status;
             return true;

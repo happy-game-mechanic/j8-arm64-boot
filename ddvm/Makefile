@@ -10,13 +10,13 @@ ARM_RAW_LDFLAGS ?= -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-T,../linke
 RAW_BUILD := build
 RAW_BIN := $(RAW_BUILD)/DroidDiag.bin
 RAW_ELF := $(RAW_BUILD)/DroidDiag.bin.elf
-.PHONY: all test test_ramfs test_fs_policy real-ext2-test guest guest-test raw-bin firmware-kernel clean
-all: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
+.PHONY: all test test_ramfs test_fs_policy test_network real-ext2-test guest guest-test raw-bin firmware-kernel clean
+all: test_ramfs test_fs_policy test_network test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
 test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
 	$(CC) $(CFLAGS) fs_policy.c test_fs_policy.c -o $@
-test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
+test_network: arm32.c devices.c network.c test_network.c arm32.h devices.h network.h\n\t$(CC) $(CFLAGS) arm32.c devices.c network.c test_network.c -o $@\ntest_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c fs_policy.c test_arm32.c -o $@
 test_partition: partition.c blockdev.c test_partition.c partition.h blockdev.h
 	$(CC) $(CFLAGS) partition.c blockdev.c test_partition.c -o $@
@@ -38,7 +38,7 @@ test_gicv2: arm32.c mmu.c devices.c test_gicv2.c arm32.h mmu.h devices.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c test_gicv2.c -o $@
 test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2.c -o $@
-test: test_ramfs test_fs_policy test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
+test: test_ramfs test_fs_policy test_network test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
 	./test_ramfs
 	./test_fs_policy
 	./test_arm32
@@ -95,4 +95,4 @@ guest-test: test guest.elf example.exec.elf firmware-kernel.elf guest_runner raw
 	./test_single_init_handoff guest.elf $(RAW_BIN)
 	./test_firmware_kernel firmware-kernel.elf
 clean:
-	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader test_gicv2 test_firmware_kernel example.exec.elf firmware-kernel.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)
+	rm -f test_ramfs test_fs_policy test_arm32 test_ext2 test_ext2_image test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_bin_boot test_bin_to_elf test_elf_to_bin test_single_init_handoff test_exec_loader test_gicv2 test_network test_firmware_kernel example.exec.elf firmware-kernel.elf guest.elf guest_runner $(RAW_BUILD)/start32_raw.o $(RAW_BUILD)/main32_raw.o $(RAW_ELF) $(RAW_BIN)

@@ -600,10 +600,15 @@ static void capture_exception(ddvm_machine *machine, uint32_t old_mode,
                               uint32_t old_pc) {
     const uint32_t mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
     const uint32_t vector = machine->cpu.r[15];
-    if (mode == old_mode)
+    uint32_t instruction = 0u;
+    const bool svc_entry = mode == DDVM_ARM32_MODE_SVC && vector == 0x08u &&
+        ddvm_bus_read(&machine->cpu.bus, old_pc, 4u, DDVM_ACCESS_FETCH,
+                      &instruction) &&
+        (instruction & 0x0f000000u) == 0x0f000000u;
+    if (mode == old_mode && !svc_entry)
         return;
 
-    if (mode == DDVM_ARM32_MODE_SVC && vector == 0x08u) {
+    if (svc_entry) {
         machine->last_exception = DDVM_MACHINE_EXCEPTION_SVC;
         machine->last_exception_address = old_pc;
     } else if (mode == DDVM_ARM32_MODE_UND && vector == 0x04u) {

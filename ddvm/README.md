@@ -1019,6 +1019,10 @@ radio concurrency.
 
 Core regression coverage boots the raw BIN, checks the diagnostic UART report
 against an attached four-interface controller, and verifies that the diagnostic
-probe preserves the guest-visible interface selection. On non-VB1 machine
-profiles BIOS POST is correctly reported as `NOT RUN`. This test does not
-replace Android compilation or physical-device testing.
+probe preserves the guest-visible interface selection. The VB1 firmware
+integration test now loads the actual generated raw BIN from its synthetic
+boot disk, verifies the BIOS POST and BIN diagnostic UART report, enters the
+real `/kernel.elf` through the existing `elf` command, and checks return to
+BIN. On non-VB1 machine profiles BIOS POST is correctly reported as
+`NOT RUN`. These are virtual integration tests; they do not replace Android
+compilation or physical-device testing.

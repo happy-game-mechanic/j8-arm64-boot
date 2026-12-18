@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { char bytes[256]; size_t length; } uart_capture;
+typedef struct { char bytes[512]; size_t length; } uart_capture;
 
 static bool capture_uart(void *context, uint8_t value) {
     uart_capture *capture = (uart_capture *)context;

@@ -244,7 +244,7 @@ int main(int argc,char **argv) {
     if(!ddvm_ext2_lookup(&boot_fs,"/DroidDiag.bin",&bin_inode) ||
        !ddvm_ext2_read_inode(&boot_fs,bin_inode,&bin_info) ||
        (bin_info.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG ||
-       bin_info.size!=sizeof(bin)) {
+       bin_info.size!=bin_size) {
         fprintf(stderr,"Firmware test preflight: /DroidDiag.bin invalid "
                        "(inode=%u mode=%06o size=%u expected=%zu)\\n",
                 bin_inode,(unsigned)bin_info.mode,bin_info.size,sizeof(bin));

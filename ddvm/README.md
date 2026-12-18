@@ -906,3 +906,12 @@ commands, and checks that BIN execution resumes after the handoff. The
 `guest-test` target builds and runs this test. This validates a reproducible
 virtual firmware/kernel build and handoff; it does not write USB media, build
 the Android APK, or validate physical hardware boot.
+
+
+## MWIFI.2: virtual network controller
+
+The optional network controller is mapped as one MMIO region and exposes four independent virtual interfaces. Enable it in a machine configuration by setting a nonzero `network_base` and a unique `network_irq`; the default VB1 profile leaves networking disabled. The controller uses the existing legacy interrupt controller and does not change the firmware boot map.
+
+Each interface has an independent locally administered MAC address, MTU, administrative-enable state, host-controlled link state, and bounded transmit/receive queues. Guest packet I/O uses byte-wide MMIO staging windows; the host injects received frames with `ddvm_net_controller_receive` and drains guest transmissions with `ddvm_net_controller_dequeue_tx`. Frames are bounded to the configured MTU plus Ethernet header allowance, and queue overflow or malformed register operations are rejected.
+
+This milestone provides a virtual packet device only. It does not implement Ethernet/IP protocols, Android `ConnectivityManager` integration, Wi-Fi association/authentication, physical radio concurrency, or a host network backend. Those belong to later MWIFI milestones. The packet staging interface deliberately avoids guest DMA until a separately validated DMA/descriptor model exists.

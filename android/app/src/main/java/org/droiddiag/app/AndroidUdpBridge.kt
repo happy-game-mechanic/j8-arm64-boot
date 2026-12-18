@@ -254,12 +254,13 @@ internal class AndroidUdpBridge(
 
     private fun startReceiver(interfaceId: Int, key: FlowKey, flow: Flow, remoteIp: ByteArray) {
         Thread({
-            val buffer = ByteArray(MAX_UDP_PAYLOAD)
+            val buffer = ByteArray(65507)
             while (running && flow.active && !flow.socket.isClosed) {
                 try {
                     val packet = DatagramPacket(buffer, buffer.size)
                     flow.socket.receive(packet)
-                    if (!flow.active || !packet.address.address.contentEquals(remoteIp) ||
+                    if (!flow.active || packet.length > MAX_UDP_PAYLOAD ||
+                        !packet.address.address.contentEquals(remoteIp) ||
                         packet.port != key.remotePort) continue
                     flow.lastActivityNanos = System.nanoTime()
                     val reply = buildUdpReply(

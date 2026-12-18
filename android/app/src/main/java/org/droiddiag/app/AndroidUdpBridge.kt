@@ -104,8 +104,8 @@ internal class AndroidUdpBridge(
         }
         fun updateLink(value: Boolean) {
             if (linkUp != value) {
-                linkUp = value
-                setLink(interfaceId, value)
+                val applied = setLink(interfaceId, value)
+                linkUp = value && applied
             }
         }
 

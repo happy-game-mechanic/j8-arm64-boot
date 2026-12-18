@@ -16,8 +16,8 @@ test_ramfs: ramfs.c test_ramfs.c ramfs.h
 	$(CC) $(CFLAGS) ramfs.c test_ramfs.c -o $@
 test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
 	$(CC) $(CFLAGS) fs_policy.c test_fs_policy.c -o $@
-test_network: arm32.c devices.c network.c test_network.c arm32.h devices.h network.h
-	$(CC) $(CFLAGS) arm32.c devices.c network.c test_network.c -o $@
+test_network: arm32.c mmu.c devices.c network.c test_network.c arm32.h mmu.h devices.h network.h
+	$(CC) $(CFLAGS) arm32.c mmu.c devices.c network.c test_network.c -o $@
 test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c network.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h network.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c network.c fs_policy.c test_arm32.c -o $@
 test_partition: partition.c blockdev.c test_partition.c partition.h blockdev.h

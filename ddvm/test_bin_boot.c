@@ -129,7 +129,8 @@ int main(int argc, char **argv) {
     assert(output.length == sizeof(expected) - 1u);
     assert(memcmp(output.bytes, expected, sizeof(expected) - 1u) == 0);
     assert(machine.running);
-    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_NONE);
+    /* SVC #17 is the expected, successfully handled BIN diagnostic call. */
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_SVC);
     puts("DDVM primary ARM32 BIN boot, PL011 UART input and console output: PASS");
     free(image); free(bin_ram); free(low_ram);
     return 0;

@@ -286,5 +286,7 @@ bool ddvm_machine_network_receive(ddvm_machine *, unsigned interface_id,
 bool ddvm_machine_network_dequeue_tx(ddvm_machine *, unsigned interface_id,
                                      void *packet, size_t capacity,
                                      size_t *length);
+bool ddvm_machine_network_set_link(ddvm_machine *, unsigned interface_id,
+                                   bool link_up);
 
 #endif

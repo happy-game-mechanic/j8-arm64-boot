@@ -72,6 +72,7 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(machine.cpu.bus.region_count == 9u);
     ddvm_machine_stop(&machine);
+    machine.network.selected_interface = 2u;
     assert(ddvm_machine_load_bin32(&machine, image, image_size));
     assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);
     assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);
@@ -117,6 +118,7 @@ int main(int argc, char **argv) {
     }
     assert(output.length == sizeof(initial) - 1u);
     assert(memcmp(output.bytes, initial, sizeof(initial) - 1u) == 0);
+    assert(machine.network.selected_interface == 2u);
     send_uart_input(&machine, "hello\n", sizeof("hello\n") - 1u);
     steps = 0u;
     while (output.length < sizeof(expected) - 1u && machine.running &&

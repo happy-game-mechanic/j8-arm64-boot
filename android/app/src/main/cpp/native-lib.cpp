@@ -256,6 +256,8 @@ Java_org_droiddiag_app_MainActivity_nativeCreateUsb(JNIEnv *env, jobject activit
     config.exec_ram = engine->exec_ram.data();
     config.exec_ram_size = engine->exec_ram.size();
     config.exec_ram_base = DDVM_MACHINE_EXEC_RAM_BASE;
+    config.network_base = DDVM_MACHINE_VB1_COMPAT_NETWORK_BASE;
+    config.network_irq = DDVM_MACHINE_VB1_COMPAT_NETWORK_IRQ;
     config.block_sector_count = static_cast<uint32_t>(sector_count);
     config.root_partition_index = 1u; // Partition 2 is the guest root filesystem.
     config.block_read_context = engine.get();

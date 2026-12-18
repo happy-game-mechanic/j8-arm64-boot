@@ -600,11 +600,10 @@ static void capture_exception(ddvm_machine *machine, uint32_t old_mode,
                               uint32_t old_pc) {
     const uint32_t mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
     const uint32_t vector = machine->cpu.r[15];
-    uint32_t instruction = 0u;
-    const bool svc_entry = mode == DDVM_ARM32_MODE_SVC && vector == 0x08u &&
-        ddvm_bus_read(&machine->cpu.bus, old_pc, 4u, DDVM_ACCESS_FETCH,
-                      &instruction) &&
-        (instruction & 0x0f000000u) == 0x0f000000u;
+    /* The core has already decoded the SVC and entered vector 0x08.
+       Do not refetch the caller instruction here: the caller may be in a
+       protected guest mapping even though the exception itself is valid. */
+    const bool svc_entry = mode == DDVM_ARM32_MODE_SVC && vector == 0x08u;
     if (mode == old_mode && !svc_entry)
         return;
 

@@ -141,6 +141,10 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
                   config->uart_base, DDVM_MACHINE_UART_SIZE) ||
          overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
                   DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
+         (config->vb1_firmware_enabled &&
+          overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                   DDVM_MACHINE_VB1_FIRMWARE_BASE,
+                   DDVM_MACHINE_VB1_FIRMWARE_SIZE)) ||
          (config->bin_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
                   config->bin_ram_base, bin_ram_size)) ||
          (config->exec_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,

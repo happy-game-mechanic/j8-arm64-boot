@@ -510,7 +510,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             row.addView(TextView(this).apply {
-                text = "vNIC $interfaceId"
+                text = "vNIC $interfaceId · 10.77.0.${interfaceId + 2}"
                 textSize = 13f
                 setTextColor(0xff334155.toInt())
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

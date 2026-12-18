@@ -2,8 +2,12 @@ ENTRY(_start)
 
 SECTIONS
 {
-    /* Legacy BIN defaults to 0x80008000; VB1 firmware passes its load base. */
-    . = DEFINED(__ddvm_raw_load_address) ? __ddvm_raw_load_address : 0x80008000;
+    /*
+     * Keep the legacy BIN address as the default, while allowing the VB1
+     * firmware link to override it with --defsym.
+     */
+    PROVIDE(__ddvm_raw_load_address = 0x80008000);
+    . = __ddvm_raw_load_address;
 
     .text : ALIGN(16) {
         KEEP(*(.text.boot))

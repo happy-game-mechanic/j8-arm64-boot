@@ -997,3 +997,28 @@ networks, create sockets, associate with Wi-Fi, or claim physical multi-radio
 support. Android native compilation and device execution must be validated by
 the Android-specific build/test workflow; Core CI alone does not establish
 those results.
+
+
+## DDVM Hardware Diagnostics in the primary BIN
+
+The primary `/DroidDiag.bin` now requests a read-only hardware diagnostic
+snapshot automatically during startup through guest SVC 17. The machine service
+reports completed VB1 BIOS POST checks and probes the attached network
+controller through its MMIO registers. The network probe validates controller
+version, four-interface discovery, required capability bits, per-interface
+status/MTU register access, and unique MAC addresses. It preserves the
+currently selected virtual interface and does not enable interfaces, change
+link state, send packets, or create Android network connections.
+
+The BIN UART report distinguishes BIOS POST results, an unattached network
+controller, and a failed network-controller probe. The display line explicitly
+reports `NOT IMPLEMENTED`; it is not a display test or evidence of a
+framebuffer device. A network PASS confirms the DDVM virtual controller only,
+not Android socket forwarding, Wi-Fi association, internet access, or physical
+radio concurrency.
+
+Core regression coverage boots the raw BIN, checks the diagnostic UART report
+against an attached four-interface controller, and verifies that the diagnostic
+probe preserves the guest-visible interface selection. On non-VB1 machine
+profiles BIOS POST is correctly reported as `NOT RUN`. This test does not
+replace Android compilation or physical-device testing.

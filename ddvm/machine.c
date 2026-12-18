@@ -61,6 +61,11 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
         !valid_region(config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
         !valid_region(config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
         !valid_region(config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         (config->network_base != 0u &&
+          (!valid_region(config->network_base, DDVM_NET_MMIO_SIZE) ||
+           !valid_irq(config->network_irq) ||
+           config->network_irq == config->timer_irq ||
+           config->network_irq == config->uart_irq)) ||
         !valid_region(DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
         !valid_irq(config->timer_irq) || !valid_irq(config->uart_irq) ||
         config->timer_irq == config->uart_irq || (entry & 3u) != 0u ||
@@ -95,6 +100,13 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
                  DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE))
         return false;
 
+    if (config->network_base != 0u &&
+        (overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  DDVM_MACHINE_GICC_BASE, DDVM_GICV2_CPU_INTERFACE_SIZE)))
+        return false;
+
     if (config->bin_ram &&
         (overlaps(config->bin_ram_base, (uint32_t)config->bin_ram_size,
                   DDVM_MACHINE_GICD_BASE, DDVM_GICV2_DISTRIBUTOR_SIZE) ||
@@ -118,6 +130,23 @@ static bool config_valid(const ddvm_machine_config *config, uint32_t entry) {
          overlaps(config->bin_ram_base, bin_ram_size, config->uart_base, DDVM_MACHINE_UART_SIZE) ||
          overlaps(config->bin_ram_base, bin_ram_size, DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE)))
         return false;
+    if (config->network_base != 0u &&
+        (overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->ram_base, ram_size) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->timer_base, DDVM_MACHINE_TIMER_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->irqc_base, DDVM_MACHINE_IRQC_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->uart_base, DDVM_MACHINE_UART_SIZE) ||
+         overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  DDVM_MACHINE_PL011_UART_BASE, DDVM_MACHINE_PL011_UART_SIZE) ||
+         (config->bin_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->bin_ram_base, bin_ram_size)) ||
+         (config->exec_ram && overlaps(config->network_base, DDVM_NET_MMIO_SIZE,
+                  config->exec_ram_base, exec_ram_size))))
+        return false;
+
     if (config->exec_ram &&
         (exec_ram_size <= DDVM_MACHINE_EXEC_STACK_SIZE ||
          overlaps(config->exec_ram_base, exec_ram_size, config->ram_base, ram_size) ||
@@ -248,12 +277,19 @@ bool ddvm_machine_init(ddvm_machine *machine,
     ddvm_timer_init(&machine->timer, &machine->irqc, config->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, config->uart_irq,
                    config->uart_tx_context, config->uart_tx);
+    if (config->network_base != 0u)
+        ddvm_net_controller_init(&machine->network, &machine->irqc,
+                                 config->network_irq);
 
     if (!ddvm_devices_map(&machine->cpu.bus, &machine->timer, &machine->irqc,
                           config->timer_base, config->irqc_base) ||
         !ddvm_uart_map(&machine->cpu.bus, &machine->uart, config->uart_base) ||
         !ddvm_uart_map_pl011(&machine->cpu.bus, &machine->uart,
                              DDVM_MACHINE_PL011_UART_BASE))
+        return false;
+    if (config->network_base != 0u &&
+        !ddvm_net_controller_map(&machine->cpu.bus, &machine->network,
+                                 config->network_base))
         return false;
 
     ddvm_gicv2_init(&machine->gicv2);
@@ -494,6 +530,9 @@ void ddvm_machine_reset(ddvm_machine *machine) {
     ddvm_timer_init(&machine->timer, &machine->irqc, machine->timer_irq);
     ddvm_uart_init(&machine->uart, &machine->irqc, machine->uart_irq,
                    machine->uart_tx_context, machine->uart_tx);
+    if (machine->network_base != 0u)
+        ddvm_net_controller_init(&machine->network, &machine->irqc,
+                                 machine->network_irq);
     if (machine->network_base != 0u)
         ddvm_net_controller_init(&machine->network, &machine->irqc,
                                  machine->network_irq);

@@ -65,11 +65,12 @@ int main(int argc, char **argv) {
         .ram_base = 0x1000u, .timer_base = 0x20000u,
         .irqc_base = 0x20100u, .uart_base = 0x20200u,
         .timer_irq = 4u, .uart_irq = 5u,
+        .network_base = 0x30000u, .network_irq = 6u,
         .uart_tx_context = &output, .uart_tx = capture_uart
     };
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
-    assert(machine.cpu.bus.region_count == 8u);
+    assert(machine.cpu.bus.region_count == 9u);
     ddvm_machine_stop(&machine);
     assert(ddvm_machine_load_bin32(&machine, image, image_size));
     assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);
@@ -81,11 +82,21 @@ int main(int argc, char **argv) {
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
         "Type elf to load /kernel.elf from USB.\r\n"
+        "DDVM HARDWARE DIAGNOSTICS\r\n"
+        "BIOS POST: NOT RUN\r\n"
+        "NETWORK: PASS (4 virtual interfaces)\r\n"
+        "DISPLAY: NOT IMPLEMENTED\r\n"
+        "DIAGNOSTICS COMPLETE\r\n"
         "BIN UART> ";
     const char expected[] =
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
         "Type elf to load /kernel.elf from USB.\r\n"
+        "DDVM HARDWARE DIAGNOSTICS\r\n"
+        "BIOS POST: NOT RUN\r\n"
+        "NETWORK: PASS (4 virtual interfaces)\r\n"
+        "DISPLAY: NOT IMPLEMENTED\r\n"
+        "DIAGNOSTICS COMPLETE\r\n"
         "BIN UART> "
         "BIN UART received: hello\r\n"
         "BIN UART> ";

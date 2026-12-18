@@ -15,7 +15,9 @@
 #define REG_RX_DATA 0x800u
 #define CONTROL_ENABLE 1u
 #define CONTROL_RX_IRQ 2u
+#define STATUS_ENABLED 1u
 #define STATUS_LINK_UP 2u
+#define STATUS_TX_FULL 4u
 #define CAP_MULTI_INTERFACE 1u
 #define CAP_INDEPENDENT_MAC 2u
 #define CAP_INDEPENDENT_QUEUES 4u
@@ -86,7 +88,7 @@ bool ddvm_guest_net_send(ddvm_guest_net *net, const void *frame, size_t length) 
         length < DDVM_GUEST_NET_ETH_HEADER || length > DDVM_GUEST_NET_MAX_FRAME)
         return false;
     mmio_write32(net, REG_SELECT, net->interface_id);
-    if (!(mmio_read32(net, REG_STATUS) & STATUS_LINK_UP)) return false;
+    const uint32_t status = mmio_read32(net, REG_STATUS);\n    if ((status & (STATUS_ENABLED | STATUS_LINK_UP)) !=\n        (STATUS_ENABLED | STATUS_LINK_UP) || (status & STATUS_TX_FULL)) return false;
     mmio_write32(net, REG_TX_LENGTH, (uint32_t)length);
     const uint8_t *bytes = frame;
     for (size_t i = 0; i < length; ++i) net->mmio[REG_TX_DATA + i] = bytes[i];

@@ -179,7 +179,7 @@ internal class AndroidUdpBridge(
         val totalLength = read16(frame, ip + 2)
         if (totalLength < headerLength + 8 || totalLength > frame.size - ip) return
         val fragment = read16(frame, ip + 6)
-        if ((fragment and 0x3fff) != 0 || checksum(frame, ip, headerLength) != 0) return
+        if ((fragment and 0x3fff) != 0 || (frame[ip + 8].toInt() and 0xff) <= 1 || checksum(frame, ip, headerLength) != 0) return
         if ((frame[ip + 9].toInt() and 0xff) != IP_UDP) return
 
         val sourceIp = read32(frame, ip + 12)
@@ -188,7 +188,7 @@ internal class AndroidUdpBridge(
         val udp = ip + headerLength
         val udpLength = read16(frame, udp + 4)
         val ipPayloadLength = totalLength - headerLength
-        if (udpLength < 8 || udpLength > ipPayloadLength || udpLength - 8 > MAX_UDP_PAYLOAD) return
+        if (udpLength < 8 || udpLength != ipPayloadLength || udpLength - 8 > MAX_UDP_PAYLOAD) return
 
         val checksumField = read16(frame, udp + 6)
         if (checksumField != 0 && udpChecksum(frame, ip, udp, udpLength) != 0) return
@@ -229,6 +229,7 @@ internal class AndroidUdpBridge(
                 try {
                     val packet = DatagramPacket(buffer, buffer.size)
                     flow.socket.receive(packet)
+                    if (!packet.address.address.contentEquals(remoteIp) || packet.port != key.remotePort) continue
                     val reply = buildUdpReply(
                         flow.guestMac, flow.guestIp, flow.guestPort,
                         remoteIp, key.remotePort, packet.data.copyOf(packet.length)

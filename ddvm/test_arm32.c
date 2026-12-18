@@ -2,7 +2,7 @@
 #include "mmu.h"
 #include "devices.h"
 #include "machine.h"
-#include "machine.h"
+#include "network.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -1067,6 +1067,47 @@ static void test_uart_mmio_console_and_irq(void) {
     assert(ddvm_bus_read(&cpu.bus, 0x3000u, 1u, DDVM_ACCESS_READ, &value) && value == 0u);
     assert(!ddvm_bus_read(&cpu.bus, 0x3004u, 4u, DDVM_ACCESS_READ, &value));
     assert(cpu.bus.fault.kind == DDVM_FAULT_DEVICE);
+}
+
+static void test_machine_network_controller(void) {
+    uint8_t ram[4096] = {0};
+    const ddvm_machine_config config = {
+        .ram = ram, .ram_size = sizeof(ram), .ram_base = 0x1000u,
+        .timer_base = 0x4000u, .irqc_base = 0x4100u, .uart_base = 0x4200u,
+        .timer_irq = 4u, .uart_irq = 5u,
+        .network_base = 0x5000u, .network_irq = 6u
+    };
+    ddvm_machine machine;
+    uint32_t value = 0u;
+    const uint8_t packet[] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u};
+
+    assert(ddvm_machine_init(&machine, &config, 0x1000u));
+    assert(ddvm_bus_read(&machine.cpu.bus, config.network_base +
+                         DDVM_NET_REG_VERSION, 4u, DDVM_ACCESS_READ, &value));
+    assert(value == DDVM_NET_VERSION);
+    assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                          DDVM_NET_REG_SELECT, 4u, 2u));
+    assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                          DDVM_NET_REG_CONTROL, 4u,
+                          DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
+    assert(ddvm_net_controller_set_link(&machine.network, 2u, true));
+    assert(ddvm_irqc_set_enabled(&machine.irqc, config.network_irq, true));
+    assert(ddvm_net_controller_receive(&machine.network, 2u, packet,
+                                        sizeof(packet)));
+    assert(ddvm_irqc_irq_asserted(&machine.irqc));
+
+    ddvm_machine_reset(&machine);
+    assert(machine.network.selected_interface == 0u);
+    assert(!machine.network.interfaces[2].link_up);
+    assert(machine.network.interfaces[2].control == 0u);
+    assert(!ddvm_irqc_irq_asserted(&machine.irqc));
+
+    ddvm_machine_config invalid = config;
+    invalid.network_base = config.ram_base;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
+    invalid = config;
+    invalid.network_irq = config.uart_irq;
+    assert(!ddvm_machine_init(&machine, &invalid, 0x1000u));
 }
 
 typedef struct { uint8_t bytes[8]; size_t count; } machine_tx_capture;
@@ -2214,6 +2255,7 @@ int main(void) {
     test_generic_timer_counter_and_virtual_channel();
     test_timer_irq_controller_and_cpu_delivery();
     test_uart_mmio_console_and_irq();
+    test_machine_network_controller();
     test_machine_integration();
     test_vb1_canonical_board_profile();
     test_firmware_boot_device_discovery();

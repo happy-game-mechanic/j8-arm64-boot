@@ -11,6 +11,11 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Bundle
 import android.os.Build
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -85,6 +90,7 @@ class MainActivity : Activity() {
         engineReady = false
     }
 
+    private lateinit var networkLabel: TextView
     private lateinit var usbLabel: TextView
     private lateinit var usbPrepareButton: Button
     private lateinit var statusLabel: TextView
@@ -107,6 +113,145 @@ class MainActivity : Activity() {
     @Volatile private var operationInProgress = false
     private var operationDialog: AlertDialog? = null
     private var operationMessage: TextView? = null
+
+    private var networkCallbackRegistered = false
+    private val observedAndroidNetworks = LinkedHashMap<Network, String>()
+
+    private val androidNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            refreshAndroidNetworkSnapshot()
+        }
+
+        override fun onCapabilitiesChanged(
+            network: Network,
+            networkCapabilities: NetworkCapabilities
+        ) {
+            updateAndroidNetwork(network, networkCapabilities,
+                getSystemService(Context.CONNECTIVITY_SERVICE).let {
+                    (it as? ConnectivityManager)?.getLinkProperties(network)
+                })
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return
+            val capabilities = manager.getNetworkCapabilities(network) ?: return
+            updateAndroidNetwork(network, capabilities, linkProperties)
+        }
+
+        override fun onLost(network: Network) {
+            runOnUiThread {
+                observedAndroidNetworks.remove(network)
+                renderAndroidNetworks()
+            }
+        }
+    }
+
+    private fun formatAndroidNetwork(
+        capabilities: NetworkCapabilities,
+        linkProperties: LinkProperties?
+    ): String {
+        val transports = mutableListOf<String>()
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) transports.add("Wi-Fi")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) transports.add("cellular")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) transports.add("Ethernet")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) transports.add("VPN")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH)) transports.add("Bluetooth")
+        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_USB)) transports.add("USB")
+        if (transports.isEmpty()) transports.add("other")
+
+        val flags = mutableListOf<String>()
+        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+            flags.add("internet-capable")
+        if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+            flags.add("validated")
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            flags.add("metered")
+        val addresses = linkProperties?.linkAddresses
+            ?.mapNotNull { it.address.hostAddress }
+            ?.distinct()
+            .orEmpty()
+        val addressSummary = if (addresses.isEmpty()) "IP pending" else addresses.joinToString()
+        val capabilitySummary = if (flags.isEmpty()) "no internet validation" else flags.joinToString()
+        return "${transports.joinToString("+")} · $capabilitySummary · $addressSummary"
+    }
+
+    private fun updateAndroidNetwork(
+        network: Network,
+        capabilities: NetworkCapabilities,
+        linkProperties: LinkProperties?
+    ) {
+        val summary = formatAndroidNetwork(capabilities, linkProperties)
+        runOnUiThread {
+            observedAndroidNetworks[network] = summary
+            renderAndroidNetworks()
+        }
+    }
+
+    private fun refreshAndroidNetworkSnapshot() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return
+        val snapshot = LinkedHashMap<Network, String>()
+        manager.allNetworks.forEach { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@forEach
+            snapshot[network] = formatAndroidNetwork(
+                capabilities, manager.getLinkProperties(network)
+            )
+        }
+        runOnUiThread {
+            observedAndroidNetworks.clear()
+            observedAndroidNetworks.putAll(snapshot)
+            renderAndroidNetworks()
+        }
+    }
+
+    private fun renderAndroidNetworks() {
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNetwork = manager?.activeNetwork
+        val lines = observedAndroidNetworks.entries.mapIndexed { index, entry ->
+            val active = if (entry.key == activeNetwork) " · DEFAULT" else ""
+            "${index + 1}. ${entry.value}$active"
+        }
+        networkLabel.text = if (lines.isEmpty()) {
+            "No Android networks currently reported. This is host discovery only; no guest packet bridge is active."
+        } else {
+            "Android networks detected: ${lines.size}\\n" +
+                lines.joinToString("\\n") +
+                "\\nHost discovery only · guest traffic is not bridged."
+        }
+    }
+
+    private fun registerAndroidNetworkDiscovery() {
+        if (networkCallbackRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: run {
+                networkLabel.text = "Android ConnectivityManager is unavailable."
+                return
+            }
+        try {
+            val request = NetworkRequest.Builder().clearCapabilities().build()
+            manager.registerNetworkCallback(request, androidNetworkCallback)
+            networkCallbackRegistered = true
+            refreshAndroidNetworkSnapshot()
+        } catch (failure: SecurityException) {
+            networkLabel.text = "Network discovery permission unavailable: ${failure.message ?: "access denied"}"
+        } catch (failure: RuntimeException) {
+            networkLabel.text = "Android network discovery could not start: ${failure.message ?: "unknown error"}"
+        }
+    }
+
+    private fun unregisterAndroidNetworkDiscovery() {
+        if (!networkCallbackRegistered) return
+        val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        try {
+            manager?.unregisterNetworkCallback(androidNetworkCallback)
+        } catch (_: IllegalArgumentException) {
+            // The callback was already unregistered by the platform.
+        } finally {
+            networkCallbackRegistered = false
+            observedAndroidNetworks.clear()
+        }
+    }
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -287,6 +432,16 @@ class MainActivity : Activity() {
             setTextColor(0xff64748b.toInt())
             setPadding(0, 0, 0, 12)
         })
+
+        vmPage.addView(sectionHeading("ANDROID HOST NETWORKS"))
+        networkLabel = TextView(this).apply {
+            text = "Checking Android network capabilities…"
+            textSize = 12f
+            setTextColor(0xff334155.toInt())
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xffffffff.toInt())
+        }
+        vmPage.addView(networkLabel)
 
         val controlsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -843,6 +998,7 @@ class MainActivity : Activity() {
             usbReceiverRegistered = true
         }
         refreshUsbStatus()
+        registerAndroidNetworkDiscovery()
     }
 
     override fun onResume() {
@@ -851,6 +1007,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        unregisterAndroidNetworkDiscovery()
         if (usbReceiverRegistered) {
             unregisterReceiver(usbReceiver)
             usbReceiverRegistered = false

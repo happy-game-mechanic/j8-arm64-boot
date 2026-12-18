@@ -38,7 +38,7 @@ internal class AndroidUdpBridge(
         val socket: DatagramSocket,
         val guestIp: Int,
         val guestPort: Int,
-        var guestMac: ByteArray,
+        @Volatile var guestMac: ByteArray,
         @Volatile var active: Boolean = true,
         @Volatile var lastActivityNanos: Long = System.nanoTime()
     )

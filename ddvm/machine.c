@@ -918,12 +918,104 @@ done:
     return launched;
 }
 
+static uint32_t guest_hardware_diagnostics(ddvm_machine *machine) {
+    if (!machine || !machine->initialized) return 0u;
+
+    uint32_t flags = 0u;
+    if (machine->vb1_firmware_enabled &&
+        machine->firmware.post_status == DDVM_FIRMWARE_POST_PASSED) {
+        flags |= machine->firmware.post_checks & DDVM_GUEST_DIAG_POST_ALL;
+        flags |= DDVM_GUEST_DIAG_POST_PASSED;
+    }
+
+    if (machine->network_base == 0u) return flags;
+    flags |= DDVM_GUEST_DIAG_NETWORK_ATTACHED;
+
+    uint32_t version = 0u, count = 0u, capabilities = 0u;
+    uint32_t selected = 0u;
+    const uint32_t required_capabilities =
+        DDVM_NET_CAP_MULTI_INTERFACE |
+        DDVM_NET_CAP_INDEPENDENT_MAC |
+        DDVM_NET_CAP_INDEPENDENT_QUEUES |
+        DDVM_NET_CAP_PER_INTERFACE_LINK;
+    bool passed =
+        ddvm_bus_read(&machine->cpu.bus,
+            machine->network_base + DDVM_NET_REG_VERSION, 4u,
+            DDVM_ACCESS_READ, &version) &&
+        version == DDVM_NET_VERSION &&
+        ddvm_bus_read(&machine->cpu.bus,
+            machine->network_base + DDVM_NET_REG_INTERFACE_COUNT, 4u,
+            DDVM_ACCESS_READ, &count) &&
+        count == DDVM_NET_INTERFACE_COUNT &&
+        ddvm_bus_read(&machine->cpu.bus,
+            machine->network_base + DDVM_NET_REG_CAPABILITIES, 4u,
+            DDVM_ACCESS_READ, &capabilities) &&
+        (capabilities & required_capabilities) == required_capabilities &&
+        ddvm_bus_read(&machine->cpu.bus,
+            machine->network_base + DDVM_NET_REG_SELECT, 4u,
+            DDVM_ACCESS_READ, &selected) &&
+        selected < DDVM_NET_INTERFACE_COUNT;
+
+    uint32_t mac_low[DDVM_NET_INTERFACE_COUNT] = {0};
+    uint32_t mac_high[DDVM_NET_INTERFACE_COUNT] = {0};
+    if (passed) {
+        for (uint32_t i = 0u; i < DDVM_NET_INTERFACE_COUNT; ++i) {
+            uint32_t status = 0u, mtu = 0u;
+            if (!ddvm_bus_write(&machine->cpu.bus,
+                    machine->network_base + DDVM_NET_REG_SELECT, 4u, i) ||
+                !ddvm_bus_read(&machine->cpu.bus,
+                    machine->network_base + DDVM_NET_REG_STATUS, 4u,
+                    DDVM_ACCESS_READ, &status) ||
+                !ddvm_bus_read(&machine->cpu.bus,
+                    machine->network_base + DDVM_NET_REG_MTU, 4u,
+                    DDVM_ACCESS_READ, &mtu) ||
+                mtu < 576u || mtu > 1500u ||
+                !ddvm_bus_read(&machine->cpu.bus,
+                    machine->network_base + DDVM_NET_REG_MAC_LOW, 4u,
+                    DDVM_ACCESS_READ, &mac_low[i]) ||
+                !ddvm_bus_read(&machine->cpu.bus,
+                    machine->network_base + DDVM_NET_REG_MAC_HIGH, 4u,
+                    DDVM_ACCESS_READ, &mac_high[i])) {
+                passed = false;
+                break;
+            }
+            (void)status; /* Link-down is valid for an unbound virtual NIC. */
+            for (uint32_t j = 0u; j < i; ++j) {
+                if (mac_low[i] == mac_low[j] &&
+                    mac_high[i] == mac_high[j]) {
+                    passed = false;
+                    break;
+                }
+            }
+            if (!passed) break;
+        }
+    }
+
+    /* Preserve the guest-visible interface selection across diagnostics. */
+    if (selected < DDVM_NET_INTERFACE_COUNT &&
+        !ddvm_bus_write(&machine->cpu.bus,
+            machine->network_base + DDVM_NET_REG_SELECT, 4u, selected))
+        passed = false;
+    if (passed) flags |= DDVM_GUEST_DIAG_NETWORK_PASSED;
+    return flags;
+}
+
 static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
     uint32_t instruction;
     if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
         return false;
     const uint32_t number = instruction & 0x00ffffffu;
     uint32_t result = UINT32_MAX;
+    if (number == DDVM_GUEST_SYSCALL_HARDWARE_DIAGNOSTICS) {
+        machine->cpu.r[0] = guest_hardware_diagnostics(machine);
+        if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+            machine->stop_reason = DDVM_STOP_GUEST_FAULT;
+            machine->running = false;
+            machine->cpu.halted = true;
+            return false;
+        }
+        return true;
+    }
     if (number == DDVM_GUEST_SYSCALL_EXEC_ELF) {
         if (machine->vb1_firmware_enabled &&
             machine->firmware.status == DDVM_FIRMWARE_HANDED_OFF &&

@@ -107,6 +107,7 @@ class MainActivity : Activity() {
     private lateinit var pageIndicator: TextView
     private lateinit var usbChoices: RadioGroup
     private lateinit var nextButton: Button
+    private lateinit var backButton: Button
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
@@ -387,8 +388,8 @@ class MainActivity : Activity() {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 if (event.action == MotionEvent.ACTION_UP) {
                     val delta = event.x - downX
-                    if (delta < -60f && displayedChild == 0) showPage(1)
-                    else if (delta > 60f && displayedChild == 1) showPage(0)
+                    if (delta < -60f && displayedChild < 2) showPage(displayedChild + 1)
+                    else if (delta > 60f && displayedChild > 0) showPage(displayedChild - 1)
                 }
                 return true
             }
@@ -476,19 +477,19 @@ class MainActivity : Activity() {
             ))
         }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val vmPage = LinearLayout(this).apply {
+        val configurationPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(4, 16, 4, 8)
+            setPadding(8, 12, 8, 12)
         }
-        vmPage.addView(sectionHeading("02  ·  VIRTUAL MACHINE"))
-        vmPage.addView(TextView(this).apply {
-            text = "One initialized machine · BIN primary · ELF available for handoff"
+        configurationPage.addView(sectionHeading("02  ·  CONFIGURATION & INFO"))
+        configurationPage.addView(TextView(this).apply {
+            text = "Android network status and independent virtual-interface bindings."
             textSize = 13f
             setTextColor(0xff64748b.toInt())
             setPadding(0, 0, 0, 12)
         })
 
-        vmPage.addView(sectionHeading("ANDROID HOST NETWORKS"))
+        configurationPage.addView(sectionHeading("ANDROID HOST NETWORKS"))
         networkLabel = TextView(this).apply {
             text = "Checking Android network capabilities…"
             textSize = 12f
@@ -496,9 +497,9 @@ class MainActivity : Activity() {
             setPadding(12, 12, 12, 12)
             setBackgroundColor(0xffffffff.toInt())
         }
-        vmPage.addView(networkLabel)
-        vmPage.addView(sectionHeading("VIRTUAL INTERFACE NETWORK BINDINGS"))
-        vmPage.addView(TextView(this).apply {
+        configurationPage.addView(networkLabel)
+        configurationPage.addView(sectionHeading("VIRTUAL INTERFACE NETWORK BINDINGS"))
+        configurationPage.addView(TextView(this).apply {
             text = "Choose each binding explicitly. Unbound interfaces remain disconnected; one Android Network may serve multiple vNICs. The VM forwards IPv4 UDP only; TCP, DHCP and DNS are not provided."
             textSize = 12f
             setTextColor(0xff64748b.toInt())
@@ -517,9 +518,28 @@ class MainActivity : Activity() {
             val spinner = Spinner(this)
             networkBindingSpinners.add(spinner)
             row.addView(spinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
-            vmPage.addView(row)
+            configurationPage.addView(row)
         }
         renderNetworkBindings()
+
+        pageFlipper.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(configurationPage, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val vmPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(4, 16, 4, 8)
+        }
+        vmPage.addView(sectionHeading("03  ·  VIRTUAL MACHINE"))
+        vmPage.addView(TextView(this).apply {
+            text = "VM controls, guest input and live UART console."
+            textSize = 13f
+            setTextColor(0xff64748b.toInt())
+            setPadding(0, 0, 0, 12)
+        })
 
         val controlsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -581,17 +601,17 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 10, 0, 0)
         }
-        val backButton = actionButton("‹  USB") { showPage(0) }
+        backButton = actionButton("‹  USB") { showPage(pageFlipper.displayedChild - 1) }
         navigation.addView(backButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         pageIndicator = TextView(this).apply {
-            text = "PAGE 1 / 2"
+            text = "PAGE 1 / 3"
             textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(0xff64748b.toInt())
             gravity = Gravity.CENTER
         }
         navigation.addView(pageIndicator, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        nextButton = actionButton("Next  ›") { showPage(1) }.apply {
+        nextButton = actionButton("Next  ›") { showPage(pageFlipper.displayedChild + 1) }.apply {
             isEnabled = false
         }
         navigation.addView(nextButton,
@@ -685,12 +705,29 @@ class MainActivity : Activity() {
 
     private fun showPage(index: Int) {
         if (operationInProgress) return
-        if (index == 1 && (usbDevice == null || usbDeviceInfo == null)) {
+        val target = index.coerceIn(0, 2)
+        if (target > 0 && (usbDevice == null || usbDeviceInfo == null)) {
             statusLabel.text = "Select a USB mass-storage device and wait for its identity and capacity check before continuing."
             return
         }
-        pageFlipper.displayedChild = index.coerceIn(0, 1)
-        pageIndicator.text = if (pageFlipper.displayedChild == 0) "PAGE 1 / 2" else "PAGE 2 / 2"
+        pageFlipper.displayedChild = target
+        pageIndicator.text = "PAGE ${target + 1} / 3"
+        backButton.text = when (target) {
+            1 -> "‹  USB"
+            2 -> "‹  CONFIG"
+            else -> "‹  BACK"
+        }
+        backButton.isEnabled = target > 0
+        nextButton.text = when (target) {
+            0 -> "CONFIG  ›"
+            1 -> "VM  ›"
+            else -> "Next  ›"
+        }
+        nextButton.isEnabled = when (target) {
+            0 -> usbDevice != null && usbDeviceInfo != null
+            1 -> true
+            else -> false
+        }
     }
 
     private fun actionButton(label: String, action: () -> Unit): Button =

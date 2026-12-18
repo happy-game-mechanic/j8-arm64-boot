@@ -76,3 +76,22 @@ payload-loading contract must be implemented and validated separately.
 Physical USB validation is still required. Android USB-host behavior, exclusive
 interface claiming, and device-specific BOT behavior cannot be proven by the
 APK build alone.
+
+
+## MWIFI.6.2 — Android host network discovery
+
+The Android activity declares `ACCESS_NETWORK_STATE` and registers a
+`ConnectivityManager.NetworkCallback` while the activity is started. It
+enumerates currently reported Android networks and tracks availability,
+capability, link-property, and loss changes. The VM page reports each visible
+transport (Wi-Fi, cellular, Ethernet, VPN, Bluetooth, USB, or other), Android's
+internet-capable and validated flags, metering state, IP addresses, and the
+default network marker. It does not read SSIDs or request location permission.
+
+This is host-side capability discovery only. It does not bind DDVM virtual
+interfaces to Android networks, forward guest packets, create sockets, configure
+DHCP/DNS, scan for Wi-Fi access points, or associate with Wi-Fi networks.
+Multiple Android network records do not guarantee simultaneous physical Wi-Fi
+associations; availability is determined by Android and the device hardware.
+The callback is unregistered with the activity lifecycle. No VM boot or native
+controller behavior is changed by this milestone.

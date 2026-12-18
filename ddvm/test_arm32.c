@@ -1079,33 +1079,95 @@ static void test_machine_network_controller(void) {
     };
     ddvm_machine machine;
     uint32_t value = 0u;
-    const uint8_t packet[64] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u};
+    uint8_t packet[64] = {0x02u, 0x00u, 0x00u, 0x00u, 0x00u, 0x01u};
+    uint8_t received[64] = {0};
+    size_t length = 0u;
 
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(ddvm_bus_read(&machine.cpu.bus, config.network_base +
                          DDVM_NET_REG_VERSION, 4u, DDVM_ACCESS_READ, &value));
     assert(value == DDVM_NET_VERSION);
+    assert(ddvm_irqc_set_enabled(&machine.irqc, config.network_irq, true));
+
+    /* Each interface has independent RX and TX queues behind the machine API. */
+    for (unsigned id = 0u; id < DDVM_NET_INTERFACE_COUNT; ++id) {
+        assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                              DDVM_NET_REG_SELECT, 4u, id));
+        assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                              DDVM_NET_REG_CONTROL, 4u,
+                              DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
+        assert(ddvm_net_controller_set_link(&machine.network, id, true));
+        packet[5] = (uint8_t)(id + 1u);
+        assert(ddvm_machine_network_receive(&machine, id, packet,
+                                             sizeof(packet)));
+        assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                              DDVM_NET_REG_TX_LENGTH, 4u, sizeof(packet)));
+        for (size_t i = 0u; i < sizeof(packet); ++i)
+            assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                                  DDVM_NET_REG_TX_DATA + (uint32_t)i,
+                                  1u, packet[i]));
+        assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                              DDVM_NET_REG_TX_SUBMIT, 4u, 1u));
+        memset(received, 0, sizeof(received));
+        length = 0u;
+        assert(!ddvm_machine_network_dequeue_tx(&machine, id, received,
+                                                 1u, &length));
+        assert(ddvm_machine_network_dequeue_tx(&machine, id, received,
+                                                 sizeof(received), &length));
+        assert(length == sizeof(packet));
+        assert(memcmp(packet, received, sizeof(packet)) == 0);
+        assert(!ddvm_machine_network_dequeue_tx(&machine, id, received,
+                                                 sizeof(received), &length));
+    }
+
+    assert(machine.network.irq_status ==
+           ((UINT32_C(1) << DDVM_NET_INTERFACE_COUNT) - 1u));
+    assert(ddvm_irqc_irq_asserted(&machine.irqc));
+    assert(machine.cpu.irq_pending);
+
+    /* Queue-full and invalid interface/packet requests fail without mutation. */
+    packet[5] = 1u;
+    for (unsigned queued = 1u; queued < DDVM_NET_QUEUE_DEPTH; ++queued)
+        assert(ddvm_machine_network_receive(&machine, 0u, packet,
+                                             sizeof(packet)));
+    assert(!ddvm_machine_network_receive(&machine, 0u, packet, sizeof(packet)));
+    assert(!ddvm_machine_network_receive(&machine, DDVM_NET_INTERFACE_COUNT,
+                                          packet, sizeof(packet)));
+    assert(!ddvm_machine_network_receive(&machine, 0u, NULL, sizeof(packet)));
+    assert(!ddvm_machine_network_receive(&machine, 0u, packet,
+                                          DDVM_NET_MIN_PACKET_SIZE - 1u));
+    assert(machine.network.interfaces[0].rx_count == DDVM_NET_QUEUE_DEPTH);
+
+    /* Guest pops clear only the corresponding interface's level interrupt. */
+    for (unsigned id = 0u; id < DDVM_NET_INTERFACE_COUNT; ++id) {
+        assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                              DDVM_NET_REG_SELECT, 4u, id));
+        while (machine.network.interfaces[id].rx_count != 0u)
+            assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
+                                  DDVM_NET_REG_RX_POP, 4u, 1u));
+        assert((machine.network.irq_status & (UINT32_C(1) << id)) == 0u);
+    }
+    assert(machine.network.irq_status == 0u);
+    assert(!ddvm_irqc_irq_asserted(&machine.irqc));
+
+    /* Machine stepping synchronizes the cleared device IRQ to the CPU line. */
+    assert(ddvm_machine_step(&machine));
+    assert(!machine.cpu.irq_pending);
+
+    /* A newly received frame reaches the CPU's architectural IRQ exception. */
     assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
                           DDVM_NET_REG_SELECT, 4u, 2u));
-    assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
-                          DDVM_NET_REG_CONTROL, 4u,
-                          DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
-    assert(ddvm_net_controller_set_link(&machine.network, 2u, true));
-    assert(ddvm_irqc_set_enabled(&machine.irqc, config.network_irq, true));
-    assert(machine.network.irqc == &machine.irqc);
-    assert(machine.network.interfaces[2].mtu == 1500u);
-    assert(machine.network.interfaces[2].control ==
-           (DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
-    assert(machine.network.interfaces[2].link_up);
-    assert(machine.network.interfaces[2].rx_count == 0u);
-    assert(ddvm_net_controller_receive(&machine.network, 2u, packet,
-                                        sizeof(packet)));
-    assert(ddvm_irqc_irq_asserted(&machine.irqc));
+    assert(ddvm_machine_network_receive(&machine, 2u, packet, sizeof(packet)));
+    machine.cpu.cpsr &= ~UINT32_C(0x80);
+    assert(ddvm_machine_step(&machine));
+    assert(machine.last_exception == DDVM_MACHINE_EXCEPTION_IRQ);
+    assert((machine.cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_IRQ);
 
     ddvm_machine_reset(&machine);
     assert(machine.network.selected_interface == 0u);
     assert(!machine.network.interfaces[2].link_up);
     assert(machine.network.interfaces[2].control == 0u);
+    assert(machine.network.irq_status == 0u);
     assert(!ddvm_irqc_irq_asserted(&machine.irqc));
 
     ddvm_machine_config invalid = config;

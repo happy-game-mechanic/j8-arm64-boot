@@ -89,7 +89,8 @@ bool ddvm_guest_net_send(ddvm_guest_net *net, const void *frame, size_t length) 
         return false;
     mmio_write32(net, REG_SELECT, net->interface_id);
     const uint32_t status = mmio_read32(net, REG_STATUS);
-    if ((status & (STATUS_ENABLED | STATUS_LINK_UP)) !=\n        (STATUS_ENABLED | STATUS_LINK_UP) || (status & STATUS_TX_FULL)) return false;
+    if ((status & (STATUS_ENABLED | STATUS_LINK_UP)) !=
+        (STATUS_ENABLED | STATUS_LINK_UP) || (status & STATUS_TX_FULL)) return false;
     mmio_write32(net, REG_TX_LENGTH, (uint32_t)length);
     const uint8_t *bytes = frame;
     for (size_t i = 0; i < length; ++i) net->mmio[REG_TX_DATA + i] = bytes[i];

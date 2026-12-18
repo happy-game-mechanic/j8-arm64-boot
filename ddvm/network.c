@@ -39,7 +39,8 @@ bool ddvm_net_controller_receive(ddvm_net_controller *controller,
                                  unsigned interface_id, const void *packet,
                                  size_t length) {
     if (!controller || interface_id >= DDVM_NET_INTERFACE_COUNT ||
-        !packet || length == 0u || length > DDVM_NET_MAX_PACKET_SIZE)
+        !packet || length < DDVM_NET_MIN_PACKET_SIZE ||
+        length > DDVM_NET_MAX_PACKET_SIZE)
         return false;
     ddvm_net_interface *interface = &controller->interfaces[interface_id];
     if (!(interface->control & DDVM_NET_CONTROL_ENABLE) ||
@@ -190,7 +191,8 @@ static bool network_write(void *context, uint32_t offset, unsigned width,
             interface->mtu = (uint16_t)value;
             return true;
         case DDVM_NET_REG_TX_LENGTH:
-            if (value == 0u || value > interface->mtu + 18u ||
+            if (value < DDVM_NET_MIN_PACKET_SIZE ||
+                value > interface->mtu + 18u ||
                 value > DDVM_NET_MAX_PACKET_SIZE)
                 return false;
             interface->tx_length = (uint16_t)value;

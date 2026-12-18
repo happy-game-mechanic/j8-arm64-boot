@@ -91,7 +91,10 @@ static void test_virtual_network_controller(void) {
     assert(!ddvm_net_controller_receive(&network, 4u, frame, sizeof(frame)));
     assert(!ddvm_net_controller_receive(&network, 1u, frame, 0u));
     assert(!ddvm_net_controller_receive(&network, 1u, frame,
+                                         DDVM_NET_MIN_PACKET_SIZE - 1u));
+    assert(!ddvm_net_controller_receive(&network, 1u, frame,
                                          DDVM_NET_MAX_PACKET_SIZE + 1u));
+    assert(!ddvm_bus_write(&bus, 0x3114u, 4u, DDVM_NET_MIN_PACKET_SIZE - 1u));
     assert(!ddvm_bus_write(&bus, 0x3114u, 4u, DDVM_NET_MAX_PACKET_SIZE + 1u));
     assert(!ddvm_bus_write(&bus, 0x3110u, 4u, 1501u));
     assert(!ddvm_bus_read(&bus, 0x3200u, 4u, DDVM_ACCESS_READ, &value));

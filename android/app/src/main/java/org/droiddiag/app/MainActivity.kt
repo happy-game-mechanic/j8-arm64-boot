@@ -215,9 +215,9 @@ class MainActivity : Activity() {
         networkLabel.text = if (lines.isEmpty()) {
             "No Android networks currently reported. This is host discovery only; no guest packet bridge is active."
         } else {
-            "Android networks detected: ${lines.size}\\n" +
-                lines.joinToString("\\n") +
-                "\\nHost discovery only · guest traffic is not bridged."
+            "Android networks detected: ${lines.size}\n" +
+                lines.joinToString("\n") +
+                "\nHost discovery only · guest traffic is not bridged."
         }
     }
 

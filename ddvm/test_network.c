@@ -107,8 +107,97 @@ static void test_virtual_network_controller(void) {
     assert(network.interfaces[1].mac[5] == 2u);
 }
 
+
+static void test_multiple_virtual_interfaces(void) {
+    ddvm_memory_bus bus;
+    ddvm_irq_controller irqc;
+    ddvm_net_controller network;
+    uint32_t value = 0u;
+    uint8_t frames[DDVM_NET_INTERFACE_COUNT][64];
+    uint8_t received[64];
+    size_t length = 0u;
+    const uint32_t base = 0x3000u;
+
+    assert(ddvm_bus_init(&bus));
+    ddvm_irqc_init(&irqc);
+    ddvm_net_controller_init(&network, &irqc, 9u);
+    assert(ddvm_net_controller_map(&bus, &network, base));
+    assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_INTERFACE_COUNT, 4u,
+                         DDVM_ACCESS_READ, &value));
+    assert(value == DDVM_NET_INTERFACE_COUNT);
+    assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_CAPABILITIES, 4u,
+                         DDVM_ACCESS_READ, &value));
+    assert((value & (DDVM_NET_CAP_MULTI_INTERFACE |
+                     DDVM_NET_CAP_INDEPENDENT_MAC |
+                     DDVM_NET_CAP_INDEPENDENT_QUEUES |
+                     DDVM_NET_CAP_PER_INTERFACE_LINK)) ==
+                    (DDVM_NET_CAP_MULTI_INTERFACE |
+                     DDVM_NET_CAP_INDEPENDENT_MAC |
+                     DDVM_NET_CAP_INDEPENDENT_QUEUES |
+                     DDVM_NET_CAP_PER_INTERFACE_LINK));
+
+    for (unsigned id = 0; id < DDVM_NET_INTERFACE_COUNT; ++id) {
+        for (size_t byte = 0; byte < sizeof(frames[id]); ++byte)
+            frames[id][byte] = (uint8_t)(byte + id * 17u);
+
+        select_interface(&bus, id);
+        assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_MAC_LOW, 4u,
+                             DDVM_ACCESS_READ, &value));
+        assert(value == 0x00000002u);
+        assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_MAC_HIGH, 4u,
+                             DDVM_ACCESS_READ, &value));
+        assert(value == ((id + 1u) << 8));
+
+        assert(ddvm_bus_write(&bus, base + DDVM_NET_REG_CONTROL, 4u,
+                              DDVM_NET_CONTROL_ENABLE |
+                              DDVM_NET_CONTROL_RX_IRQ));
+        assert(ddvm_net_controller_set_link(&network, id, true));
+        assert(ddvm_net_controller_receive(&network, id, frames[id],
+                                            sizeof(frames[id])));
+
+        assert(ddvm_bus_write(&bus, base + DDVM_NET_REG_TX_LENGTH, 4u,
+                              sizeof(frames[id])));
+        for (size_t byte = 0; byte < sizeof(frames[id]); ++byte)
+            assert(ddvm_bus_write(&bus, base + DDVM_NET_REG_TX_DATA +
+                                  (uint32_t)byte, 1u, frames[id][byte]));
+        assert(ddvm_bus_write(&bus, base + DDVM_NET_REG_TX_SUBMIT, 4u, 1u));
+    }
+
+    assert(network.irq_status ==
+           ((UINT32_C(1) << DDVM_NET_INTERFACE_COUNT) - 1u));
+    assert(ddvm_irqc_set_enabled(&irqc, 9u, true));
+    assert(ddvm_irqc_irq_asserted(&irqc));
+
+    for (unsigned id = 0; id < DDVM_NET_INTERFACE_COUNT; ++id) {
+        select_interface(&bus, id);
+        assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_STATUS, 4u,
+                             DDVM_ACCESS_READ, &value));
+        assert((value & (DDVM_NET_STATUS_ENABLED |
+                         DDVM_NET_STATUS_LINK_UP)) ==
+                        (DDVM_NET_STATUS_ENABLED |
+                         DDVM_NET_STATUS_LINK_UP));
+        assert(ddvm_bus_read(&bus, base + DDVM_NET_REG_RX_LENGTH, 4u,
+                             DDVM_ACCESS_READ, &value));
+        assert(value == sizeof(frames[id]));
+
+        assert(ddvm_net_controller_dequeue_tx(&network, id, received,
+                                               sizeof(received), &length));
+        assert(length == sizeof(frames[id]));
+        assert(memcmp(received, frames[id], length) == 0);
+        assert(!ddvm_net_controller_dequeue_tx(&network, id, received,
+                                                sizeof(received), &length));
+
+        assert(ddvm_bus_write(&bus, base + DDVM_NET_REG_RX_POP, 4u, 1u));
+        assert((network.irq_status & (UINT32_C(1) << id)) == 0u);
+    }
+
+    assert(network.irq_status == 0u);
+    assert(!ddvm_irqc_irq_asserted(&irqc));
+}
+
 int main(void) {
     test_virtual_network_controller();
+    test_multiple_virtual_interfaces();
     puts("DDVM virtual network controller tests: PASS");
     return 0;
 }

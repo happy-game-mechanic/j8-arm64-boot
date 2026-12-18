@@ -47,6 +47,9 @@ class MainActivity : Activity() {
     private external fun nativeStart(): Boolean
     private external fun nativeStop()
     private external fun nativeReset(): Boolean
+    private external fun nativeNetworkSetLink(interfaceId: Int, linkUp: Boolean): Boolean
+    private external fun nativeNetworkDequeueTx(interfaceId: Int): ByteArray?
+    private external fun nativeNetworkReceive(interfaceId: Int, packet: ByteArray): Boolean
     private external fun nativeSendInput(input: ByteArray): Boolean
     private external fun nativeStatus(): String
     private external fun nativeStorageStatus(): String

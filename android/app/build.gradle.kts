@@ -12,7 +12,7 @@ val prepareDroidDiagPayloadAssets = tasks.register("prepareDroidDiagPayloadAsset
         val ddvmDirectory = rootProject.projectDir.parentFile.resolve("ddvm")
         exec {
             workingDir(ddvmDirectory)
-            commandLine("make", "raw-bin", "guest.elf")
+            commandLine("make", "raw-bin", "firmware-kernel.elf")
         }
 
         val output = outputDirectory.get().asFile
@@ -22,7 +22,7 @@ val prepareDroidDiagPayloadAssets = tasks.register("prepareDroidDiagPayloadAsset
             into(output)
         }
         copy {
-            from(ddvmDirectory.resolve("guest.elf"))
+            from(ddvmDirectory.resolve("firmware-kernel.elf"))
             into(output)
             rename { "kernel.elf" }
         }

@@ -41,6 +41,34 @@ static void make_ext2(uint8_t *fs) {
 }
 
 typedef struct { char bytes[8192]; size_t length; } guest_output;
+typedef struct { char bytes[8192]; size_t length; } uart_output;
+
+static bool capture_uart(void *context, uint8_t value) {
+    uart_output *out = (uart_output *)context;
+    if (!out || out->length + 1u >= sizeof(out->bytes)) return false;
+    out->bytes[out->length++] = (char)value;
+    out->bytes[out->length] = '\\0';
+    return true;
+}
+
+static void send_uart_text(ddvm_machine *machine, const char *text) {
+    for (size_t i = 0u; text[i] != '\\0'; ++i) {
+        uint64_t steps = 0u;
+        while (machine->uart.rx_ready && machine->running && steps < 1000000u) {
+            assert(ddvm_machine_step(machine));
+            ++steps;
+        }
+        assert(machine->running && !machine->uart.rx_ready);
+        assert(ddvm_machine_uart_receive(machine, (uint8_t)text[i]));
+        steps = 0u;
+        while (machine->uart.rx_ready && machine->running && steps < 1000000u) {
+            assert(ddvm_machine_step(machine));
+            ++steps;
+        }
+        assert(machine->running && !machine->uart.rx_ready);
+    }
+}
+
 static bool capture_output(void *context,uint32_t fd,const uint8_t *data,size_t length) {
     guest_output *out=(guest_output *)context;
     if(!out||fd!=1u||length>sizeof(out->bytes)-out->length)return false;
@@ -116,24 +144,23 @@ static uint8_t *read_file(const char *path,size_t *length) {
 }
 
 int main(int argc,char **argv) {
-    assert(argc==2);
-    size_t kernel_size=0u;
+    assert(argc==3);
+    size_t kernel_size=0u, bin_size=0u;
     uint8_t *kernel=read_file(argv[1],&kernel_size);
-    assert(kernel!=NULL);
+    uint8_t *bin=read_file(argv[2],&bin_size);
+    assert(kernel!=NULL && bin!=NULL);
 
     uint8_t *disk=(uint8_t *)calloc(DISK_SECTORS,512u);
     uint8_t *ram=(uint8_t *)calloc(1u,DDVM_MACHINE_VB1_RAM_SIZE);
     uint8_t *exec_ram=(uint8_t *)calloc(1u,DDVM_MACHINE_EXEC_RAM_SIZE);
     uint8_t fs[FS_BYTES];
-    static const uint8_t bin[]={0x42u,0x40u,0xa0u,0xe3u,0x0cu,0x00u,0x00u,0xefu,
-                                0x55u,0x50u,0xa0u,0xe3u};
     assert(disk&&ram&&exec_ram);
     make_ext2(fs);
     ddvm_block_device device;
     assert(ddvm_block_device_init(&device,fs,sizeof(fs)));
     ddvm_ext2_fs ext2;
     assert(ddvm_ext2_mount(&ext2,&device));
-    assert(ddvm_ext2_create_file(&ext2,"/","DroidDiag.bin",0755u,bin,sizeof(bin),NULL));
+    assert(ddvm_ext2_create_file(&ext2,"/","DroidDiag.bin",0755u,bin,bin_size,NULL));
     assert(ddvm_ext2_create_file(&ext2,"/","kernel.elf",0644u,kernel,kernel_size,NULL));
     {
         uint32_t source_bin_inode=0u,source_kernel_inode=0u,root_inode=0u;
@@ -237,12 +264,14 @@ int main(int argc,char **argv) {
             detected_start,detected_sectors,bin_info.size,kernel_info.size);
 
     guest_output captured={{0},0u};
+    uart_output uart_log={{0},0u};
     ddvm_machine_config config;
     assert(ddvm_machine_config_init_vb1(&config,ram,DDVM_MACHINE_VB1_RAM_SIZE));
     config.block_storage=disk;config.block_storage_size=DISK_SECTORS*512u;
     config.exec_ram=exec_ram;config.exec_ram_size=DDVM_MACHINE_EXEC_RAM_SIZE;
     config.exec_ram_base=DDVM_MACHINE_EXEC_RAM_BASE;
     config.guest_io_context=&captured;config.guest_write=capture_output;
+    config.uart_tx_context=&uart_log;config.uart_tx=capture_uart;
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine,&config,DDVM_MACHINE_VB1_RESET_ENTRY));
     assert(ddvm_machine_step(&machine));
@@ -250,8 +279,29 @@ int main(int argc,char **argv) {
     assert(ddvm_machine_step(&machine));
     assert(ddvm_machine_step(&machine));
     assert(machine.firmware.status==DDVM_FIRMWARE_HANDED_OFF);
-    assert(ddvm_machine_step(&machine));
-    assert(ddvm_machine_step(&machine));
+    uint64_t bin_steps=0u;
+    while(!strstr(uart_log.bytes,"BIN UART> ") && machine.running &&
+          bin_steps<3000000u) {
+        assert(ddvm_machine_step(&machine));
+        ++bin_steps;
+    }
+    assert(strstr(uart_log.bytes,"DDVM HARDWARE DIAGNOSTICS")!=NULL);
+    assert(strstr(uart_log.bytes,"BIOS POST: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"RAM: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"ROM: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"UART: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"GICv2: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"GENERIC TIMER: PASS")!=NULL);
+    assert(strstr(uart_log.bytes,"NETWORK: NOT ATTACHED")!=NULL);
+    assert(strstr(uart_log.bytes,"DISPLAY: NOT IMPLEMENTED")!=NULL);
+    assert(strstr(uart_log.bytes,"DIAGNOSTICS COMPLETE")!=NULL);
+    send_uart_text(&machine,"elf\\n");
+    bin_steps=0u;
+    while(!machine.exec_program_active && machine.running &&
+          bin_steps<3000000u) {
+        assert(ddvm_machine_step(&machine));
+        ++bin_steps;
+    }
     if(!machine.exec_program_active) {
         fprintf(stderr,
                 "Firmware kernel launch diagnostic: pc=0x%08x r0=0x%08x "
@@ -294,6 +344,6 @@ int main(int argc,char **argv) {
     assert(ddvm_machine_step(&machine));
     assert(machine.cpu.r[5]==0x55u);
     puts("DDVM firmware boot with real guest kernel ELF and return: PASS");
-    free(kernel);free(exec_ram);free(ram);free(disk);
+    free(bin);free(kernel);free(exec_ram);free(ram);free(disk);
     return 0;
 }

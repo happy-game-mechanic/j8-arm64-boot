@@ -110,6 +110,7 @@ class MainActivity : Activity() {
     @Volatile private var executionRequested = false
     @Volatile private var engineReady = false
     private var executionThread: Thread? = null
+    private var udpBridge: AndroidUdpBridge? = null
     private var usbReceiverRegistered = false
     private var lastUsbStatus = ""
     private var usbPermissionRequestPending = false
@@ -254,8 +255,9 @@ class MainActivity : Activity() {
                     position: Int, id: Long
                 ) {
                     if (!renderingNetworkBindings) {
-                        selectedAndroidNetworks[interfaceId] =
-                            if (position == 0) null else entries.getOrNull(position - 1)?.key
+                        setSelectedNetworkForInterface(
+                            interfaceId, if (position == 0) null else entries.getOrNull(position - 1)?.key
+                        )
                     }
                 }
             }
@@ -263,8 +265,14 @@ class MainActivity : Activity() {
         renderingNetworkBindings = false
     }
 
+    @Synchronized
     private fun selectedNetworkForInterface(interfaceId: Int): Network? =
         if (interfaceId in 0..3) selectedAndroidNetworks[interfaceId] else null
+
+    @Synchronized
+    private fun setSelectedNetworkForInterface(interfaceId: Int, network: Network?) {
+        if (interfaceId in 0..3) selectedAndroidNetworks[interfaceId] = network
+    }
 
     private fun registerAndroidNetworkDiscovery() {
         if (networkCallbackRegistered) return
@@ -765,6 +773,14 @@ class MainActivity : Activity() {
 
     private fun launchExecution() {
         executionRequested = true
+        if (udpBridge == null) {
+            udpBridge = AndroidUdpBridge(
+                selectedNetwork = { interfaceId -> selectedNetworkForInterface(interfaceId) },
+                setLink = { interfaceId, linkUp -> nativeNetworkSetLink(interfaceId, linkUp) },
+                dequeueTx = { interfaceId -> nativeNetworkDequeueTx(interfaceId) },
+                receiveRx = { interfaceId, packet -> nativeNetworkReceive(interfaceId, packet) }
+            ).also { it.start() }
+        }
         statusLabel.text = "DDVM running · ARM32"
         executionThread = Thread({
             var state = 1
@@ -776,6 +792,8 @@ class MainActivity : Activity() {
             }
             val finalOutput = nativeDrainOutput()
             val finalStatus = nativeStatus()
+            udpBridge?.close()
+            udpBridge = null
             if (finalOutput.isNotEmpty()) runOnUiThread { appendConsoleText(finalOutput) }
             runOnUiThread {
                 if (executionRequested) {
@@ -789,6 +807,8 @@ class MainActivity : Activity() {
 
     private fun stopExecution() {
         executionRequested = false
+        udpBridge?.close()
+        udpBridge = null
         if (engineReady) nativeStop()
         val thread = executionThread
         if (thread != null && thread !== Thread.currentThread()) {

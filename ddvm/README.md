@@ -915,3 +915,21 @@ The optional network controller is mapped as one MMIO region and exposes four in
 Each interface has an independent locally administered MAC address, MTU, administrative-enable state, host-controlled link state, and bounded transmit/receive queues. Guest packet I/O uses byte-wide MMIO staging windows; the host injects received frames with `ddvm_net_controller_receive` and drains guest transmissions with `ddvm_net_controller_dequeue_tx`. Frames are bounded to the configured MTU plus Ethernet header allowance, and queue overflow or malformed register operations are rejected.
 
 This milestone provides a virtual packet device only. It does not implement Ethernet/IP protocols, Android `ConnectivityManager` integration, Wi-Fi association/authentication, physical radio concurrency, or a host network backend. Those belong to later MWIFI milestones. The packet staging interface deliberately avoids guest DMA until a separately validated DMA/descriptor model exists.
+
+
+## MWIFI.3 — Guest discovery and independent virtual interfaces
+
+The guest can discover the number of available virtual interfaces through
+`DDVM_NET_REG_INTERFACE_COUNT` and inspect the controller feature bits through
+`DDVM_NET_REG_CAPABILITIES`. The advertised features cover multiple
+interfaces, independent MAC addresses, independent packet queues, and
+per-interface link state. Interface selection remains explicit through
+`DDVM_NET_REG_SELECT`; all interface-specific registers and packet staging
+windows operate on the selected interface.
+
+The controller test suite now exercises all four interfaces together. It
+checks discovery, distinct default MAC addresses, independent enable/link
+state, independent transmit and receive queues, and per-interface interrupt
+clearing. This is guest-visible virtual-device functionality; it does not
+create four Android Wi-Fi connections or add an Android host networking
+backend.

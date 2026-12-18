@@ -933,3 +933,24 @@ state, independent transmit and receive queues, and per-interface interrupt
 clearing. This is guest-visible virtual-device functionality; it does not
 create four Android Wi-Fi connections or add an Android host networking
 backend.
+
+ 
+## MWIFI.4 — Machine packet boundary and interrupt delivery
+
+The machine API exposes host-side packet ingress through
+`ddvm_machine_network_receive` and guest-transmit retrieval through
+`ddvm_machine_network_dequeue_tx`. Both reject uninitialized machines or
+profiles without an attached network controller; packet validation and
+per-interface queue limits remain enforced by the controller.
+
+A successful host receive synchronizes the shared interrupt state to the ARM
+CPU line. The guest consumes frames through the existing RX MMIO window and
+acknowledges receive interrupts by popping each interface queue; the IRQ
+remains asserted while any enabled interface retains pending receive data.
+Host TX retrieval removes only the selected interface's queued frame.
+
+Machine-level tests cover all four interfaces, packet ingress/egress,
+queue-full and invalid-input rejection, per-interface interrupt clearing,
+CPU IRQ-line synchronization, and architectural IRQ exception delivery.
+This remains a virtual packet boundary: no Android socket backend, IP stack,
+or physical Wi-Fi connection is introduced.

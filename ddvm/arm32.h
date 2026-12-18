@@ -79,6 +79,7 @@ bool ddvm_bus_store_exclusive(ddvm_memory_bus *bus, uint32_t address,
 typedef struct {
     uint32_t r[16];
     uint32_t cpsr;
+    uint32_t svc_immediate; /* Immediate decoded from the most recent SVC. */
     uint32_t spsr[6];
     uint32_t banked[6][7];
     ddvm_memory_bus bus;

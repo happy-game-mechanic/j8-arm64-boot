@@ -1006,11 +1006,11 @@ static uint32_t guest_hardware_diagnostics(ddvm_machine *machine) {
     return flags;
 }
 
-static bool guest_syscall(ddvm_machine *machine, uint32_t svc_pc) {
-    uint32_t instruction;
-    if (!ddvm_bus_read(&machine->cpu.bus, svc_pc, 4u, DDVM_ACCESS_FETCH, &instruction))
-        return false;
-    const uint32_t number = instruction & 0x00ffffffu;
+static bool guest_syscall(ddvm_machine *machine) {
+    /* The ARM core decoded the SVC while executing the caller instruction.
+       Use its captured immediate: refetching through the host bus bypasses
+       the guest MMU translation and can reject valid protected mappings. */
+    const uint32_t number = machine->cpu.svc_immediate;
     uint32_t result = UINT32_MAX;
     if (number == DDVM_GUEST_SYSCALL_HARDWARE_DIAGNOSTICS) {
         machine->cpu.r[0] = guest_hardware_diagnostics(machine);
@@ -1761,7 +1761,7 @@ bool ddvm_machine_step(ddvm_machine *machine) {
     capture_exception(machine, old_mode, old_pc);
     if (machine->last_exception_address == old_pc &&
         machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC) {
-        if (!guest_syscall(machine, old_pc)) {
+        if (!guest_syscall(machine)) {
             machine->stop_reason = DDVM_STOP_GUEST_FAULT;
             machine->running = false;
             machine->cpu.halted = true;

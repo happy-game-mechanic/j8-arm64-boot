@@ -515,6 +515,7 @@ void ddvm_arm32_reset(ddvm_arm32 *c, uint32_t entry) {
     c->bus.exclusive_address = 0u;
     c->bus.exclusive_width = 0u;
     c->cpsr = DDVM_ARM32_MODE_USR;
+    c->svc_immediate = 0u;
     c->exception_vector_base = 0u;
     c->fiq_pending = false;
     c->r[15] = entry;
@@ -1355,8 +1356,10 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
     }
 
     /* SWI/SVC enters Supervisor mode and branches to vector 0x08. */
-    if ((insn & 0x0f000000u) == 0x0f000000u)
+    if ((insn & 0x0f000000u) == 0x0f000000u) {
+        c->svc_immediate = insn & 0x00ffffffu;
         return exception_entry(c, DDVM_ARM32_MODE_SVC, 0x08u, pc + 4u);
+    }
 
     /* An unallocated encoding enters the Undefined Instruction vector. */
     return ddvm_arm32_raise_undefined(c, pc);

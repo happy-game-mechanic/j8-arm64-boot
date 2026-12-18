@@ -91,14 +91,16 @@ internal class AndroidUdpBridge(
 
         fun probeNetwork(network: Network): Boolean {
             lastProbeNanos = System.nanoTime()
-            val probe = try {
-                DatagramSocket(null).also { socket ->
-                    network.bindSocket(socket)
-                    socket.bind(InetSocketAddress(0))
-                }
-            } catch (_: Exception) { null }
-            probe?.close()
-            return probe != null
+            val probe = DatagramSocket(null)
+            return try {
+                network.bindSocket(probe)
+                probe.bind(InetSocketAddress(0))
+                true
+            } catch (_: Exception) {
+                false
+            } finally {
+                probe.close()
+            }
         }
         fun updateLink(value: Boolean) {
             if (linkUp != value) {

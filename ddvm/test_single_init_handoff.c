@@ -275,6 +275,11 @@ static void test_real_bin_to_elf(const uint8_t *elf, size_t elf_size,
         "DroidDiag ARM32 raw payload\r\n"
         "BIN: Hello World!\r\n"
         "Type elf to load /kernel.elf from USB.\r\n"
+        "DDVM HARDWARE DIAGNOSTICS\r\n"
+        "BIOS POST: NOT RUN\r\n"
+        "NETWORK: NOT ATTACHED\r\n"
+        "DISPLAY: NOT IMPLEMENTED\r\n"
+        "DIAGNOSTICS COMPLETE\r\n"
         "BIN UART> ";
     drive_until_uart_length(&machine, &uart, sizeof(initial) - 1u, NULL, 0u);
     assert(memcmp(uart.bytes, initial, sizeof(initial) - 1u) == 0);

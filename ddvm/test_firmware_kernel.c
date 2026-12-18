@@ -47,12 +47,12 @@ static bool capture_uart(void *context, uint8_t value) {
     uart_output *out = (uart_output *)context;
     if (!out || out->length + 1u >= sizeof(out->bytes)) return false;
     out->bytes[out->length++] = (char)value;
-    out->bytes[out->length] = '\\0';
+    out->bytes[out->length] = '\0';
     return true;
 }
 
 static void send_uart_text(ddvm_machine *machine, const char *text) {
-    for (size_t i = 0u; text[i] != '\\0'; ++i) {
+    for (size_t i = 0u; text[i] != '\0'; ++i) {
         uint64_t steps = 0u;
         while (machine->uart.rx_ready && machine->running && steps < 1000000u) {
             assert(ddvm_machine_step(machine));
@@ -295,7 +295,7 @@ int main(int argc,char **argv) {
     assert(strstr(uart_log.bytes,"NETWORK: NOT ATTACHED")!=NULL);
     assert(strstr(uart_log.bytes,"DISPLAY: NOT IMPLEMENTED")!=NULL);
     assert(strstr(uart_log.bytes,"DIAGNOSTICS COMPLETE")!=NULL);
-    send_uart_text(&machine,"elf\\n");
+    send_uart_text(&machine,"elf\n");
     bin_steps=0u;
     while(!machine.exec_program_active && machine.running &&
           bin_steps<3000000u) {

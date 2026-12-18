@@ -18,6 +18,8 @@ test_fs_policy: fs_policy.c test_fs_policy.c fs_policy.h
 	$(CC) $(CFLAGS) fs_policy.c test_fs_policy.c -o $@
 test_network: arm32.c mmu.c devices.c network.c test_network.c arm32.h mmu.h devices.h network.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c network.c test_network.c -o $@
+test_guest_net: guest/net.c test_guest_net.c guest/net.h
+	$(CC) $(CFLAGS) -Iguest guest/net.c test_guest_net.c -o $@
 test_arm32: arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c network.c fs_policy.c test_arm32.c arm32.h mmu.h devices.h machine.h network.h fs_policy.h blockdev.h partition.h ext2.h ramfs.h boot_contract.h
 	$(CC) $(CFLAGS) arm32.c mmu.c devices.c blockdev.c partition.c ext2.c ramfs.c machine.c network.c fs_policy.c test_arm32.c -o $@
 test_partition: partition.c blockdev.c test_partition.c partition.h blockdev.h
@@ -44,6 +46,7 @@ test: test_ramfs test_fs_policy test_network test_guest_net test_arm32 test_ext2
 	./test_ramfs
 	./test_fs_policy
 	./test_network
+	./test_guest_net
 	./test_arm32
 	./test_ext2
 	./test_partition
@@ -57,8 +60,8 @@ test_ext2_image: ext2.c blockdev.c test_ext2_image.c ext2.h blockdev.h
 	$(CC) $(CFLAGS) ext2.c blockdev.c test_ext2_image.c -o $@
 real-ext2-test: test_ext2_image
 	./test_real_ext2.sh
-guest.elf: guest/start.c guest/runtime.h guest/linker.ld
-	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c -o $@
+guest.elf: guest/start.c guest/net.c guest/net.h guest/runtime.h guest/linker.ld
+	$(ARM_CC) $(ARM_CFLAGS) $(ARM_LDFLAGS) -Iguest guest/start.c guest/net.c -o $@
 firmware-kernel.elf: guest/start.c guest/runtime.h guest/exec_linker.ld
 	$(ARM_CC) $(ARM_CFLAGS) -Os -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined -Iguest guest/start.c -lgcc -o $@
 firmware-kernel: firmware-kernel.elf

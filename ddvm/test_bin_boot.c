@@ -72,11 +72,11 @@ int main(int argc, char **argv) {
     assert(ddvm_machine_init(&machine, &config, 0x1000u));
     assert(machine.cpu.bus.region_count == 9u);
     ddvm_machine_stop(&machine);
-    machine.network.selected_interface = 2u;
     assert(ddvm_machine_load_bin32(&machine, image, image_size));
     assert(machine.image_load_address == DDVM_BIN32_LOAD_ADDRESS);
     assert(machine.reset_entry == DDVM_BIN32_LOAD_ADDRESS);
     assert(ddvm_machine_start(&machine));
+    machine.network.selected_interface = 2u;
     assert(machine.cpu.r[15] == DDVM_BIN32_LOAD_ADDRESS);
 
     const char initial[] =

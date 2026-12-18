@@ -65,7 +65,7 @@ internal class AndroidUdpBridge(
         workers.forEach { it.interrupt() }
         workers.toList().forEach { worker ->
             if (worker !== Thread.currentThread()) {
-                try { worker.join(1000) } catch (_: InterruptedException) {
+                try { worker.join(250) } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
             }
@@ -208,7 +208,7 @@ internal class AndroidUdpBridge(
         val totalLength = read16(frame, ip + 2)
         if (totalLength < headerLength + 8 || totalLength > frame.size - ip) return
         val fragment = read16(frame, ip + 6)
-        if ((fragment and 0x3fff) != 0 || (frame[ip + 8].toInt() and 0xff) <= 1 || checksum(frame, ip, headerLength) != 0) return
+        if ((fragment and 0xbfff) != 0 || (frame[ip + 8].toInt() and 0xff) <= 1 || checksum(frame, ip, headerLength) != 0) return
         if ((frame[ip + 9].toInt() and 0xff) != IP_UDP) return
 
         val sourceIp = read32(frame, ip + 12)

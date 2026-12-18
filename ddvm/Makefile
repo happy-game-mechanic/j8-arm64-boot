@@ -43,6 +43,7 @@ test_ext2: ext2.c blockdev.c test_ext2.c ext2.h blockdev.h
 test: test_ramfs test_fs_policy test_network test_arm32 test_ext2 test_partition test_machine_storage test_boot_contract test_bin_loader test_shared_hardware test_exec_loader test_gicv2
 	./test_ramfs
 	./test_fs_policy
+	./test_network
 	./test_arm32
 	./test_ext2
 	./test_partition

@@ -1096,7 +1096,9 @@ static void test_machine_network_controller(void) {
         assert(ddvm_bus_write(&machine.cpu.bus, config.network_base +
                               DDVM_NET_REG_CONTROL, 4u,
                               DDVM_NET_CONTROL_ENABLE | DDVM_NET_CONTROL_RX_IRQ));
-        assert(ddvm_net_controller_set_link(&machine.network, id, true));
+        assert(ddvm_machine_network_set_link(&machine, id, true));
+        assert(machine.network.interfaces[id].link_up);
+        assert(!ddvm_machine_network_set_link(&machine, DDVM_NET_INTERFACE_COUNT, true));
         packet[5] = (uint8_t)(id + 1u);
         assert(ddvm_machine_network_receive(&machine, id, packet,
                                              sizeof(packet)));

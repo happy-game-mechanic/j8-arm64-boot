@@ -91,7 +91,7 @@ LWIP_SOURCES := \
 firmware-kernel.elf: guest/start.c guest/runtime.h guest/exec_linker.ld guest/net.c guest/net.h guest/lwip_port.c guest/lwip_port.h guest/freestanding.c guest/lwip/arch/cc.h guest/lwip/lwipopts.h $(LWIP_SOURCES)
 	@test -f $(LWIP_ROOT)/src/include/lwip/init.h || (echo "Pinned lwIP source missing; run the documented dependency checkout first." >&2; exit 1)
 	$(ARM_CC) $(ARM_CFLAGS) -Os -DDDVM_FIRMWARE_KERNEL=1 -nostdlib -static -no-pie -Wl,--build-id=none -Wl,-z,max-page-size=0x1000 -Wl,-z,common-page-size=0x1000 -Wl,-T,guest/exec_linker.ld -Wl,--no-undefined $(LWIP_INCLUDE) -Iguest guest/start.c guest/net.c guest/lwip_port.c guest/freestanding.c $(LWIP_SOURCES) -lgcc -o $@
-	@size=$(wc -c < $@); test "$size" -le 49152 || { echo "firmware-kernel.elf exceeds the 49152-byte APK asset limit: $size bytes" >&2; exit 1; }
+	@size=$$(wc -c < $@); test "$$size" -le 49152 || { echo "firmware-kernel.elf exceeds the 49152-byte APK asset limit: $$size bytes" >&2; exit 1; }
 firmware-kernel: firmware-kernel.elf
 	arm-linux-gnueabihf-readelf -h -l firmware-kernel.elf
 example.exec.elf: guest/example_exec.c guest/runtime.h guest/exec_linker.ld

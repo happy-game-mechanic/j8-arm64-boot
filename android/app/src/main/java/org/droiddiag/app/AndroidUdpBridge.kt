@@ -10,6 +10,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.SocketException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Bounded IPv4/UDP-only bridge between the four DDVM virtual NICs and
@@ -37,6 +38,13 @@ internal class AndroidUdpBridge(
     }
 
     private data class FlowKey(val remoteIp: String, val remotePort: Int, val guestPort: Int)
+    private class InterfaceStats {
+        val txPackets = AtomicLong()
+        val rxPackets = AtomicLong()
+        val txErrors = AtomicLong()
+        val rxErrors = AtomicLong()
+        val droppedPackets = AtomicLong()
+    }
     private data class Flow(
         val socket: DatagramSocket,
         val guestIp: Int,
@@ -85,11 +93,7 @@ internal class AndroidUdpBridge(
         var lastProbeNanos = 0L
         var lastInternetProbeNanos = 0L
         var lastStatsNanos = System.nanoTime()
-        var txPackets = 0L
-        var rxPackets = 0L
-        var txErrors = 0L
-        var rxErrors = 0L
-        var droppedPackets = 0L
+        val stats = InterfaceStats()
         var internetState = "NOT TESTED"
 
         fun closeFlows() {
@@ -193,7 +197,7 @@ internal class AndroidUdpBridge(
 
                 val now = System.nanoTime()
                 if (now - lastStatsNanos >= 10_000_000_000L) {
-                    log("NIC$interfaceId STATS TX=$txPackets RX=$rxPackets DROP=$droppedPackets TX_ERR=$txErrors RX_ERR=$rxErrors INTERNET=$internetState")
+                    log("NIC$interfaceId STATS TX=${stats.txPackets.get()} RX=${stats.rxPackets.get()} DROP=${stats.droppedPackets.get()} TX_ERR=${stats.txErrors.get()} RX_ERR=${stats.rxErrors.get()} INTERNET=$internetState")
                     lastStatsNanos = now
                 }
 
@@ -204,14 +208,14 @@ internal class AndroidUdpBridge(
                 }
                 if (frame.size in 14..MAX_FRAME) {
                     try {
-                        processFrame(interfaceId, boundNetwork!!, frame, flows)
-                        txPackets++
+                        processFrame(interfaceId, boundNetwork!!, frame, flows, stats)
+                        stats.txPackets.incrementAndGet()
                     } catch (failure: Exception) {
-                        txErrors++
+                        stats.txErrors.incrementAndGet()
                         log("NIC$interfaceId TX_ERROR ${failure.javaClass.simpleName}: ${failure.message ?: "no detail"}")
                     }
                 } else {
-                    droppedPackets++
+                    stats.droppedPackets.incrementAndGet()
                 }
             }
         } catch (_: InterruptedException) {
@@ -223,15 +227,15 @@ internal class AndroidUdpBridge(
     }
 
     private fun processFrame(
-        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>
+        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats
     ) {
         when (read16(frame, 12)) {
-            ETH_ARP -> processArp(interfaceId, frame)
-            ETH_IPV4 -> processIpv4(interfaceId, network, frame, flows)
+            ETH_ARP -> processArp(interfaceId, frame, stats)
+            ETH_IPV4 -> processIpv4(interfaceId, network, frame, flows, stats)
         }
     }
 
-    private fun processArp(interfaceId: Int, frame: ByteArray) {
+    private fun processArp(interfaceId: Int, frame: ByteArray, stats: InterfaceStats) {
         if (frame.size < 42 || read16(frame, 14) != 1 || read16(frame, 16) != ETH_IPV4 ||
             (frame[18].toInt() and 0xff) != 6 || (frame[19].toInt() and 0xff) != 4 ||
             read16(frame, 20) != 1) return
@@ -253,11 +257,14 @@ internal class AndroidUdpBridge(
         write32(reply, 28, GATEWAY_IP)
         copy(senderMac, 0, reply, 32, 6)
         write32(reply, 38, senderIp)
-        receiveRx(interfaceId, reply)
+        if (receiveRx(interfaceId, reply)) stats.rxPackets.incrementAndGet() else {
+            stats.droppedPackets.incrementAndGet()
+            stats.rxErrors.incrementAndGet()
+        }
     }
 
     private fun processIpv4(
-        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>
+        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats
     ) {
         if (frame.size < 34 || !frame.copyOfRange(0, 6).contentEquals(GATEWAY_MAC)) return
         val ip = 14
@@ -297,7 +304,7 @@ internal class AndroidUdpBridge(
                 socket.soTimeout = 250
                 flow = Flow(socket, sourceIp, guestPort, frame.copyOfRange(6, 12))
                 flows[key] = flow
-                startReceiver(interfaceId, key, flow, destinationIp)
+                startReceiver(interfaceId, key, flow, destinationIp, stats)
             } catch (failure: Exception) {
                 socket.close()
                 throw failure
@@ -312,7 +319,7 @@ internal class AndroidUdpBridge(
         activeFlow.socket.send(DatagramPacket(payload, payload.size, remoteAddress, remotePort))
     }
 
-    private fun startReceiver(interfaceId: Int, key: FlowKey, flow: Flow, remoteIp: ByteArray) {
+    private fun startReceiver(interfaceId: Int, key: FlowKey, flow: Flow, remoteIp: ByteArray, stats: InterfaceStats) {
         Thread({
             val buffer = ByteArray(65507)
             while (running && flow.active && !flow.socket.isClosed) {
@@ -327,9 +334,9 @@ internal class AndroidUdpBridge(
                         flow.guestMac, flow.guestIp, flow.guestPort,
                         remoteIp, key.remotePort, packet.data.copyOf(packet.length)
                     )
-                    if (receiveRx(interfaceId, reply)) rxPackets++ else {
-                        droppedPackets++
-                        rxErrors++
+                    if (receiveRx(interfaceId, reply)) stats.rxPackets.incrementAndGet() else {
+                        stats.droppedPackets.incrementAndGet()
+                        stats.rxErrors.incrementAndGet()
                     }
                 } catch (_: java.net.SocketTimeoutException) {
                     // Recheck bridge and socket state.

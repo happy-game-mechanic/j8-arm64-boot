@@ -25,7 +25,25 @@ static bool ddvm_probe_complete;
 static bool ddvm_probe_reported;
 static bool ddvm_probe_callback_reported;
 static bool ddvm_probe_callback_seen;
+static bool ddvm_linkoutput_reported;
 static const char ddvm_probe_response[] = "DDVM-UDP-PONG";
+
+static void ddvm_write_unsigned(uint32_t value) {
+    char digits[10];
+    unsigned count = 0u;
+    do {
+        digits[count++] = (char)('0' + value % 10u);
+        value /= 10u;
+    } while (value != 0u && count < sizeof(digits));
+    while (count != 0u) (void)ddvm_write(1u, &digits[--count], 1u);
+}
+
+static void ddvm_write_ipv4(const ip4_addr_t *address) {
+    ddvm_write_unsigned(ip4_addr1(address)); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(ip4_addr2(address)); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(ip4_addr3(address)); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(ip4_addr4(address));
+}
 static void ddvm_probe_receive(void *argument, struct udp_pcb *pcb, struct pbuf *packet, const ip_addr_t *address, u16_t port) {
     char response[sizeof(ddvm_probe_response)-1u]; (void)argument; (void)pcb; (void)address;
     if(packet && port==4243u && packet->tot_len==sizeof(response) && pbuf_copy_partial(packet,response,sizeof(response),0u)==sizeof(response)) {
@@ -45,17 +63,44 @@ bool ddvm_lwip_start_udp_probe(void) {
     if(!packet || pbuf_take(packet,request,(u16_t)(sizeof(request)-1u))!=ERR_OK) { if(packet)pbuf_free(packet); udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
     ip4_addr_t gateway; IP4_ADDR(&gateway,10,77,0,1);
     const err_t result=udp_sendto(ddvm_probe_pcb,packet,(const ip_addr_t *)&gateway,4243u); pbuf_free(packet);
-    static const char probe_state[] = "UDP route: interface d0, link=";
-    (void)ddvm_write(1u,probe_state,sizeof(probe_state)-1u);
-    (void)ddvm_write(1u,netif_is_link_up(&ddvm_netifs[0])?"up":"down",
-                     netif_is_link_up(&ddvm_netifs[0])?2u:4u);
-    static const char probe_result[] = ", udp_sendto=";
-    (void)ddvm_write(1u,probe_result,sizeof(probe_result)-1u);
-    char result_text[12]; unsigned value=(unsigned)(result<0?-result:result);
-    unsigned digits=0u; do { result_text[digits++]=(char)('0'+value%10u); value/=10u; } while(value&&digits<sizeof(result_text));
-    while(digits) (void)ddvm_write(1u,&result_text[--digits],1u);
-    static const char probe_ip[] = ", address=10.77.0.2 gateway=10.77.0.1\\n";
-    (void)ddvm_write(1u,probe_ip,sizeof(probe_ip)-1u);
+    struct netif *selected = netif_default;
+    static const char route_label[] = "UDP route: selected=";
+    (void)ddvm_write(1u, route_label, sizeof(route_label)-1u);
+    if (selected != NULL) {
+        (void)ddvm_write(1u, selected->name, 2u);
+        static const char link_label[] = " link=";
+        (void)ddvm_write(1u, link_label, sizeof(link_label)-1u);
+        static const char up[] = "up";
+        static const char down[] = "down";
+        const bool link_up = netif_is_link_up(selected) != 0;
+        (void)ddvm_write(1u, link_up ? up : down, link_up ? sizeof(up)-1u : sizeof(down)-1u);
+        static const char address_label[] = " address=";
+        (void)ddvm_write(1u, address_label, sizeof(address_label)-1u);
+        ddvm_write_ipv4(netif_ip4_addr(selected));
+        static const char mask_label[] = " netmask=";
+        (void)ddvm_write(1u, mask_label, sizeof(mask_label)-1u);
+        ddvm_write_ipv4(netif_ip4_netmask(selected));
+        static const char gateway_label[] = " gateway=";
+        (void)ddvm_write(1u, gateway_label, sizeof(gateway_label)-1u);
+        ddvm_write_ipv4(netif_ip4_gw(selected));
+        static const char flags_label[] = " flags=";
+        (void)ddvm_write(1u, flags_label, sizeof(flags_label)-1u);
+        ddvm_write_unsigned(selected->flags);
+    } else {
+        static const char missing[] = "none";
+        (void)ddvm_write(1u, missing, sizeof(missing)-1u);
+    }
+    static const char result_label[] = " udp_sendto=";
+    (void)ddvm_write(1u, result_label, sizeof(result_label)-1u);
+    if (result < 0) {
+        static const char minus[] = "-";
+        (void)ddvm_write(1u, minus, 1u);
+        ddvm_write_unsigned((uint32_t)(-(int32_t)result));
+    } else {
+        ddvm_write_unsigned((uint32_t)result);
+    }
+    static const char newline[] = "\\n";
+    (void)ddvm_write(1u, newline, sizeof(newline)-1u);
     if(result!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
     return true;
 }
@@ -84,7 +129,19 @@ static err_t ddvm_linkoutput(struct netif *netif, struct pbuf *packet) {
     const u16_t copied = pbuf_copy_partial(packet, ddvm_frame,
                                            packet->tot_len, 0u);
     if (copied != packet->tot_len) return ERR_BUF;
-    return ddvm_guest_net_send(device, ddvm_frame, copied) ? ERR_OK : ERR_IF;
+    const bool sent = ddvm_guest_net_send(device, ddvm_frame, copied);
+    if (!ddvm_linkoutput_reported) {
+        ddvm_linkoutput_reported = true;
+        static const char prefix[] = "lwIP linkoutput: iface=d";
+        (void)ddvm_write(1u, prefix, sizeof(prefix)-1u);
+        ddvm_write_unsigned(device->interface_id);
+        static const char status[] = " result=";
+        (void)ddvm_write(1u, status, sizeof(status)-1u);
+        ddvm_write_unsigned(sent ? (uint32_t)ERR_OK : (uint32_t)(-ERR_IF));
+        static const char newline[] = "\\n";
+        (void)ddvm_write(1u, newline, sizeof(newline)-1u);
+    }
+    return sent ? ERR_OK : ERR_IF;
 }
 
 static err_t ddvm_netif_initialize(struct netif *netif) {

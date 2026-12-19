@@ -366,6 +366,7 @@ int main(int argc,char **argv) {
     assert(machine.cpu.r[15]<(uint64_t)DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+bin_size);
     captured.bytes[captured.length]='\0';
     assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
+    assert(strstr(captured.bytes,"TCP/IP stack: PASS (4 interfaces)\\n")!=NULL);
     assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
     if (strstr(captured.bytes,"Guest monotonic time: 123 ms\n")==NULL) {
         fprintf(stderr,"Guest clock diagnostic mismatch: counter=%llu frequency=%u\n",

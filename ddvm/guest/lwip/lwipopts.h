@@ -1,0 +1,65 @@
+#ifndef DDVM_LWIPOPTS_H
+#define DDVM_LWIPOPTS_H
+
+#define NO_SYS 1
+#define SYS_LIGHTWEIGHT_PROT 0
+#define LWIP_TIMERS 1
+#define LWIP_TIMERS_CUSTOM 0
+
+#define LWIP_IPV4 1
+#define LWIP_IPV6 0
+#define LWIP_ARP 1
+#define LWIP_ETHERNET 1
+#define LWIP_ICMP 1
+#define LWIP_RAW 1
+#define LWIP_UDP 1
+#define LWIP_TCP 1
+#define LWIP_DHCP 0
+#define LWIP_DNS 0
+#define LWIP_AUTOIP 0
+#define LWIP_IGMP 0
+
+#define LWIP_NETCONN 0
+#define LWIP_SOCKET 0
+#define LWIP_NETIF_API 0
+#define LWIP_NETIF_LOOPBACK 0
+#define LWIP_NETIF_LINK_CALLBACK 1
+#define LWIP_NETIF_STATUS_CALLBACK 0
+#define LWIP_NETIF_HOSTNAME 0
+#define LWIP_TCPIP_CORE_LOCKING 0
+
+#define MEM_LIBC_MALLOC 0
+#define MEMP_MEM_MALLOC 0
+#define MEM_USE_POOLS 0
+#define MEM_ALIGNMENT 4
+#define MEM_SIZE (12 * 1024)
+#define MEMP_NUM_PBUF 16
+#define MEMP_NUM_RAW_PCB 4
+#define MEMP_NUM_UDP_PCB 8
+#define MEMP_NUM_TCP_PCB 8
+#define MEMP_NUM_TCP_PCB_LISTEN 4
+#define MEMP_NUM_TCP_SEG 24
+#define MEMP_NUM_SYS_TIMEOUT 8
+#define MEMP_NUM_ARP_QUEUE 4
+#define PBUF_POOL_SIZE 12
+#define PBUF_POOL_BUFSIZE 1600
+
+#define ETHARP_TABLE_SIZE 16
+#define ARP_QUEUEING 1
+#define IP_REASSEMBLY 0
+#define IP_FRAG 0
+#define TCP_MSS 1460
+#define TCP_WND 2920
+#define TCP_SND_BUF 2920
+#define TCP_SND_QUEUELEN 8
+#define TCP_QUEUE_OOSEQ 0
+#define LWIP_TCP_TIMESTAMPS 0
+#define LWIP_TCP_SACK_OUT 0
+#define LWIP_STATS 0
+#define LWIP_DEBUG 0
+#define LWIP_CHECKSUM_CTRL_PER_NETIF 0
+#define LWIP_CHECKSUM_ON_COPY 0
+#define LWIP_SUPPORT_CUSTOM_PBUF 0
+#define LWIP_RAND() ddvm_lwip_rand()
+
+#endif

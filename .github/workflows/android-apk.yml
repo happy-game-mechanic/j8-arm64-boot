@@ -52,14 +52,14 @@ jobs:
         run: |
           sudo apt-get update -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-"
           sudo apt-get install -y gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf e2fsprogs
-      - name: Run DDVM guest and filesystem integration tests
-        run: make -C ddvm clean guest-test real-ext2-test
       - name: Fetch pinned lwIP guest network stack
         run: |
           set -euo pipefail
           git clone --filter=blob:none https://github.com/lwip-tcpip/lwip.git ddvm/third_party/lwip
           git -C ddvm/third_party/lwip checkout --detach 77dcd25a72509eb83f72b033d219b1d40cd8eb95
           test "$(git -C ddvm/third_party/lwip rev-parse HEAD)" = "77dcd25a72509eb83f72b033d219b1d40cd8eb95"
+      - name: Run DDVM guest and filesystem integration tests
+        run: make -C ddvm clean guest-test real-ext2-test
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

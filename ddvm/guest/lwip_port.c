@@ -1,0 +1,138 @@
+#include "lwip_port.h"
+#include "net.h"
+#include "runtime.h"
+
+#include "lwip/etharp.h"
+#include "lwip/ethernet.h"
+#include "lwip/init.h"
+#include "lwip/ip4_addr.h"
+#include "lwip/netif.h"
+#include "lwip/pbuf.h"
+#include "lwip/timeouts.h"
+
+#define DDVM_LWIP_INTERFACE_COUNT 4u
+#define DDVM_LWIP_MMIO_BASE UINT32_C(0x10001000)
+
+static ddvm_guest_net ddvm_devices[DDVM_LWIP_INTERFACE_COUNT];
+static struct netif ddvm_netifs[DDVM_LWIP_INTERFACE_COUNT];
+static uint8_t ddvm_frame[DDVM_GUEST_NET_MAX_FRAME];
+static unsigned ddvm_initialized_count;
+static bool ddvm_stack_ready;
+static uint32_t ddvm_random_state = UINT32_C(0x6d2b79f5);
+
+uint32_t sys_now(void) {
+    return ddvm_clock_ms();
+}
+
+uint32_t ddvm_lwip_rand(void) {
+    uint32_t value = ddvm_random_state;
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    value += ddvm_clock_ms() + UINT32_C(0x9e3779b9);
+    ddvm_random_state = value ? value : UINT32_C(0xa341316c);
+    return ddvm_random_state;
+}
+
+static err_t ddvm_linkoutput(struct netif *netif, struct pbuf *packet) {
+    ddvm_guest_net *device = (ddvm_guest_net *)netif->state;
+    if (!device || !packet || packet->tot_len < DDVM_GUEST_NET_ETH_HEADER ||
+        packet->tot_len > sizeof(ddvm_frame)) {
+        return ERR_BUF;
+    }
+    const u16_t copied = pbuf_copy_partial(packet, ddvm_frame,
+                                           packet->tot_len, 0u);
+    if (copied != packet->tot_len) return ERR_BUF;
+    return ddvm_guest_net_send(device, ddvm_frame, copied) ? ERR_OK : ERR_IF;
+}
+
+static err_t ddvm_netif_initialize(struct netif *netif) {
+    ddvm_guest_net *device = (ddvm_guest_net *)netif->state;
+    if (!device || !device->initialized) return ERR_IF;
+    netif->name[0] = 'd';
+    netif->name[1] = (char)('0' + device->interface_id);
+    netif->hwaddr_len = 6u;
+    for (unsigned i = 0u; i < 6u; ++i) netif->hwaddr[i] = device->mac[i];
+    netif->mtu = 1500u;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP;
+    netif->output = etharp_output;
+    netif->linkoutput = ddvm_linkoutput;
+    return ERR_OK;
+}
+
+bool ddvm_lwip_init(void) {
+    if (ddvm_stack_ready) return true;
+    lwip_init();
+    ddvm_random_state ^= ddvm_clock_ms() + UINT32_C(0x7f4a7c15);
+
+    unsigned added = 0u;
+    for (unsigned i = 0u; i < DDVM_LWIP_INTERFACE_COUNT; ++i) {
+        if (!ddvm_guest_net_init(&ddvm_devices[i],
+                                 (uintptr_t)DDVM_LWIP_MMIO_BASE, i) ||
+            !ddvm_guest_net_set_enabled(&ddvm_devices[i], true)) {
+            goto fail;
+        }
+
+        ip4_addr_t address, netmask, gateway;
+        IP4_ADDR(&address, 10, 77, 0, 2u + i);
+        IP4_ADDR(&netmask, 255, 255, 255, 0);
+        IP4_ADDR(&gateway, 10, 77, 0, 1);
+        if (netif_add(&ddvm_netifs[i], &address, &netmask, &gateway,
+                      &ddvm_devices[i], ddvm_netif_initialize,
+                      ethernet_input) == NULL) {
+            goto fail;
+        }
+        ++added;
+        netif_set_up(&ddvm_netifs[i]);
+        if (ddvm_guest_net_link_up(&ddvm_devices[i])) {
+            netif_set_link_up(&ddvm_netifs[i]);
+        }
+    }
+
+    netif_set_default(&ddvm_netifs[0]);
+    ddvm_initialized_count = DDVM_LWIP_INTERFACE_COUNT;
+    ddvm_stack_ready = true;
+    return true;
+
+fail:
+    for (unsigned i = 0u; i < DDVM_LWIP_INTERFACE_COUNT; ++i) {
+        if (i < added) netif_remove(&ddvm_netifs[i]);
+        if (ddvm_devices[i].initialized)
+            (void)ddvm_guest_net_set_enabled(&ddvm_devices[i], false);
+    }
+    return false;
+}
+
+void ddvm_lwip_poll(void) {
+    if (!ddvm_stack_ready) return;
+
+    for (unsigned i = 0u; i < ddvm_initialized_count; ++i) {
+        const bool link_up = ddvm_guest_net_link_up(&ddvm_devices[i]);
+        if (link_up && !netif_is_link_up(&ddvm_netifs[i])) {
+            netif_set_link_up(&ddvm_netifs[i]);
+        } else if (!link_up && netif_is_link_up(&ddvm_netifs[i])) {
+            netif_set_link_down(&ddvm_netifs[i]);
+        }
+        if (!link_up) continue;
+
+        for (;;) {
+            size_t length = 0u;
+            if (!ddvm_guest_net_receive(&ddvm_devices[i], ddvm_frame,
+                                        sizeof(ddvm_frame), &length)) {
+                break;
+            }
+            struct pbuf *packet = pbuf_alloc(PBUF_RAW, (u16_t)length,
+                                             PBUF_POOL);
+            if (packet == NULL) continue;
+            if (pbuf_take(packet, ddvm_frame, (u16_t)length) != ERR_OK ||
+                ddvm_netifs[i].input(packet, &ddvm_netifs[i]) != ERR_OK) {
+                pbuf_free(packet);
+            }
+        }
+    }
+    sys_check_timeouts();
+}
+
+unsigned ddvm_lwip_interface_count(void) {
+    return ddvm_initialized_count;
+}

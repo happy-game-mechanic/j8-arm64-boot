@@ -301,8 +301,8 @@ static int display_file(const char *path) {
 void _start(void) {
     char command[280], cwd[256]="/";
     print(banner);
-    if (ddvm_lwip_init()) print("TCP/IP stack: PASS (4 interfaces)\\n");
-    else print("TCP/IP stack: FAIL\\n");
+    if (ddvm_lwip_init()) print("TCP/IP stack: PASS (4 interfaces)\n");
+    else print("TCP/IP stack: FAIL\n");
     for (;;) {
         uint32_t used=0u;
         if(!script_active) print(prompt);

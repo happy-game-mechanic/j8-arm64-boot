@@ -90,7 +90,7 @@ static void diagnose_inode(const ddvm_ext2_fs *fs,uint32_t number,const char *na
     uint64_t byteoff;
     bool group_ok,bitmap_ok=false,allocated=false,raw_ok=false;
     if(!fs||!number||number>fs->inode_count) {
-        fprintf(stderr,"inode %s: invalid number %u\\n",name,number);
+        fprintf(stderr,"inode %s: invalid number %u\n",name,number);
         return;
     }
     gi=(number-1u)/fs->inodes_per_group;
@@ -174,7 +174,7 @@ int main(int argc,char **argv) {
             if(ddvm_ext2_lookup(&ext2,"/",&root_inode) &&
                ddvm_ext2_read_inode(&ext2,root_inode,&root_info) &&
                ddvm_ext2_read_block(&ext2,root_info.block[0],directory,sizeof(directory))) {
-                fprintf(stderr,"Firmware fixture root: inode=%u size=%u links=%u block0=%u block1=%u\\n",
+                fprintf(stderr,"Firmware fixture root: inode=%u size=%u links=%u block0=%u block1=%u\n",
                         root_inode,root_info.size,root_info.links_count,
                         root_info.block[0],root_info.block[1]);
                 for(uint32_t pos=0u;pos<ext2.block_size;) {
@@ -185,22 +185,22 @@ int main(int argc,char **argv) {
                     uint16_t rec=(uint16_t)directory[pos+4u]|
                         (uint16_t)((uint16_t)directory[pos+5u]<<8);
                     uint8_t nl=directory[pos+6u];
-                    fprintf(stderr,"  dirent pos=%u inode=%u rec=%u name_len=%u name=%.*s\\n",
+                    fprintf(stderr,"  dirent pos=%u inode=%u rec=%u name_len=%u name=%.*s\n",
                             pos,child,rec,nl,(int)nl,(const char *)&directory[pos+8u]);
                     if(rec<8u || (rec&3u) || rec>ext2.block_size-pos) break;
                     pos+=rec;
                 }
             }
-            fprintf(stderr,"Firmware fixture lookup failure: BIN=%u inode=%u kernel=%u inode=%u\\n",
+            fprintf(stderr,"Firmware fixture lookup failure: BIN=%u inode=%u kernel=%u inode=%u\n",
                     bin_found?1u:0u,source_bin_inode,kernel_found?1u:0u,source_kernel_inode);
             return 2;
         }
-        fprintf(stderr,"Firmware test fixture: source lookup BIN inode=%u kernel inode=%u\\n",
+        fprintf(stderr,"Firmware test fixture: source lookup BIN inode=%u kernel inode=%u\n",
                 source_bin_inode,source_kernel_inode);
     }
     memcpy(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs));
     if(memcmp(disk+(size_t)PARTITION_START*512u,fs,sizeof(fs))!=0) {
-        fputs("Firmware test fixture: partition copy mismatch\\n",stderr);
+        fputs("Firmware test fixture: partition copy mismatch\n",stderr);
         return 2;
     }
     disk[510]=0x55u;disk[511]=0xaau;disk[450]=0x83u;
@@ -214,7 +214,7 @@ int main(int argc,char **argv) {
     if(!ddvm_mbr_find_linux_partition_index(&disk_device,0u,
                                              &detected_start,&detected_sectors)) {
         fprintf(stderr,"Firmware test preflight: MBR Linux partition detection failed "
-                       "(signature=%02x%02x type=%02x start=%u sectors=%u)\\n",
+                       "(signature=%02x%02x type=%02x start=%u sectors=%u)\n",
                 disk[510],disk[511],disk[450],
                 (unsigned)(disk[454]|((uint32_t)disk[455]<<8)|
                            ((uint32_t)disk[456]<<16)|((uint32_t)disk[457]<<24)),
@@ -224,7 +224,7 @@ int main(int argc,char **argv) {
     }
     if(detected_start!=PARTITION_START || detected_sectors!=PARTITION_SECTORS) {
         fprintf(stderr,"Firmware test preflight: unexpected partition bounds "
-                       "(start=%u sectors=%u)\\n",
+                       "(start=%u sectors=%u)\n",
                 detected_start,detected_sectors);
         return 2;
     }
@@ -234,11 +234,11 @@ int main(int argc,char **argv) {
     ddvm_ext2_inode bin_info,kernel_info;
     if(!ddvm_block_device_init_view(&boot_partition,&disk_device,
                                      detected_start,detected_sectors)) {
-        fputs("Firmware test preflight: partition view initialization failed\\n",stderr);
+        fputs("Firmware test preflight: partition view initialization failed\n",stderr);
         return 2;
     }
     if(!ddvm_ext2_mount(&boot_fs,&boot_partition)) {
-        fputs("Firmware test preflight: ext2 mount failed\\n",stderr);
+        fputs("Firmware test preflight: ext2 mount failed\n",stderr);
         return 2;
     }
     if(!ddvm_ext2_lookup(&boot_fs,"/DroidDiag.bin",&bin_inode) ||
@@ -246,7 +246,7 @@ int main(int argc,char **argv) {
        (bin_info.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG ||
        bin_info.size!=bin_size) {
         fprintf(stderr,"Firmware test preflight: /DroidDiag.bin invalid "
-                       "(inode=%u mode=%06o size=%u expected=%zu)\\n",
+                       "(inode=%u mode=%06o size=%u expected=%zu)\n",
                 bin_inode,(unsigned)bin_info.mode,bin_info.size,sizeof(bin));
         return 2;
     }
@@ -255,12 +255,12 @@ int main(int argc,char **argv) {
        (kernel_info.mode&DDVM_EXT2_MODE_TYPE)!=DDVM_EXT2_MODE_REG ||
        kernel_info.size!=kernel_size) {
         fprintf(stderr,"Firmware test preflight: /kernel.elf invalid "
-                       "(inode=%u mode=%06o size=%u expected=%zu)\\n",
+                       "(inode=%u mode=%06o size=%u expected=%zu)\n",
                 kernel_inode,(unsigned)kernel_info.mode,kernel_info.size,kernel_size);
         return 2;
     }
     fprintf(stderr,"Firmware test preflight: MBR/ext2 valid; "
-                   "partition=%u+%u sectors BIN=%u bytes kernel=%u bytes\\n",
+                   "partition=%u+%u sectors BIN=%u bytes kernel=%u bytes\n",
             detected_start,detected_sectors,bin_info.size,kernel_info.size);
 
     guest_output captured={{0},0u};
@@ -324,7 +324,7 @@ int main(int argc,char **argv) {
                 "cpsr=0x%08x running=%u stop=%u firmware=%u "
                 "boot_loaded=%u device_status=%u target=%u "
                 "partition_sectors=%u exec_entry=0x%08x "
-                "caller_depth=%u exception=%u exception_pc=0x%08x\\n",
+                "caller_depth=%u exception=%u exception_pc=0x%08x\n",
                 machine.cpu.r[15],machine.cpu.r[0],machine.cpu.cpsr,
                 machine.running?1u:0u,(unsigned)machine.stop_reason,
                 (unsigned)machine.firmware.status,
@@ -366,7 +366,7 @@ int main(int argc,char **argv) {
     assert(machine.cpu.r[15]<(uint64_t)DDVM_MACHINE_VB1_BOOT_IMAGE_LOAD_ADDRESS+bin_size);
     captured.bytes[captured.length]='\0';
     assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
-    assert(strstr(captured.bytes,"TCP/IP stack: PASS (4 interfaces)\\n")!=NULL);
+    assert(strstr(captured.bytes,"TCP/IP stack: PASS (4 interfaces)\n")!=NULL);
     assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
     if (strstr(captured.bytes,"Guest monotonic time: 123 ms\n")==NULL) {
         fprintf(stderr,"Guest clock diagnostic mismatch: counter=%llu frequency=%u\n",

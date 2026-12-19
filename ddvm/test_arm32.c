@@ -1603,6 +1603,38 @@ static void test_reverse_subtract(void) {
            (DDVM_ARM32_N | DDVM_ARM32_V));
 }
 
+static void test_compare_negative(void) {
+    uint8_t memory[64] = {0};
+    ddvm_arm32 cpu;
+    assert(ddvm_arm32_init(&cpu, memory, sizeof(memory)));
+    ddvm_arm32_reset(&cpu, 0u);
+    cpu.r[0] = UINT32_C(0x13579bdf);
+    cpu.r[1] = 5u;
+    put32(memory, 0u, 0xe3710003u); /* CMN r1,#3 */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0] == UINT32_C(0x13579bdf)); /* CMN never writes Rd. */
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_Z |
+                        DDVM_ARM32_C | DDVM_ARM32_V)) == 0u);
+
+    cpu.r[1] = UINT32_MAX;
+    cpu.r[15] = 4u;
+    put32(memory, 4u, 0xe3710001u); /* CMN r1,#1: carry and zero */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0] == UINT32_C(0x13579bdf));
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_Z |
+                        DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           (DDVM_ARM32_Z | DDVM_ARM32_C));
+
+    cpu.r[1] = UINT32_C(0x7fffffff);
+    cpu.r[15] = 8u;
+    put32(memory, 8u, 0xe3710001u); /* CMN r1,#1: signed overflow */
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[0] == UINT32_C(0x13579bdf));
+    assert((cpu.cpsr & (DDVM_ARM32_N | DDVM_ARM32_Z |
+                        DDVM_ARM32_C | DDVM_ARM32_V)) ==
+           (DDVM_ARM32_N | DDVM_ARM32_V));
+}
+
 static void test_halfword_and_signed_load_store(void) {
     uint8_t memory[512] = {0};
     ddvm_arm32 cpu;
@@ -2331,6 +2363,7 @@ int main(void) {
     test_halfword_and_signed_load_store();
     test_branch_exchange();
     test_reverse_subtract();
+    test_compare_negative();
     test_register_controlled_shifts();
     test_block_device_storage();
     test_pc_relative_literal_load();

@@ -818,7 +818,8 @@ class MainActivity : Activity() {
                 selectedNetwork = { interfaceId -> selectedNetworkForInterface(interfaceId) },
                 setLink = { interfaceId, linkUp -> nativeNetworkSetLink(interfaceId, linkUp) },
                 dequeueTx = { interfaceId -> nativeNetworkDequeueTx(interfaceId) },
-                receiveRx = { interfaceId, packet -> nativeNetworkReceive(interfaceId, packet) }
+                receiveRx = { interfaceId, packet -> nativeNetworkReceive(interfaceId, packet) },
+                log = { message -> runOnUiThread { appendConsole(message) } }
             ).also { it.start() }
         }
         statusLabel.text = "DDVM running · ARM32"

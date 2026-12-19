@@ -9,6 +9,7 @@
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/timeouts.h"
+#include "lwip/udp.h"
 
 #define DDVM_LWIP_INTERFACE_COUNT 4u
 #define DDVM_LWIP_MMIO_BASE UINT32_C(0x10001000)
@@ -19,6 +20,33 @@ static uint8_t ddvm_frame[DDVM_GUEST_NET_MAX_FRAME];
 static unsigned ddvm_initialized_count;
 static bool ddvm_stack_ready;
 static uint32_t ddvm_random_state = UINT32_C(0x6d2b79f5);
+static struct udp_pcb *ddvm_probe_pcb;
+static bool ddvm_probe_complete;
+static bool ddvm_probe_reported;
+static const char ddvm_probe_response[] = "DDVM-UDP-PONG";
+static void ddvm_probe_receive(void *argument, struct udp_pcb *pcb, struct pbuf *packet, const ip_addr_t *address, u16_t port) {
+    char response[sizeof(ddvm_probe_response)-1u]; (void)argument; (void)pcb; (void)address;
+    if(packet && port==4243u && packet->tot_len==sizeof(response) && pbuf_copy_partial(packet,response,sizeof(response),0u)==sizeof(response)) {
+        bool matches=true; for(unsigned i=0u;i<sizeof(response);++i) if(response[i]!=ddvm_probe_response[i]) matches=false;
+        if(matches) ddvm_probe_complete=true;
+    }
+    if(packet) pbuf_free(packet);
+}
+bool ddvm_lwip_start_udp_probe(void) {
+    if(!ddvm_stack_ready || ddvm_probe_pcb) return false;
+    ddvm_probe_complete=false; ddvm_probe_reported=false; ddvm_probe_pcb=udp_new();
+    if(!ddvm_probe_pcb) return false;
+    if(udp_bind(ddvm_probe_pcb,IP_ADDR_ANY,4242u)!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
+    udp_recv(ddvm_probe_pcb,ddvm_probe_receive,NULL);
+    static const char request[]="DDVM-UDP-PING";
+    struct pbuf *packet=pbuf_alloc(PBUF_TRANSPORT,(u16_t)(sizeof(request)-1u),PBUF_RAM);
+    if(!packet || pbuf_take(packet,request,(u16_t)(sizeof(request)-1u))!=ERR_OK) { if(packet)pbuf_free(packet); udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
+    ip4_addr_t gateway; IP4_ADDR(&gateway,10,77,0,1);
+    const err_t result=udp_sendto(ddvm_probe_pcb,packet,(const ip_addr_t *)&gateway,4243u); pbuf_free(packet);
+    if(result!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
+    return true;
+}
+
 
 uint32_t sys_now(void) {
     return ddvm_clock_ms();
@@ -131,6 +159,11 @@ void ddvm_lwip_poll(void) {
         }
     }
     sys_check_timeouts();
+    if(ddvm_probe_complete && !ddvm_probe_reported) {
+        static const char result[] = "UDP round-trip: PASS\n";
+        ddvm_probe_reported=true;
+        (void)ddvm_write(1u,result,sizeof(result)-1u);
+    }
 }
 
 unsigned ddvm_lwip_interface_count(void) {

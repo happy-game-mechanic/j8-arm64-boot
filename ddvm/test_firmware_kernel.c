@@ -78,6 +78,41 @@ static bool capture_output(void *context,uint32_t fd,const uint8_t *data,size_t 
 static uint16_t raw16(const uint8_t *p) {
     return (uint16_t)p[0]|(uint16_t)((uint16_t)p[1]<<8);
 }
+static uint16_t be16(const uint8_t *p) { return (uint16_t)(((uint16_t)p[0]<<8)|p[1]); }
+static uint32_t be32(const uint8_t *p) { return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3]; }
+static void put_be16(uint8_t *p,uint16_t v) { p[0]=(uint8_t)(v>>8); p[1]=(uint8_t)v; }
+static void put_be32(uint8_t *p,uint32_t v) { p[0]=(uint8_t)(v>>24); p[1]=(uint8_t)(v>>16); p[2]=(uint8_t)(v>>8); p[3]=(uint8_t)v; }
+static uint16_t ip_checksum(const uint8_t *p,size_t n) { uint32_t sum=0u; for(size_t i=0u;i<n;i+=2u) sum+=(uint32_t)(((uint16_t)p[i]<<8)|p[i+1u]); while(sum>>16) sum=(sum&0xffffu)+(sum>>16); return (uint16_t)~sum; }
+static bool output_has(const guest_output *out,const char *needle) { size_t n=strlen(needle); if(!out||n>out->length)return false; for(size_t i=0u;i+n<=out->length;++i) if(memcmp(out->bytes+i,needle,n)==0)return true; return false; }
+static void make_arp_reply(uint8_t frame[42]) {
+ static const uint8_t guest[6]={2u,0u,0u,0u,0u,1u},host[6]={2u,0xaau,0xbbu,0xccu,0xddu,1u};
+ memcpy(frame,guest,6u); memcpy(frame+6u,host,6u); put_be16(frame+12u,0x0806u); put_be16(frame+14u,1u); put_be16(frame+16u,0x0800u);
+ frame[18]=6u; frame[19]=4u; put_be16(frame+20u,2u); memcpy(frame+22u,host,6u); put_be32(frame+28u,0x0a4d0001u); memcpy(frame+32u,guest,6u); put_be32(frame+38u,0x0a4d0002u);
+}
+static size_t make_udp_reply(uint8_t frame[55]) {
+ static const uint8_t guest[6]={2u,0u,0u,0u,0u,1u},host[6]={2u,0xaau,0xbbu,0xccu,0xddu,1u}; static const char payload[]="DDVM-UDP-PONG";
+ memset(frame,0,55u); memcpy(frame,guest,6u); memcpy(frame+6u,host,6u); put_be16(frame+12u,0x0800u);
+ uint8_t *ip=frame+14u; ip[0]=0x45u; put_be16(ip+2u,(uint16_t)(28u+sizeof(payload)-1u)); put_be16(ip+4u,1u); ip[8]=64u; ip[9]=17u; put_be32(ip+12u,0x0a4d0001u); put_be32(ip+16u,0x0a4d0002u); put_be16(ip+10u,ip_checksum(ip,20u));
+ uint8_t *udp=ip+20u; put_be16(udp,4243u); put_be16(udp+2u,4242u); put_be16(udp+4u,(uint16_t)(8u+sizeof(payload)-1u)); memcpy(udp+8u,payload,sizeof(payload)-1u);
+ return 14u+28u+sizeof(payload)-1u;
+}
+static void drive_until_tx(ddvm_machine *machine,unsigned iface,uint8_t *frame,size_t capacity,size_t *length) {
+ for(uint64_t i=0u;i<2000000u;++i) { if(ddvm_machine_network_dequeue_tx(machine,iface,frame,capacity,length)) return; assert(machine->running&&ddvm_machine_step(machine)); }
+ assert(0 && "timed out waiting for guest network transmission");
+}
+static void test_guest_udp_round_trip(ddvm_machine *machine,guest_output *captured) {
+ uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_tx(machine,0u,frame,sizeof(frame),&length);
+ assert(length>=42u&&be16(frame+12u)==0x0806u&&be16(frame+20u)==1u); assert(be32(frame+28u)==0x0a4d0002u&&be32(frame+38u)==0x0a4d0001u);
+ assert(!ddvm_machine_network_dequeue_tx(machine,1u,frame,sizeof(frame),&length));
+ uint8_t arp[42]; make_arp_reply(arp); assert(ddvm_machine_network_receive(machine,0u,arp,sizeof(arp))); drive_until_tx(machine,0u,frame,sizeof(frame),&length);
+ assert(length>=55u&&be16(frame+12u)==0x0800u); const uint8_t *ip=frame+14u; assert((ip[0]>>4)==4u&&ip[9]==17u&&be32(ip+12u)==0x0a4d0002u&&be32(ip+16u)==0x0a4d0001u);
+ const uint8_t *udp=ip+20u; assert(be16(udp)==4242u&&be16(udp+2u)==4243u&&be16(udp+4u)==21u); assert(memcmp(udp+8u,"DDVM-UDP-PING",13u)==0);
+ assert(!ddvm_machine_network_dequeue_tx(machine,1u,frame,sizeof(frame),&length));
+ uint8_t reply[55]; size_t reply_length=make_udp_reply(reply); assert(ddvm_machine_network_receive(machine,0u,reply,reply_length));
+ for(uint64_t i=0u;i<2000000u&&!output_has(captured,"UDP round-trip: PASS\n");++i) assert(machine->running&&ddvm_machine_step(machine));
+ assert(output_has(captured,"UDP round-trip: PASS\n")); assert(!ddvm_machine_network_dequeue_tx(machine,1u,frame,sizeof(frame),&length));
+}
+
 static uint32_t raw32(const uint8_t *p) {
     return (uint32_t)p[0]|((uint32_t)p[1]<<8)|
            ((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
@@ -274,6 +309,8 @@ int main(int argc,char **argv) {
     config.uart_tx_context=&uart_log;config.uart_tx=capture_uart;
     ddvm_machine machine;
     assert(ddvm_machine_init(&machine,&config,DDVM_MACHINE_VB1_RESET_ENTRY));
+    assert(ddvm_machine_network_set_link(&machine,0u,true));
+    assert(ddvm_machine_network_set_link(&machine,1u,true));
     assert(ddvm_machine_step(&machine));
     assert(ddvm_machine_step(&machine));
     assert(ddvm_machine_step(&machine));
@@ -342,7 +379,7 @@ int main(int argc,char **argv) {
     assert(machine.cpu.r[13]<=(uint64_t)DDVM_MACHINE_EXEC_RAM_BASE+DDVM_MACHINE_EXEC_RAM_SIZE);
 
     ddvm_machine_advance_time_ns(&machine, UINT64_C(123456789));
-    static const char input[]="version\nclock\nreturn\n";
+    static const char input[]="version\nclock\nnettest\n";
     size_t sent=0u;
     for(uint64_t steps=0u;steps<3000000u && machine.exec_program_active;++steps) {
         if(!machine.uart.rx_ready && sent<sizeof(input)-1u) {
@@ -392,6 +429,9 @@ int main(int argc,char **argv) {
         }
     }
     assert(sent==sizeof(input)-1u);
+    test_guest_udp_round_trip(&machine,&captured);
+    send_uart_text(&machine,"return\n");
+    for(uint64_t steps=0u;steps<1000000u&&machine.exec_program_active;++steps) assert(machine.running&&ddvm_machine_step(&machine));
     assert(!machine.exec_program_active);
     assert(machine.caller_context_depth==0u);
     uint64_t return_steps=0u;

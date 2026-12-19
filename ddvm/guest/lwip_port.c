@@ -130,27 +130,69 @@ uint32_t ddvm_lwip_rand(void) {
     return ddvm_random_state;
 }
 
+static unsigned ddvm_linkoutput_calls;
+
+static void ddvm_write_frame_ipv4(const uint8_t *address) {
+    ddvm_write_unsigned(address[0]); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(address[1]); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(address[2]); (void)ddvm_write(1u, ".", 1u);
+    ddvm_write_unsigned(address[3]);
+}
+
 static err_t ddvm_linkoutput(struct netif *netif, struct pbuf *packet) {
-    ddvm_guest_net *device = (ddvm_guest_net *)netif->state;
+    ++ddvm_linkoutput_calls;
+    ddvm_guest_net *device = netif ? (ddvm_guest_net *)netif->state : NULL;
+    static const char prefix[] = "lwIP linkoutput call=";
+    (void)ddvm_write(1u, prefix, sizeof(prefix)-1u);
+    ddvm_write_unsigned(ddvm_linkoutput_calls);
+    static const char iface_label[] = " iface=d";
+    (void)ddvm_write(1u, iface_label, sizeof(iface_label)-1u);
+    if (device) ddvm_write_unsigned(device->interface_id);
+    else (void)ddvm_write(1u, "?", 1u);
+    static const char length_label[] = " length=";
+    (void)ddvm_write(1u, length_label, sizeof(length_label)-1u);
+    ddvm_write_unsigned(packet ? packet->tot_len : 0u);
+
     if (!device || !packet || packet->tot_len < DDVM_GUEST_NET_ETH_HEADER ||
         packet->tot_len > sizeof(ddvm_frame)) {
+        static const char invalid[] = " result=ERR_BUF\n";
+        (void)ddvm_write(1u, invalid, sizeof(invalid)-1u);
         return ERR_BUF;
     }
+
     const u16_t copied = pbuf_copy_partial(packet, ddvm_frame,
                                            packet->tot_len, 0u);
-    if (copied != packet->tot_len) return ERR_BUF;
-    const bool sent = ddvm_guest_net_send(device, ddvm_frame, copied);
-    if (!ddvm_linkoutput_reported) {
-        ddvm_linkoutput_reported = true;
-        static const char prefix[] = "lwIP linkoutput: iface=d";
-        (void)ddvm_write(1u, prefix, sizeof(prefix)-1u);
-        ddvm_write_unsigned(device->interface_id);
-        static const char status[] = " result=";
-        (void)ddvm_write(1u, status, sizeof(status)-1u);
-        ddvm_write_unsigned(sent ? (uint32_t)ERR_OK : (uint32_t)(-ERR_IF));
-        static const char newline[] = "\n";
-        (void)ddvm_write(1u, newline, sizeof(newline)-1u);
+    if (copied != packet->tot_len) {
+        static const char copy_error[] = " result=ERR_BUF copy=short\n";
+        (void)ddvm_write(1u, copy_error, sizeof(copy_error)-1u);
+        return ERR_BUF;
     }
+
+    static const char type_label[] = " ethertype=";
+    (void)ddvm_write(1u, type_label, sizeof(type_label)-1u);
+    const uint16_t ethertype = (uint16_t)(((uint16_t)ddvm_frame[12] << 8) |
+                                          ddvm_frame[13]);
+    ddvm_write_unsigned(ethertype);
+    if (ethertype == 0x0806u && copied >= 42u) {
+        static const char arp_label[] = " arp_op=";
+        (void)ddvm_write(1u, arp_label, sizeof(arp_label)-1u);
+        ddvm_write_unsigned((uint32_t)(((uint16_t)ddvm_frame[20] << 8) |
+                                       ddvm_frame[21]));
+        static const char sender_label[] = " sender=";
+        (void)ddvm_write(1u, sender_label, sizeof(sender_label)-1u);
+        ddvm_write_frame_ipv4(ddvm_frame + 28u);
+        static const char target_label[] = " target=";
+        (void)ddvm_write(1u, target_label, sizeof(target_label)-1u);
+        ddvm_write_frame_ipv4(ddvm_frame + 38u);
+    }
+
+    const bool sent = ddvm_guest_net_send(device, ddvm_frame, copied);
+    static const char result_label[] = " result=";
+    (void)ddvm_write(1u, result_label, sizeof(result_label)-1u);
+    static const char ok[] = "OK\n";
+    static const char error[] = "ERR_IF\n";
+    const char *status = sent ? ok : error;
+    (void)ddvm_write(1u, status, sent ? sizeof(ok)-1u : sizeof(error)-1u);
     return sent ? ERR_OK : ERR_IF;
 }
 

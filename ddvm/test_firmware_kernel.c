@@ -387,14 +387,18 @@ int main(int argc,char **argv) {
         }
         if (!ddvm_machine_step(&machine)) {
             uint32_t fault_instruction = 0u;
+            const uint32_t fault_pc = machine.cpu.r[15];
             const bool fault_instruction_read = ddvm_bus_read(
-                &machine.cpu.bus, machine.last_exception_address, 4u,
+                &machine.cpu.bus, fault_pc, 4u,
                 DDVM_ACCESS_FETCH, &fault_instruction);
             fprintf(stderr,
-                    "Firmware fault instruction: address=0x%08x "
-                    "read=%u opcode=0x%08x\n",
-                    machine.last_exception_address,
-                    fault_instruction_read ? 1u : 0u, fault_instruction);
+                    "Firmware fault instruction: pc=0x%08x "
+                    "read=%u opcode=0x%08x bus_fault=%u access=%u "
+                    "bus_address=0x%08x\n",
+                    fault_pc, fault_instruction_read ? 1u : 0u,
+                    fault_instruction, (unsigned)machine.cpu.bus.fault.kind,
+                    (unsigned)machine.cpu.bus.fault.access,
+                    machine.cpu.bus.fault.address);
             fprintf(stderr,
                     "Firmware fault registers: "
                     "r0=%08x r1=%08x r2=%08x r3=%08x "
@@ -420,20 +424,20 @@ int main(int argc,char **argv) {
             fprintf(stderr,
                     "Firmware last instruction transition: old_pc=0x%08x "
                     "old_cpsr=0x%08x new_pc=0x%08x new_cpsr=0x%08x "
-                    "spsr_svc=0x%08x lr_svc=0x%08x\\n",
+                    "spsr_svc=0x%08x lr_svc=0x%08x\n",
                     machine.last_step_old_pc,machine.last_step_old_cpsr,
                     machine.last_step_new_pc,machine.last_step_new_cpsr,
                     machine.last_step_spsr_svc,machine.last_step_lr_svc);
             fprintf(stderr,
                     "Firmware last step exception: type=%u address=0x%08x "
-                    "syscall_failure_stage=%u\\n",
+                    "syscall_failure_stage=%u\n",
                     (unsigned)machine.last_step_exception,
                     machine.last_step_exception_address,
                     machine.last_syscall_failure_stage);
             fprintf(stderr,
                     "Firmware last exception return: target=0x%08x "
                     "cpsr=0x%08x spsr=0x%08x lr=0x%08x mode=%u "
-                    "succeeded=%u\\n",
+                    "succeeded=%u\n",
                     machine.last_exception_return_target,
                     machine.last_exception_return_cpsr,
                     machine.last_exception_return_spsr,

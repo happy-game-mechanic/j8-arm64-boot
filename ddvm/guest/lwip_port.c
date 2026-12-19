@@ -45,6 +45,17 @@ bool ddvm_lwip_start_udp_probe(void) {
     if(!packet || pbuf_take(packet,request,(u16_t)(sizeof(request)-1u))!=ERR_OK) { if(packet)pbuf_free(packet); udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
     ip4_addr_t gateway; IP4_ADDR(&gateway,10,77,0,1);
     const err_t result=udp_sendto(ddvm_probe_pcb,packet,(const ip_addr_t *)&gateway,4243u); pbuf_free(packet);
+    static const char probe_state[] = "UDP route: interface d0, link=";
+    (void)ddvm_write(1u,probe_state,sizeof(probe_state)-1u);
+    (void)ddvm_write(1u,netif_is_link_up(&ddvm_netifs[0])?"up":"down",
+                     netif_is_link_up(&ddvm_netifs[0])?2u:4u);
+    static const char probe_result[] = ", udp_sendto=";
+    (void)ddvm_write(1u,probe_result,sizeof(probe_result)-1u);
+    char result_text[12]; unsigned value=(unsigned)(result<0?-result:result);
+    unsigned digits=0u; do { result_text[digits++]=(char)('0'+value%10u); value/=10u; } while(value&&digits<sizeof(result_text));
+    while(digits) (void)ddvm_write(1u,&result_text[--digits],1u);
+    static const char probe_ip[] = ", address=10.77.0.2 gateway=10.77.0.1\\n";
+    (void)ddvm_write(1u,probe_ip,sizeof(probe_ip)-1u);
     if(result!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
     return true;
 }

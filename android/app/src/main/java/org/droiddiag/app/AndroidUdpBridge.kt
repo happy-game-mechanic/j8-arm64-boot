@@ -6,6 +6,8 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.SocketException
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -18,7 +20,8 @@ internal class AndroidUdpBridge(
     private val selectedNetwork: (Int) -> Network?,
     private val setLink: (Int, Boolean) -> Boolean,
     private val dequeueTx: (Int) -> ByteArray?,
-    private val receiveRx: (Int, ByteArray) -> Boolean
+    private val receiveRx: (Int, ByteArray) -> Boolean,
+    private val log: (String) -> Unit
 ) : Closeable {
     companion object {
         private const val INTERFACE_COUNT = 4
@@ -80,6 +83,14 @@ internal class AndroidUdpBridge(
         var boundNetwork: Network? = null
         var linkUp = false
         var lastProbeNanos = 0L
+        var lastInternetProbeNanos = 0L
+        var lastStatsNanos = System.nanoTime()
+        var txPackets = 0L
+        var rxPackets = 0L
+        var txErrors = 0L
+        var rxErrors = 0L
+        var droppedPackets = 0L
+        var internetState = "NOT TESTED"
 
         fun closeFlows() {
             flows.values.forEach {
@@ -87,6 +98,26 @@ internal class AndroidUdpBridge(
                 it.socket.close()
             }
             flows.clear()
+        }
+
+        fun probeInternet(network: Network): String {
+            lastInternetProbeNanos = System.nanoTime()
+            var connection: HttpURLConnection? = null
+            return try {
+                connection = network.openConnection(
+                    URL("https://connectivitycheck.gstatic.com/generate_204")
+                ) as HttpURLConnection
+                connection.connectTimeout = 5000
+                connection.readTimeout = 5000
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = "GET"
+                val status = connection.responseCode
+                if (status == 204) "PASS" else "FAIL (HTTP $status)"
+            } catch (failure: Exception) {
+                "FAIL (${failure.javaClass.simpleName}: ${failure.message ?: "no detail"})"
+            } finally {
+                connection?.disconnect()
+            }
         }
 
         fun probeNetwork(network: Network): Boolean {
@@ -116,7 +147,15 @@ internal class AndroidUdpBridge(
                     closeFlows()
                     updateLink(false)
                     boundNetwork = requestedNetwork
-                    if (requestedNetwork != null) updateLink(probeNetwork(requestedNetwork))
+                    if (requestedNetwork != null) {
+                        updateLink(probeNetwork(requestedNetwork))
+                        log("NIC$interfaceId BIND $requestedNetwork · LINK ${if (linkUp) "UP" else "DOWN"}")
+                        internetState = probeInternet(requestedNetwork)
+                        log("NIC$interfaceId INTERNET $internetState")
+                    } else {
+                        internetState = "NOT BOUND"
+                        log("NIC$interfaceId UNBOUND · LINK DOWN")
+                    }
                 } else if (requestedNetwork != null &&
                     System.nanoTime() - lastProbeNanos >= 2_000_000_000L) {
                     if (!probeNetwork(requestedNetwork)) {
@@ -125,6 +164,7 @@ internal class AndroidUdpBridge(
                     } else {
                         updateLink(true)
                     }
+                    log("NIC$interfaceId LINK ${if (linkUp) "UP" else "DOWN"}")
                 }
 
                 val staleFlows = flows.entries.iterator()
@@ -142,16 +182,36 @@ internal class AndroidUdpBridge(
                     continue
                 }
 
+                if (requestedNetwork != null &&
+                    System.nanoTime() - lastInternetProbeNanos >= 30_000_000_000L) {
+                    val nextInternetState = probeInternet(requestedNetwork)
+                    if (nextInternetState != internetState) {
+                        internetState = nextInternetState
+                        log("NIC$interfaceId INTERNET $internetState")
+                    }
+                }
+
+                val now = System.nanoTime()
+                if (now - lastStatsNanos >= 10_000_000_000L) {
+                    log("NIC$interfaceId STATS TX=$txPackets RX=$rxPackets DROP=$droppedPackets TX_ERR=$txErrors RX_ERR=$rxErrors INTERNET=$internetState")
+                    lastStatsNanos = now
+                }
+
                 val frame = dequeueTx(interfaceId)
                 if (frame == null) {
                     Thread.sleep(4)
                     continue
                 }
                 if (frame.size in 14..MAX_FRAME) {
-                    try { processFrame(interfaceId, boundNetwork!!, frame, flows) }
-                    catch (_: Exception) {
-                        // Malformed packets and transient socket errors are dropped.
+                    try {
+                        processFrame(interfaceId, boundNetwork!!, frame, flows)
+                        txPackets++
+                    } catch (failure: Exception) {
+                        txErrors++
+                        log("NIC$interfaceId TX_ERROR ${failure.javaClass.simpleName}: ${failure.message ?: "no detail"}")
                     }
+                } else {
+                    droppedPackets++
                 }
             }
         } catch (_: InterruptedException) {
@@ -267,12 +327,16 @@ internal class AndroidUdpBridge(
                         flow.guestMac, flow.guestIp, flow.guestPort,
                         remoteIp, key.remotePort, packet.data.copyOf(packet.length)
                     )
-                    receiveRx(interfaceId, reply)
+                    if (receiveRx(interfaceId, reply)) rxPackets++ else {
+                        droppedPackets++
+                        rxErrors++
+                    }
                 } catch (_: java.net.SocketTimeoutException) {
                     // Recheck bridge and socket state.
                 } catch (_: SocketException) {
                     break
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
+                    log("NIC$interfaceId RX_ERROR ${failure.javaClass.simpleName}: ${failure.message ?: "no detail"}")
                     break
                 }
             }

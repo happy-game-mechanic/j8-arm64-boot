@@ -367,7 +367,7 @@ int main(int argc,char **argv) {
     captured.bytes[captured.length]='\0';
     assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
     assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
-    if (strstr(captured.bytes,"Guest monotonic time: 123 ms")==NULL) {
+    if (strstr(captured.bytes,"Guest monotonic time: 123 ms\n")==NULL) {
         fprintf(stderr,"Guest clock diagnostic mismatch: counter=%llu frequency=%u\n",
                 (unsigned long long)machine.cpu.generic_timer_counter,
                 machine.cpu.generic_timer_frequency);

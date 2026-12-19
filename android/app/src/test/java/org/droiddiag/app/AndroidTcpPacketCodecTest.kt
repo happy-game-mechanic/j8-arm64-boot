@@ -83,7 +83,9 @@ class AndroidTcpPacketCodecTest {
             sequence = 100, acknowledgement = 200,
             flags = ACK or PSH, window = 16384, payload = payload
         )
-        assertArrayEquals(payload, AndroidTcpPacketCodec.parseIpv4Tcp(0, frame)!!.payload)
+        // This is a host-to-guest frame (destination MAC is the guest), so
+        // validate the serialized payload directly rather than parsing it as guest TX.
+        assertArrayEquals(payload, frame.copyOfRange(54, frame.size))
     }
 
     private fun tcpFrame(

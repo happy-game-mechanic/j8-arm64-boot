@@ -102,7 +102,18 @@ static void drive_until_tx(ddvm_machine *machine,unsigned iface,uint8_t *frame,s
 }
 static void test_guest_udp_round_trip(ddvm_machine *machine,guest_output *captured) {
  uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_tx(machine,0u,frame,sizeof(frame),&length);
- assert(length>=42u&&be16(frame+12u)==0x0806u&&be16(frame+20u)==1u); assert(be32(frame+28u)==0x0a4d0002u&&be32(frame+38u)==0x0a4d0001u);
+ if (length < 42u || be16(frame+12u) != 0x0806u ||
+     be16(frame+20u) != 1u || be32(frame+28u) != 0x0a4d0002u ||
+     be32(frame+38u) != 0x0a4d0001u) {
+  fprintf(stderr,
+          "UDP ARP request diagnostic: length=%zu ethertype=%04x operation=%u sender_ip=%08x target_ip=%08x\\n",
+          length, length >= 14u ? be16(frame+12u) : 0u,
+          length >= 22u ? be16(frame+20u) : 0u,
+          length >= 42u ? be32(frame+28u) : 0u,
+          length >= 42u ? be32(frame+38u) : 0u);
+ }
+ assert(length>=42u&&be16(frame+12u)==0x0806u&&be16(frame+20u)==1u);
+ assert(be32(frame+28u)==0x0a4d0002u&&be32(frame+38u)==0x0a4d0001u);
  assert(!ddvm_machine_network_dequeue_tx(machine,1u,frame,sizeof(frame),&length));
  uint8_t arp[42]; make_arp_reply(arp); assert(ddvm_machine_network_receive(machine,0u,arp,sizeof(arp))); drive_until_tx(machine,0u,frame,sizeof(frame),&length);
  assert(length>=55u&&be16(frame+12u)==0x0800u); const uint8_t *ip=frame+14u; assert((ip[0]>>4)==4u&&ip[9]==17u&&be32(ip+12u)==0x0a4d0002u&&be32(ip+16u)==0x0a4d0001u);

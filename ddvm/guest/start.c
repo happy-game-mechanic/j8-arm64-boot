@@ -1,5 +1,7 @@
 #include "runtime.h"
+#ifdef DDVM_FIRMWARE_KERNEL
 #include "lwip_port.h"
+#endif
 #include <stddef.h>
 
 static const char banner[] = "DroidDiag DDVM console\n";
@@ -301,8 +303,10 @@ static int display_file(const char *path) {
 void _start(void) {
     char command[280], cwd[256]="/";
     print(banner);
+#ifdef DDVM_FIRMWARE_KERNEL
     if (ddvm_lwip_init()) print("TCP/IP stack: PASS (4 interfaces)\n");
     else print("TCP/IP stack: FAIL\n");
+#endif
     for (;;) {
         uint32_t used=0u;
         if(!script_active) print(prompt);
@@ -322,7 +326,12 @@ void _start(void) {
         } else {
             while(used+1u<sizeof(command)) {
                 char input=0;
-                if(ddvm_read(&input,1u)==0) { ddvm_lwip_poll(); continue; }
+                if(ddvm_read(&input,1u)==0) {
+#ifdef DDVM_FIRMWARE_KERNEL
+                    ddvm_lwip_poll();
+#endif
+                    continue;
+                }
                 if(input=='\r') continue;
                 if(input=='\n') { print("\n"); break; }
                 if(input=='\b'||input==0x7f) {

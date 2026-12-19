@@ -204,7 +204,7 @@ internal class AndroidUdpBridge(
                 }
                 if (frame.size in 14..MAX_FRAME) {
                     try {
-                        processFrame(interfaceId, boundNetwork!!, frame, flows, stats)
+                        processFrame(interfaceId, boundNetwork!!, frame, flows, stats, tcpProxy)
                         stats.txPackets.incrementAndGet()
                     } catch (failure: Exception) {
                         stats.txErrors.incrementAndGet()
@@ -224,7 +224,8 @@ internal class AndroidUdpBridge(
     }
 
     private fun processFrame(
-        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats
+        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats,
+        tcpProxy: AndroidTcpProxy
     ) {
         val type=((frame[12].toInt() and 255) shl 8) or (frame[13].toInt() and 255)
         when(type) {

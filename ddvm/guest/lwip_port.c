@@ -25,7 +25,6 @@ static bool ddvm_probe_complete;
 static bool ddvm_probe_reported;
 static bool ddvm_probe_callback_reported;
 static bool ddvm_probe_callback_seen;
-static bool ddvm_linkoutput_reported;
 static const char ddvm_probe_response[] = "DDVM-UDP-PONG";
 
 static void ddvm_write_unsigned(uint32_t value) {

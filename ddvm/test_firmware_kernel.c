@@ -391,8 +391,18 @@ int main(int argc,char **argv) {
             const bool fault_instruction_read = ddvm_bus_read(
                 &machine.cpu.bus, fault_pc, 4u,
                 DDVM_ACCESS_FETCH, &fault_instruction);
+            uint32_t failed_instruction = 0u;
+            const bool failed_instruction_read = ddvm_bus_read(
+                &machine.cpu.bus, machine.last_step_old_pc, 4u,
+                DDVM_ACCESS_FETCH, &failed_instruction);
             fprintf(stderr,
-                    "Firmware fault instruction: pc=0x%08x "
+                    "Firmware failed instruction: pc=0x%08x "
+                    "read=%u opcode=0x%08x\n",
+                    machine.last_step_old_pc,
+                    failed_instruction_read ? 1u : 0u,
+                    failed_instruction);
+            fprintf(stderr,
+                    "Firmware current instruction: pc=0x%08x "
                     "read=%u opcode=0x%08x bus_fault=%u access=%u "
                     "bus_address=0x%08x\n",
                     fault_pc, fault_instruction_read ? 1u : 0u,

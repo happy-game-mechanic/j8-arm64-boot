@@ -1087,7 +1087,17 @@ static bool guest_syscall(ddvm_machine *machine) {
         machine->cpu.halted = true;
         return true;
     }
-    if (number == DDVM_GUEST_SYSCALL_WRITE) {
+    if (number == DDVM_GUEST_SYSCALL_CLOCK_MS) {
+        const uint32_t frequency = machine->cpu.generic_timer_frequency;
+        if (frequency != 0u) {
+            const uint64_t whole_seconds =
+                machine->cpu.generic_timer_counter / frequency;
+            const uint64_t remaining_ticks =
+                machine->cpu.generic_timer_counter % frequency;
+            result = (uint32_t)((uint32_t)whole_seconds * 1000u +
+                (uint32_t)((remaining_ticks * 1000u) / frequency));
+        }
+    } else if (number == DDVM_GUEST_SYSCALL_WRITE) {
         const uint32_t fd = machine->cpu.r[0], address = machine->cpu.r[1];
         const uint32_t length = machine->cpu.r[2];
         uint8_t buffer[DDVM_GUEST_IO_MAX];

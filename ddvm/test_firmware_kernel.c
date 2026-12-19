@@ -341,7 +341,8 @@ int main(int argc,char **argv) {
     assert(machine.cpu.r[13]>=DDVM_MACHINE_EXEC_RAM_BASE);
     assert(machine.cpu.r[13]<=(uint64_t)DDVM_MACHINE_EXEC_RAM_BASE+DDVM_MACHINE_EXEC_RAM_SIZE);
 
-    static const char input[]="version\nreturn\n";
+    ddvm_machine_advance_time_ns(&machine, UINT64_C(123456789));
+    static const char input[]="version\nclock\nreturn\n";
     size_t sent=0u;
     for(uint64_t steps=0u;steps<3000000u && machine.exec_program_active;++steps) {
         if(!machine.uart.rx_ready && sent<sizeof(input)-1u) {
@@ -366,6 +367,7 @@ int main(int argc,char **argv) {
     captured.bytes[captured.length]='\0';
     assert(strstr(captured.bytes,"DroidDiag DDVM console")!=NULL);
     assert(strstr(captured.bytes,"DroidDiag guest 0.1 (ARM32)")!=NULL);
+    assert(strstr(captured.bytes,"Guest monotonic time: 123 ms")!=NULL);
     puts("DDVM actual BIN hardware diagnostics, kernel ELF handoff and return: PASS");
     free(bin);free(kernel);free(exec_ram);free(ram);free(disk);
     return 0;

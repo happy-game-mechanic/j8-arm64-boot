@@ -8,6 +8,12 @@ static inline int32_t ddvm_write(uint32_t fd, const void *buffer, uint32_t lengt
     __asm__ volatile("svc #1" : "+r"(r0) : "r"(r1), "r"(r2) : "memory", "cc");
     return (int32_t)r0;
 }
+/* Monotonic elapsed milliseconds from the VM's 1 MHz Generic Timer. */
+static inline uint32_t ddvm_clock_ms(void) {
+    register uint32_t r0 __asm__("r0") = 0u;
+    __asm__ volatile("svc #18" : "+r"(r0) : : "memory", "cc");
+    return r0;
+}
 static inline int32_t ddvm_read(void *buffer, uint32_t length) {
     register uint32_t r0 __asm__("r0") = 0u;
     register void *r1 __asm__("r1") = buffer;

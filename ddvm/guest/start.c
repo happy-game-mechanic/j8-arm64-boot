@@ -3,7 +3,7 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
-static const char help[] = "Commands: help, version, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec program, bash script, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
+static const char help[] = "Commands: help, version, clock, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec program, bash script, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char cat_fail[] = "File display: FAIL\n";
@@ -335,6 +335,7 @@ void _start(void) {
             print("\n");
         }
         else if(equal(command,"version")) print(version);
+        else if(equal(command,"clock")) { print("Guest monotonic time: "); print_u32(ddvm_clock_ms()); print(" ms\\n"); }
         else if(equal(command,"pwd")) { print(cwd); print("\n"); }
         else if(equal(command,"cd")) {
             char target[256]; uint32_t metadata[5]={0u,0u,0u,0u,0u};

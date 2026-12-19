@@ -100,19 +100,33 @@ static void drive_until_tx(ddvm_machine *machine,unsigned iface,uint8_t *frame,s
  for(uint64_t i=0u;i<2000000u;++i) { if(ddvm_machine_network_dequeue_tx(machine,iface,frame,capacity,length)) return; assert(machine->running&&ddvm_machine_step(machine)); }
  assert(0 && "timed out waiting for guest network transmission");
 }
-static void drive_until_gateway_arp(ddvm_machine *machine,unsigned iface,uint8_t *frame,size_t capacity,size_t *length) {
+static void drive_until_gateway_arp(ddvm_machine *machine,unsigned iface,uint8_t *frame,size_t capacity,size_t *length,const guest_output *captured) {
+ uint64_t frames=0u,gratuitous=0u,arp_requests=0u,other=0u;
+ uint32_t last_sender=0u,last_target=0u; uint16_t last_type=0u,last_op=0u; size_t last_length=0u;
  for(uint64_t i=0u;i<2000000u;++i) {
   if(ddvm_machine_network_dequeue_tx(machine,iface,frame,capacity,length)) {
-   if(*length>=42u&&be16(frame+12u)==0x0806u&&be16(frame+20u)==1u&&
-      be32(frame+28u)==0x0a4d0002u&&be32(frame+38u)==0x0a4d0002u) continue;
+   ++frames; last_length=*length; last_type=*length>=14u?be16(frame+12u):0u;
+   last_op=*length>=22u&&last_type==0x0806u?be16(frame+20u):0u;
+   last_sender=*length>=42u&&last_type==0x0806u?be32(frame+28u):0u;
+   last_target=*length>=42u&&last_type==0x0806u?be32(frame+38u):0u;
+   if(last_type==0x0806u&&last_op==1u) ++arp_requests; else ++other;
+   if(*length>=42u&&last_type==0x0806u&&last_op==1u&&
+      last_sender==0x0a4d0002u&&last_target==0x0a4d0002u) { ++gratuitous; continue; }
+   fprintf(stderr,"UDP probe TX iface=%u frame=%llu length=%zu ethertype=%04x arp_op=%u sender_ip=%08x target_ip=%08x\\n",
+           iface,(unsigned long long)frames,*length,last_type,last_op,last_sender,last_target);
    return;
   }
   assert(machine->running&&ddvm_machine_step(machine));
  }
- assert(0 && "timed out waiting for gateway ARP request");
+ fprintf(stderr,"Gateway ARP timeout: iface=%u frames=%llu gratuitous=%llu arp_requests=%llu other=%llu last_length=%zu last_ethertype=%04x last_arp_op=%u last_sender=%08x last_target=%08x\\n",
+         iface,(unsigned long long)frames,(unsigned long long)gratuitous,
+         (unsigned long long)arp_requests,(unsigned long long)other,last_length,last_type,last_op,last_sender,last_target);
+ if(captured) fprintf(stderr,"Guest output at ARP timeout (%zu bytes):\\n%.*s\\n",
+                      captured->length,(int)captured->length,captured->bytes);
 }
 static void test_guest_udp_round_trip(ddvm_machine *machine,guest_output *captured) {
- uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_gateway_arp(machine,0u,frame,sizeof(frame),&length);
+ uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_gateway_arp(machine,0u,frame,sizeof(frame),&length,captured);
+ assert(length!=0u && "timed out waiting for gateway ARP request");
  if (length < 42u || be16(frame+12u) != 0x0806u ||
      be16(frame+20u) != 1u || be32(frame+28u) != 0x0a4d0002u ||
      be32(frame+38u) != 0x0a4d0001u) {

@@ -69,11 +69,16 @@ internal class AndroidTcpProxy(
     }
 
     @Synchronized
+    fun reset() {
+        sessions.values.forEach { it.close() }
+        sessions.clear()
+    }
+
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
-        sessions.values.forEach { it.close() }
-        sessions.clear()
+        reset()
     }
 
     private fun key(segment: AndroidTcpPacketCodec.TcpSegment) =

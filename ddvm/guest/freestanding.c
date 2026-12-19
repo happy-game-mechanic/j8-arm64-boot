@@ -69,7 +69,7 @@ int strcmp(const char *left, const char *right) {
 int atoi(const char *text) {
     int sign = 1;
     int value = 0;
-    while (*text == ' ' || *text == '\\t' || *text == '\\n' || *text == '\\r') ++text;
+    while (*text == ' ' || *text == 9 || *text == 10 || *text == 13) ++text;
     if (*text == '-' || *text == '+') {
         if (*text == '-') sign = -1;
         ++text;

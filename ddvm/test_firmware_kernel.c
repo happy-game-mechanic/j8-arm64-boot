@@ -418,6 +418,29 @@ int main(int argc,char **argv) {
                     machine.last_syscall_args[1],machine.last_syscall_args[2],
                     machine.last_syscall_args[3]);
             fprintf(stderr,
+                    "Firmware last instruction transition: old_pc=0x%08x "
+                    "old_cpsr=0x%08x new_pc=0x%08x new_cpsr=0x%08x "
+                    "spsr_svc=0x%08x lr_svc=0x%08x\\n",
+                    machine.last_step_old_pc,machine.last_step_old_cpsr,
+                    machine.last_step_new_pc,machine.last_step_new_cpsr,
+                    machine.last_step_spsr_svc,machine.last_step_lr_svc);
+            fprintf(stderr,
+                    "Firmware last step exception: type=%u address=0x%08x "
+                    "syscall_failure_stage=%u\\n",
+                    (unsigned)machine.last_step_exception,
+                    machine.last_step_exception_address,
+                    machine.last_syscall_failure_stage);
+            fprintf(stderr,
+                    "Firmware last exception return: target=0x%08x "
+                    "cpsr=0x%08x spsr=0x%08x lr=0x%08x mode=%u "
+                    "succeeded=%u\\n",
+                    machine.last_exception_return_target,
+                    machine.last_exception_return_cpsr,
+                    machine.last_exception_return_spsr,
+                    machine.last_exception_return_lr,
+                    machine.last_exception_return_mode,
+                    machine.last_exception_return_succeeded?1u:0u);
+            fprintf(stderr,
                     "Firmware kernel execution fault: pc=0x%08x "
                     "cpsr=0x%08x exception=%u exception_pc=0x%08x "
                     "running=%u stop=%u firmware=%u "

@@ -91,7 +91,7 @@ internal class AndroidUdpBridge(
         var internetState = "NOT TESTED"
 
         fun closeFlows() {
-            tcpProxy.close()
+            tcpProxy.reset()
             flows.values.forEach {
                 it.active = false
                 it.socket.close()
@@ -218,6 +218,7 @@ internal class AndroidUdpBridge(
             Thread.currentThread().interrupt()
         } finally {
             closeFlows()
+            tcpProxy.close()
             updateLink(false)
         }
     }

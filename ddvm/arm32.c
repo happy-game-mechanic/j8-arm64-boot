@@ -774,13 +774,16 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         return true;
     }
 
-    /* BX: branch to an ARM-state address through a register. Thumb
-       interworking is not implemented by this A32-only interpreter. */
-    if ((insn & 0x0ffffff0u) == 0x012fff10u) {
+    /* BX / BLX (register): branch through an ARM register. Thumb
+       interworking remains unsupported by this A32-only interpreter. */
+    if ((insn & 0x0ffffff0u) == 0x012fff10u ||
+        (insn & 0x0ffffff0u) == 0x012fff30u) {
+        const bool link = (insn & 0x20u) != 0u;
         const unsigned rm = insn & 15u;
         const uint32_t target = rm == 15u ? pc + 8u : c->r[rm];
         if (target & 1u)
             return ddvm_arm32_raise_undefined(c, pc);
+        if (link) c->r[14] = pc + 4u;
         c->r[15] = target & ~UINT32_C(3);
         return true;
     }

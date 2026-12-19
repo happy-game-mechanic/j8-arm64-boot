@@ -1525,6 +1525,22 @@ static void test_branch_exchange(void) {
     assert(cpu.r[15] == 0x04u);
     assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
     assert(cpu.r[14] == 0x04u);
+
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe12fff36u); /* BLX r6 */
+    cpu.r[6] = 0x30u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x30u);
+    assert(cpu.r[14] == 0x04u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_USR);
+
+    ddvm_arm32_reset(&cpu, 0u);
+    put32(memory, 0u, 0xe12fff30u); /* BLX r0 to unsupported Thumb state */
+    cpu.r[0] = 0x31u;
+    assert(ddvm_arm32_step(&cpu));
+    assert(cpu.r[15] == 0x04u);
+    assert((cpu.cpsr & DDVM_ARM32_MODE_MASK) == DDVM_ARM32_MODE_UND);
+    assert(cpu.r[14] == 0x04u);
 }
 
 static void test_count_leading_zeros(void) {

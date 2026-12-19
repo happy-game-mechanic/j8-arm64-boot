@@ -12,9 +12,9 @@ import java.net.SocketException
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Bounded IPv4/UDP-only bridge between the four DDVM virtual NICs and
+ * Bounded IPv4 UDP/TCP host proxy between four DDVM virtual NICs and
  * explicitly selected Android Network instances. This is not an Ethernet
- * bridge and does not implement DHCP, DNS, TCP, or raw 802.11.
+ * bridge and does not implement DHCP, DNS, or raw 802.11.
  */
 internal class AndroidUdpBridge(
     private val selectedNetwork: (Int) -> Network?,
@@ -87,9 +87,11 @@ internal class AndroidUdpBridge(
         var lastInternetProbeNanos = 0L
         var lastStatsNanos = System.nanoTime()
         val stats = InterfaceStats()
+        val tcpProxy = AndroidTcpProxy(interfaceId, receiveRx, log)
         var internetState = "NOT TESTED"
 
         fun closeFlows() {
+            tcpProxy.close()
             flows.values.forEach {
                 it.active = false
                 it.socket.close()
@@ -164,6 +166,7 @@ internal class AndroidUdpBridge(
                     log("NIC$interfaceId LINK ${if (linkUp) "UP" else "DOWN"}")
                 }
 
+                tcpProxy.expireIdle()
                 val staleFlows = flows.entries.iterator()
                 while (staleFlows.hasNext()) {
                     val flow = staleFlows.next().value
@@ -230,14 +233,20 @@ internal class AndroidUdpBridge(
                     stats.droppedPackets.incrementAndGet(); stats.rxErrors.incrementAndGet()
                 }
             }
-            0x0800 -> processIpv4(interfaceId,network,frame,flows,stats)
+            0x0800 -> processIpv4(interfaceId,network,frame,flows,stats,tcpProxy)
         }
     }
 
     private fun processIpv4(
-        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats
+        interfaceId: Int, network: Network, frame: ByteArray, flows: MutableMap<FlowKey, Flow>, stats: InterfaceStats,
+        tcpProxy: AndroidTcpProxy
     ) {
-        val d=AndroidUdpPacketCodec.parseIpv4Udp(interfaceId,frame) ?: return
+        val d = AndroidUdpPacketCodec.parseIpv4Udp(interfaceId, frame)
+        if (d == null) {
+            val tcp = AndroidTcpPacketCodec.parseIpv4Tcp(interfaceId, frame) ?: return
+            tcpProxy.handle(network, tcp)
+            return
+        }
         val remote=InetAddress.getByAddress(d.remoteIp)
         val key=FlowKey(remote.hostAddress ?: return,d.remotePort,d.guestPort)
         var flow=flows[key]

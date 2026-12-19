@@ -1013,6 +1013,8 @@ static bool guest_syscall(ddvm_machine *machine) {
        Use its captured immediate: refetching through the host bus bypasses
        the guest MMU translation and can reject valid protected mappings. */
     const uint32_t number = machine->cpu.svc_immediate;
+    machine->last_syscall_failure_stage = 1u;
+    machine->last_exception_return_succeeded = false;
     machine->last_syscall_number = number;
     machine->last_syscall_address = machine->last_exception_address;
     machine->last_syscall_cpsr = machine->cpu.cpsr;
@@ -1363,7 +1365,15 @@ static bool guest_syscall(ddvm_machine *machine) {
         return true;
     }
     machine->cpu.r[0] = result;
-    if (!ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14])) {
+    machine->last_syscall_failure_stage = 2u;
+    machine->last_exception_return_target = machine->cpu.r[14];
+    machine->last_exception_return_cpsr = machine->cpu.cpsr;
+    machine->last_exception_return_spsr = machine->cpu.spsr[3];
+    machine->last_exception_return_lr = machine->cpu.r[14];
+    machine->last_exception_return_mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
+    machine->last_exception_return_succeeded =
+        ddvm_arm32_exception_return(&machine->cpu, machine->cpu.r[14]);
+    if (!machine->last_exception_return_succeeded) {
         machine->stop_reason = DDVM_STOP_GUEST_FAULT;
         machine->running = false;
         machine->cpu.halted = true;
@@ -1721,7 +1731,14 @@ bool ddvm_machine_step(ddvm_machine *machine) {
     sync_irq(machine);
     const uint32_t old_mode = machine->cpu.cpsr & DDVM_ARM32_MODE_MASK;
     const uint32_t old_pc = machine->cpu.r[15];
+    const uint32_t old_cpsr = machine->cpu.cpsr;
     const bool stepped = ddvm_arm32_step(&machine->cpu);
+    machine->last_step_old_pc = old_pc;
+    machine->last_step_old_cpsr = old_cpsr;
+    machine->last_step_new_pc = machine->cpu.r[15];
+    machine->last_step_new_cpsr = machine->cpu.cpsr;
+    machine->last_step_spsr_svc = machine->cpu.spsr[3];
+    machine->last_step_lr_svc = machine->cpu.banked[3][6];
     if (!stepped) {
         if (machine->firmware.status == DDVM_FIRMWARE_EXECUTING)
             firmware_fail(machine, DDVM_FIRMWARE_FAILURE_EXECUTION_FAULT);
@@ -1778,6 +1795,8 @@ bool ddvm_machine_step(ddvm_machine *machine) {
         }
     }
     capture_exception(machine, old_mode, old_pc);
+    machine->last_step_exception = machine->last_exception;
+    machine->last_step_exception_address = machine->last_exception_address;
     if (machine->last_exception_address == old_pc &&
         machine->last_exception == DDVM_MACHINE_EXCEPTION_SVC) {
         if (!guest_syscall(machine)) {

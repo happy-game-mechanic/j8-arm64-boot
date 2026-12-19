@@ -242,6 +242,17 @@ typedef struct {
     uint32_t last_syscall_number, last_syscall_address;
     uint32_t last_syscall_cpsr, last_syscall_spsr, last_syscall_lr;
     uint32_t last_syscall_args[4];
+    /* Last instruction/exception transition and syscall failure diagnostics. */
+    uint32_t last_step_old_pc, last_step_old_cpsr;
+    uint32_t last_step_new_pc, last_step_new_cpsr;
+    uint32_t last_step_spsr_svc, last_step_lr_svc;
+    ddvm_machine_exception last_step_exception;
+    uint32_t last_step_exception_address;
+    uint32_t last_syscall_failure_stage;
+    uint32_t last_exception_return_target, last_exception_return_cpsr;
+    uint32_t last_exception_return_spsr, last_exception_return_lr;
+    uint32_t last_exception_return_mode;
+    bool last_exception_return_succeeded;
     unsigned timer_irq, uart_irq, network_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;

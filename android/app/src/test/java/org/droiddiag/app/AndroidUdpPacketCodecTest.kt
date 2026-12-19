@@ -55,7 +55,7 @@ class AndroidUdpPacketCodecTest {
     private fun udp(id:Int,p:ByteArray):ByteArray {
         val m=byteArrayOf(2,0x44,0x44,0x56,0,(2+id).toByte());val f=ByteArray(42+p.size)
         System.arraycopy(gatewayMac,0,f,0,6);System.arraycopy(m,0,f,6,6);w16(f,12,0x0800);f[14]=0x45
-        w16(f,16,28+p.size);w16(f,20,1);w16(f,22,0x4000);f[22]=0x40;f[23]=17
+        w16(f,16,28+p.size);w16(f,18,1);w16(f,20,0x4000);f[22]=64;f[23]=17
         w32(f,26,0x0a4d0002+id);w32(f,30,0x08080808);w16(f,34,4242);w16(f,36,4243);w16(f,38,8+p.size)
         System.arraycopy(p,0,f,42,p.size);w16(f,40,udpChecksum(f,34,8+p.size));w16(f,24,checksum(f,14,20));return f
     }

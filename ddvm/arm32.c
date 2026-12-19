@@ -1258,6 +1258,9 @@ bool ddvm_arm32_step(ddvm_arm32 *c) {
         case 0xa: result = a - op2; write_result = false; arithmetic = true;
                   carry = a >= op2;
                   overflow = (((a ^ op2) & (a ^ result)) >> 31) != 0; break; /* CMP */
+        case 0xb: result = a + op2; write_result = false; arithmetic = true;
+                  carry = (uint64_t)a + op2 > UINT32_MAX;
+                  overflow = ((~(a ^ op2) & (a ^ result)) >> 31) != 0; break; /* CMN */
         case 0xc: result = a | op2; break;                 /* ORR */
         case 0xd: result = op2; break;                     /* MOV */
         case 0xe: result = a & ~op2; break;                /* BIC */

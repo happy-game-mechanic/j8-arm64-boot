@@ -308,7 +308,7 @@ int main(int argc,char **argv) {
     assert(strstr(uart_log.bytes,"UART: PASS")!=NULL);
     assert(strstr(uart_log.bytes,"GICv2: PASS")!=NULL);
     assert(strstr(uart_log.bytes,"GENERIC TIMER: PASS")!=NULL);
-    assert(strstr(uart_log.bytes,"NETWORK: NOT ATTACHED")!=NULL);
+    assert(strstr(uart_log.bytes,"NETWORK: PASS (4 virtual interfaces)")!=NULL);
     assert(strstr(uart_log.bytes,"DISPLAY: NOT IMPLEMENTED")!=NULL);
     assert(strstr(uart_log.bytes,"DIAGNOSTICS COMPLETE")!=NULL);
     send_uart_text(&machine,"elf\n");

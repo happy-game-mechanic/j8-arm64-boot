@@ -199,6 +199,8 @@ bool ddvm_machine_config_init_vb1(ddvm_machine_config *config,
     config->uart_base = DDVM_MACHINE_VB1_COMPAT_UART_BASE;
     config->timer_irq = 4u;
     config->uart_irq = 5u;
+    config->network_base = DDVM_MACHINE_VB1_COMPAT_NETWORK_BASE;
+    config->network_irq = DDVM_MACHINE_VB1_COMPAT_NETWORK_IRQ;
     return true;
 }
 

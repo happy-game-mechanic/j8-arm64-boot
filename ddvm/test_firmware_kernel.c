@@ -127,7 +127,7 @@ static bool drive_until_gateway_arp(ddvm_machine *machine,unsigned iface,uint8_t
  }
  fprintf(stderr,"Gateway ARP timeout: iface=%u frames=%llu gratuitous=%llu arp_requests=%llu other=%llu last_length=%zu last_ethertype=%04x last_arp_op=%u last_sender=%08x last_target=%08x\\n",
          iface,(unsigned long long)frames,(unsigned long long)gratuitous,
-         (unsigned long long)arp_requests,(unsigned long long)other,last_length,last_type,last_sender,last_target);
+         (unsigned long long)arp_requests,(unsigned long long)other,last_length,last_type,last_op,last_sender,last_target);
  if(captured) fprintf(stderr,"Guest output at ARP timeout (%zu bytes):\\n%.*s\\n",
                       captured->length,(int)captured->length,captured->bytes);
  return false;

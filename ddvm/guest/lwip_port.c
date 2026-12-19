@@ -99,7 +99,7 @@ bool ddvm_lwip_start_udp_probe(void) {
     } else {
         ddvm_write_unsigned((uint32_t)result);
     }
-    static const char newline[] = "\\n";
+    static const char newline[] = "\n";
     (void)ddvm_write(1u, newline, sizeof(newline)-1u);
     if(result!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
     return true;
@@ -138,7 +138,7 @@ static err_t ddvm_linkoutput(struct netif *netif, struct pbuf *packet) {
         static const char status[] = " result=";
         (void)ddvm_write(1u, status, sizeof(status)-1u);
         ddvm_write_unsigned(sent ? (uint32_t)ERR_OK : (uint32_t)(-ERR_IF));
-        static const char newline[] = "\\n";
+        static const char newline[] = "\n";
         (void)ddvm_write(1u, newline, sizeof(newline)-1u);
     }
     return sent ? ERR_OK : ERR_IF;

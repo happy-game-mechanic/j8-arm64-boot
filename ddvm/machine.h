@@ -238,6 +238,10 @@ typedef struct {
     uint32_t network_base;
     uint32_t image_load_address, image_size;
     uint32_t last_exception_address;
+    /* Last guest SVC snapshot, retained for fault diagnostics. */
+    uint32_t last_syscall_number, last_syscall_address;
+    uint32_t last_syscall_cpsr, last_syscall_spsr, last_syscall_lr;
+    uint32_t last_syscall_args[4];
     unsigned timer_irq, uart_irq, network_irq;
     void *uart_tx_context;
     ddvm_uart_tx_fn uart_tx;

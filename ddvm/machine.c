@@ -1013,6 +1013,13 @@ static bool guest_syscall(ddvm_machine *machine) {
        Use its captured immediate: refetching through the host bus bypasses
        the guest MMU translation and can reject valid protected mappings. */
     const uint32_t number = machine->cpu.svc_immediate;
+    machine->last_syscall_number = number;
+    machine->last_syscall_address = machine->last_exception_address;
+    machine->last_syscall_cpsr = machine->cpu.cpsr;
+    machine->last_syscall_spsr = machine->cpu.spsr[3];
+    machine->last_syscall_lr = machine->cpu.r[14];
+    for (unsigned i = 0u; i < 4u; ++i)
+        machine->last_syscall_args[i] = machine->cpu.r[i];
     uint32_t result = UINT32_MAX;
     if (number == DDVM_GUEST_SYSCALL_HARDWARE_DIAGNOSTICS) {
         machine->cpu.r[0] = guest_hardware_diagnostics(machine);

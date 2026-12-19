@@ -23,12 +23,14 @@ static uint32_t ddvm_random_state = UINT32_C(0x6d2b79f5);
 static struct udp_pcb *ddvm_probe_pcb;
 static bool ddvm_probe_complete;
 static bool ddvm_probe_reported;
+static bool ddvm_probe_callback_reported;
+static bool ddvm_probe_callback_seen;
 static const char ddvm_probe_response[] = "DDVM-UDP-PONG";
 static void ddvm_probe_receive(void *argument, struct udp_pcb *pcb, struct pbuf *packet, const ip_addr_t *address, u16_t port) {
     char response[sizeof(ddvm_probe_response)-1u]; (void)argument; (void)pcb; (void)address;
     if(packet && port==4243u && packet->tot_len==sizeof(response) && pbuf_copy_partial(packet,response,sizeof(response),0u)==sizeof(response)) {
         bool matches=true; for(unsigned i=0u;i<sizeof(response);++i) if(response[i]!=ddvm_probe_response[i]) matches=false;
-        if(matches) ddvm_probe_complete=true;
+        if(matches) { ddvm_probe_complete=true; ddvm_probe_callback_seen=true; }
     }
     if(packet) pbuf_free(packet);
 }
@@ -159,6 +161,11 @@ void ddvm_lwip_poll(void) {
         }
     }
     sys_check_timeouts();
+    if(ddvm_probe_callback_seen && !ddvm_probe_callback_reported) {
+        static const char callback[] = "UDP receive callback: PASS (port 4243, 13 bytes)\n";
+        ddvm_probe_callback_reported=true;
+        (void)ddvm_write(1u,callback,sizeof(callback)-1u);
+    }
     if(ddvm_probe_complete && !ddvm_probe_reported) {
         static const char result[] = "UDP round-trip: PASS\n";
         ddvm_probe_reported=true;

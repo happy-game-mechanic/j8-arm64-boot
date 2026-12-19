@@ -409,6 +409,15 @@ int main(int argc,char **argv) {
                     machine.cpu.r[10], machine.cpu.r[11],
                     machine.cpu.r[13], machine.cpu.r[14]);
             fprintf(stderr,
+                    "Firmware last SVC: number=%u caller_pc=0x%08x "
+                    "cpsr=0x%08x spsr_svc=0x%08x lr_svc=0x%08x "
+                    "r0=%08x r1=%08x r2=%08x r3=%08x\n",
+                    machine.last_syscall_number,machine.last_syscall_address,
+                    machine.last_syscall_cpsr,machine.last_syscall_spsr,
+                    machine.last_syscall_lr,machine.last_syscall_args[0],
+                    machine.last_syscall_args[1],machine.last_syscall_args[2],
+                    machine.last_syscall_args[3]);
+            fprintf(stderr,
                     "Firmware kernel execution fault: pc=0x%08x "
                     "cpsr=0x%08x exception=%u exception_pc=0x%08x "
                     "running=%u stop=%u firmware=%u "

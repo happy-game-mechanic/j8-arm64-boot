@@ -29,13 +29,23 @@ static bool ddvm_linkoutput_reported;
 static const char ddvm_probe_response[] = "DDVM-UDP-PONG";
 
 static void ddvm_write_unsigned(uint32_t value) {
-    char digits[10];
-    unsigned count = 0u;
-    do {
-        digits[count++] = (char)('0' + value % 10u);
-        value /= 10u;
-    } while (value != 0u && count < sizeof(digits));
-    while (count != 0u) (void)ddvm_write(1u, &digits[--count], 1u);
+    static const uint32_t places[10] = {
+        1000000000u, 100000000u, 10000000u, 1000000u, 100000u,
+        10000u, 1000u, 100u, 10u, 1u
+    };
+    bool started = false;
+    for (unsigned i = 0u; i < 10u; ++i) {
+        uint32_t digit = 0u;
+        while (value >= places[i]) {
+            value -= places[i];
+            ++digit;
+        }
+        if (digit != 0u || started || i == 9u) {
+            const char ch = (char)('0' + digit);
+            (void)ddvm_write(1u, &ch, 1u);
+            started = true;
+        }
+    }
 }
 
 static void ddvm_write_ipv4(const ip4_addr_t *address) {

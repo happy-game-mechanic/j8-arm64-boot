@@ -21,7 +21,7 @@ internal class AndroidTcpProxy(
 ) : Closeable {
     companion object {
         private const val MAX_SESSIONS = 16
-        private const val MAX_PAYLOAD = 1460
+        private const val MAX_PAYLOAD = 536
         private const val IDLE_TIMEOUT_NANOS = 120_000_000_000L
         private const val CONNECT_TIMEOUT_MS = 5_000
         private const val FLAG_FIN = 0x01

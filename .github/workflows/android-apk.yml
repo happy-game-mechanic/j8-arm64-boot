@@ -75,6 +75,8 @@ jobs:
           packages: platform-tools
       - name: Install pinned Android components
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Run Android JVM unit tests
+        run: gradle --no-daemon -p android :app:testDebugUnitTest
       - name: Build debug APK with DDVM ARM32 native engine and payloads
         run: gradle --no-daemon -p android :app:assembleDebug
       - name: Verify APK contains both boot payloads and ARM32 native library

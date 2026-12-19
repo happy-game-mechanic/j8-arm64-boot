@@ -70,3 +70,8 @@ tasks.configureEach {
         dependsOn(prepareDroidDiagPayloadAssets)
     }
 }
+
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}

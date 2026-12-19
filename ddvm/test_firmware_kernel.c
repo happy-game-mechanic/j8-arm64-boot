@@ -348,7 +348,26 @@ int main(int argc,char **argv) {
         if(!machine.uart.rx_ready && sent<sizeof(input)-1u) {
             assert(ddvm_machine_uart_receive(&machine,(uint8_t)input[sent++]));
         }
-        assert(ddvm_machine_step(&machine));
+        if (!ddvm_machine_step(&machine)) {
+            fprintf(stderr,
+                    "Firmware kernel execution fault: pc=0x%08x "
+                    "cpsr=0x%08x exception=%u exception_pc=0x%08x "
+                    "running=%u stop=%u firmware=%u "
+                    "exec_active=%u instructions=%llu sent=%zu/%zu\n",
+                    machine.cpu.r[15],machine.cpu.cpsr,
+                    (unsigned)machine.last_exception,
+                    machine.last_exception_address,
+                    machine.running?1u:0u,(unsigned)machine.stop_reason,
+                    (unsigned)machine.firmware.status,
+                    machine.exec_program_active?1u:0u,
+                    (unsigned long long)machine.cpu.instructions,
+                    sent,sizeof(input)-1u);
+            fprintf(stderr,"Firmware kernel UART capture (%zu bytes):\n%.*s\n",
+                    uart_log.length,(int)uart_log.length,uart_log.bytes);
+            fprintf(stderr,"Firmware kernel guest output (%zu bytes):\n%.*s\n",
+                    captured.length,(int)captured.length,captured.bytes);
+            assert(0 && "firmware kernel execution fault; see diagnostics");
+        }
     }
     assert(sent==sizeof(input)-1u);
     assert(!machine.exec_program_active);

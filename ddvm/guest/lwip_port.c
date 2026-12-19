@@ -66,6 +66,7 @@ bool ddvm_lwip_start_udp_probe(void) {
     ddvm_probe_complete=false; ddvm_probe_reported=false; ddvm_probe_pcb=udp_new();
     if(!ddvm_probe_pcb) return false;
     if(udp_bind(ddvm_probe_pcb,IP_ADDR_ANY,4242u)!=ERR_OK) { udp_remove(ddvm_probe_pcb); ddvm_probe_pcb=NULL; return false; }
+    udp_bind_netif(ddvm_probe_pcb, &ddvm_netifs[0]);
     udp_recv(ddvm_probe_pcb,ddvm_probe_receive,NULL);
     static const char request[]="DDVM-UDP-PING";
     struct pbuf *packet=pbuf_alloc(PBUF_TRANSPORT,(u16_t)(sizeof(request)-1u),PBUF_RAM);

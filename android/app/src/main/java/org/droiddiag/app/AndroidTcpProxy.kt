@@ -98,6 +98,8 @@ internal class AndroidTcpProxy(
         private var guestNext = syn.sequence + 1
         private val hostInitial = initialSequence.getAndAdd(0x10001)
         private var hostNext = hostInitial
+        private var hostAcknowledged = hostInitial
+        private var guestWindow = syn.window
         @Volatile var lastActivityNanos = System.nanoTime()
             private set
         @Volatile var finished = false
@@ -154,8 +156,14 @@ internal class AndroidTcpProxy(
                 send(FLAG_SYN or FLAG_ACK, hostInitial, guestNext)
                 return
             }
-            if (segment.flags and FLAG_ACK != 0 && segment.acknowledgement == hostNext) {
-                established = true
+            if (segment.flags and FLAG_ACK != 0) {
+                val acknowledged = segment.acknowledgement
+                val advance = acknowledged - hostAcknowledged
+                val outstanding = hostNext - hostAcknowledged
+                if (advance in 0..outstanding) hostAcknowledged = acknowledged
+                guestWindow = segment.window
+                if (acknowledged == hostNext) established = true
+                (this as java.lang.Object).notifyAll()
             }
             if (!established) return
 
@@ -192,7 +200,17 @@ internal class AndroidTcpProxy(
             try {
                 val input = connected.getInputStream()
                 while (!finished) {
-                    val count = input.read(buffer)
+                    val allowed = synchronized(this) {
+                        while (!finished &&
+                            (!established || guestWindow == 0 ||
+                                hostNext - hostAcknowledged >= guestWindow)) {
+                            (this as java.lang.Object).wait(250)
+                        }
+                        if (finished) 0 else
+                            minOf(MAX_PAYLOAD, guestWindow - (hostNext - hostAcknowledged))
+                    }
+                    if (allowed <= 0) continue
+                    val count = input.read(buffer, 0, allowed)
                     if (count < 0) break
                     if (count == 0) continue
                     synchronized(this) {
@@ -233,6 +251,7 @@ internal class AndroidTcpProxy(
         private fun finish() {
             if (finished) return
             finished = true
+            (this as java.lang.Object).notifyAll()
             try { socket?.close() } catch (_: Exception) { }
             socket = null
             output = null

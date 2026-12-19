@@ -335,7 +335,7 @@ void _start(void) {
             print("\n");
         }
         else if(equal(command,"version")) print(version);
-        else if(equal(command,"clock")) { print("Guest monotonic time: "); print_u32(ddvm_clock_ms()); print(" ms\\n"); }
+        else if(equal(command,"clock")) { print("Guest monotonic time: "); print_u32(ddvm_clock_ms()); print(" ms\n"); }
         else if(equal(command,"pwd")) { print(cwd); print("\n"); }
         else if(equal(command,"cd")) {
             char target[256]; uint32_t metadata[5]={0u,0u,0u,0u,0u};

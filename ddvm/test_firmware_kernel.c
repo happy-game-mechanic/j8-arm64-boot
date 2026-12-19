@@ -100,8 +100,19 @@ static void drive_until_tx(ddvm_machine *machine,unsigned iface,uint8_t *frame,s
  for(uint64_t i=0u;i<2000000u;++i) { if(ddvm_machine_network_dequeue_tx(machine,iface,frame,capacity,length)) return; assert(machine->running&&ddvm_machine_step(machine)); }
  assert(0 && "timed out waiting for guest network transmission");
 }
+static void drive_until_gateway_arp(ddvm_machine *machine,unsigned iface,uint8_t *frame,size_t capacity,size_t *length) {
+ for(uint64_t i=0u;i<2000000u;++i) {
+  if(ddvm_machine_network_dequeue_tx(machine,iface,frame,capacity,length)) {
+   if(*length>=42u&&be16(frame+12u)==0x0806u&&be16(frame+20u)==1u&&
+      be32(frame+28u)==0x0a4d0002u&&be32(frame+38u)==0x0a4d0002u) continue;
+   return;
+  }
+  assert(machine->running&&ddvm_machine_step(machine));
+ }
+ assert(0 && "timed out waiting for gateway ARP request");
+}
 static void test_guest_udp_round_trip(ddvm_machine *machine,guest_output *captured) {
- uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_tx(machine,0u,frame,sizeof(frame),&length);
+ uint8_t frame[DDVM_NET_MAX_PACKET_SIZE]; size_t length=0u; drive_until_gateway_arp(machine,0u,frame,sizeof(frame),&length);
  if (length < 42u || be16(frame+12u) != 0x0806u ||
      be16(frame+20u) != 1u || be32(frame+28u) != 0x0a4d0002u ||
      be32(frame+38u) != 0x0a4d0001u) {

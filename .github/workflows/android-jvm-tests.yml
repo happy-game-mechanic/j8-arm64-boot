@@ -1,0 +1,43 @@
+name: DroidDiag Android JVM Tests
+
+on:
+  push:
+    branches:
+      - foundation/arm32-virtual-computer-c4
+    paths:
+      - "android/**"
+      - ".github/workflows/android-jvm-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-jvm-tests:
+    name: Android JVM unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android compile platform
+        run: sdkmanager "platforms;android-35"
+
+      - name: Run Android JVM unit tests only
+        run: gradle --no-daemon -p android :app:testDebugUnitTest

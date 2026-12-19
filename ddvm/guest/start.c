@@ -6,7 +6,11 @@
 
 static const char banner[] = "DroidDiag DDVM console\n";
 static const char prompt[] = "dd> ";
+#ifdef DDVM_FIRMWARE_KERNEL
 static const char help[] = "Commands: help, version, clock, nettest, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec program, bash script, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
+#else
+static const char help[] = "Commands: help, version, clock, pwd, cd <path>, ls [path], stat [path], file <path>, cat <path>, exec program, bash script, mkdir <path>, touch <path>, write <path> <offset> <text>, mv <source> <dest>, rm <path>, return, exit\n";
+#endif
 static const char version[] = "DroidDiag guest 0.1 (ARM32)\n";
 static const char unknown[] = "Unknown command. Type help.\n";
 static const char cat_fail[] = "File display: FAIL\n";

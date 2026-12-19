@@ -106,7 +106,7 @@ static void test_guest_udp_round_trip(ddvm_machine *machine,guest_output *captur
      be16(frame+20u) != 1u || be32(frame+28u) != 0x0a4d0002u ||
      be32(frame+38u) != 0x0a4d0001u) {
   fprintf(stderr,
-          "UDP ARP request diagnostic: length=%zu ethertype=%04x operation=%u sender_ip=%08x target_ip=%08x\\n",
+          "UDP ARP request diagnostic: length=%zu ethertype=%04x operation=%u sender_ip=%08x target_ip=%08x\n",
           length, length >= 14u ? be16(frame+12u) : 0u,
           length >= 22u ? be16(frame+20u) : 0u,
           length >= 42u ? be32(frame+28u) : 0u,

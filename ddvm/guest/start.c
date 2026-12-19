@@ -259,9 +259,23 @@ void *memset(void *destination, int value, size_t count) {
 static void print(const char *text) { (void)ddvm_write(1u,text,length_of(text)); }
 
 static void print_u32(uint32_t value) {
-    char digits[10];uint32_t used=0u;
-    do { digits[used++]=(char)('0'+value%10u);value/=10u; } while(value&&used<sizeof(digits));
-    while(used) { char ch=digits[--used];(void)ddvm_write(1u,&ch,1u); }
+    static const uint32_t places[10] = {
+        1000000000u, 100000000u, 10000000u, 1000000u, 100000u,
+        10000u, 1000u, 100u, 10u, 1u
+    };
+    int started = 0;
+    for (uint32_t i = 0u; i < 10u; ++i) {
+        uint32_t digit = 0u;
+        while (value >= places[i]) {
+            value -= places[i];
+            ++digit;
+        }
+        if (digit != 0u || started || i == 9u) {
+            const char ch = (char)('0' + digit);
+            (void)ddvm_write(1u, &ch, 1u);
+            started = 1;
+        }
+    }
 }
 static void print_permissions(uint32_t mode) {
     char text[4];text[0]=(char)('0'+((mode>>6u)&7u));

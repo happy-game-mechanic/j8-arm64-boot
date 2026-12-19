@@ -213,12 +213,15 @@ internal class AndroidTcpProxy(
                     val count = input.read(buffer, 0, allowed)
                     if (count < 0) break
                     if (count == 0) continue
-                    synchronized(this) {
-                        if (finished) break
-                        send(FLAG_ACK or FLAG_PSH, hostNext, guestNext, buffer.copyOf(count))
-                        hostNext += count
-                        lastActivityNanos = System.nanoTime()
+                    val stopped = synchronized(this) {
+                        if (finished) true else {
+                            send(FLAG_ACK or FLAG_PSH, hostNext, guestNext, buffer.copyOf(count))
+                            hostNext += count
+                            lastActivityNanos = System.nanoTime()
+                            false
+                        }
                     }
+                    if (stopped) break
                 }
                 synchronized(this) {
                     if (!finished && !remoteFinSent) {

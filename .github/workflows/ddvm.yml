@@ -27,6 +27,12 @@ jobs:
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
             -o source.tar.gz
           tar -xzf source.tar.gz --strip-components=1 -C source
+      - name: Fetch pinned lwIP guest network stack
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/lwip-tcpip/lwip.git source/ddvm/third_party/lwip
+          git -C source/ddvm/third_party/lwip checkout --detach 77dcd25a72509eb83f72b033d219b1d40cd8eb95
+          test "$(git -C source/ddvm/third_party/lwip rev-parse HEAD)" = "77dcd25a72509eb83f72b033d219b1d40cd8eb95"
       - name: Build ARM32 guest ELF and run DDVM tests
         run: make -C source/ddvm clean guest-test real-ext2-test
       - name: Inspect guest ELF program headers

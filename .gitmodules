@@ -1,0 +1,5 @@
+# External source checkout is pinned in the CI workflows because the source
+# archive workflow does not materialize Git submodules.
+[submodule "ddvm/third_party/lwip"]
+	path = ddvm/third_party/lwip
+	url = https://github.com/lwip-tcpip/lwip.git

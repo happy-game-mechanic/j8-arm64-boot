@@ -48,12 +48,37 @@ size_t strnlen(const char *text, size_t maximum) {
     return length;
 }
 
+int strncmp(const char *left, const char *right, size_t length) {
+    for (size_t i = 0u; i < length; ++i) {
+        const unsigned char a = (unsigned char)left[i];
+        const unsigned char b = (unsigned char)right[i];
+        if (a != b) return a < b ? -1 : 1;
+        if (a == 0u) return 0;
+    }
+    return 0;
+}
+
 int strcmp(const char *left, const char *right) {
     while (*left && *left == *right) {
         ++left;
         ++right;
     }
     return (unsigned char)*left - (unsigned char)*right;
+}
+
+int atoi(const char *text) {
+    int sign = 1;
+    int value = 0;
+    while (*text == ' ' || *text == '\\t' || *text == '\\n' || *text == '\\r') ++text;
+    if (*text == '-' || *text == '+') {
+        if (*text == '-') sign = -1;
+        ++text;
+    }
+    while (*text >= '0' && *text <= '9') {
+        value = value * 10 + (*text - '0');
+        ++text;
+    }
+    return sign * value;
 }
 
 char *strchr(const char *text, int character) {

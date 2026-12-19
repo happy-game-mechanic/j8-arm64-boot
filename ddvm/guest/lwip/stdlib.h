@@ -4,4 +4,5 @@
 void *malloc(size_t size);
 void free(void *pointer);
 void abort(void);
+int atoi(const char *text);
 #endif

@@ -3,7 +3,7 @@
 #include "runtime.h"
 
 #include "lwip/etharp.h"
-#include "lwip/ethernet.h"
+#include "netif/ethernet.h"
 #include "lwip/init.h"
 #include "lwip/ip4_addr.h"
 #include "lwip/netif.h"

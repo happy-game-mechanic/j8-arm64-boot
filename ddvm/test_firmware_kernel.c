@@ -349,6 +349,28 @@ int main(int argc,char **argv) {
             assert(ddvm_machine_uart_receive(&machine,(uint8_t)input[sent++]));
         }
         if (!ddvm_machine_step(&machine)) {
+            uint32_t fault_instruction = 0u;
+            const bool fault_instruction_read = ddvm_bus_read(
+                &machine.cpu.bus, machine.last_exception_address, 4u,
+                DDVM_ACCESS_FETCH, &fault_instruction);
+            fprintf(stderr,
+                    "Firmware fault instruction: address=0x%08x "
+                    "read=%u opcode=0x%08x\n",
+                    machine.last_exception_address,
+                    fault_instruction_read ? 1u : 0u, fault_instruction);
+            fprintf(stderr,
+                    "Firmware fault registers: "
+                    "r0=%08x r1=%08x r2=%08x r3=%08x "
+                    "r4=%08x r5=%08x r6=%08x r7=%08x "
+                    "r8=%08x r9=%08x r10=%08x r11=%08x "
+                    "sp=%08x lr=%08x\n",
+                    machine.cpu.r[0], machine.cpu.r[1],
+                    machine.cpu.r[2], machine.cpu.r[3],
+                    machine.cpu.r[4], machine.cpu.r[5],
+                    machine.cpu.r[6], machine.cpu.r[7],
+                    machine.cpu.r[8], machine.cpu.r[9],
+                    machine.cpu.r[10], machine.cpu.r[11],
+                    machine.cpu.r[13], machine.cpu.r[14]);
             fprintf(stderr,
                     "Firmware kernel execution fault: pc=0x%08x "
                     "cpsr=0x%08x exception=%u exception_pc=0x%08x "
